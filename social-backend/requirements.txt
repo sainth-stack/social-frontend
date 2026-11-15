@@ -37,3 +37,4 @@ razorpay>=1.4.2
 
 # Tests
 pytest>=8.0.0
+mongomock>=4.3.0

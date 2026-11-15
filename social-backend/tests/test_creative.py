@@ -214,7 +214,7 @@ def test_render_falls_back_to_brief_concept_with_warning(monkeypatch):
         return {"imageB64": _png()}
 
     monkeypatch.setattr(creative, "generate_post_image", fake_generate)
-    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=b"jpg"))
+    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=_png()))
     monkeypatch.setattr(creative, "art_direct", Mock(side_effect=RuntimeError("off")))
     result = creative.render_creative_variants(
         topic="Grand opening of our sourdough bakery.\n\nTone: Friendly.",
@@ -275,12 +275,12 @@ def test_render_prompt_is_compact_and_grounded(monkeypatch, directed):
     else:
         monkeypatch.setattr(creative, "art_direct", Mock(side_effect=RuntimeError("offline")))
     generate = Mock(return_value={"imageB64": _png()})
-    compose = Mock(return_value=b"composed")
+    compose = Mock(return_value=_png())
     monkeypatch.setattr(creative, "generate_post_image", generate)
     monkeypatch.setattr(creative, "compose_creative", compose)
     result = render_creative(topic=topic, style=None, spec=CreativeSpec(caption=caption), brand={})
     prompt = generate.call_args.kwargs["prompt_override"]
-    expected = concept.subject if directed else "We grow as a community. Plant herbs with neighbors this Saturday"
+    expected = concept.subject if directed else "A gardener among seedlings. Only show green seedlings"
     assert prompt.startswith(expected)
     assert prompt.endswith("Plain unbranded surfaces, high detail, professional finish.")
     assert "text, letters" in generate.call_args.kwargs["negative_prompt"]
@@ -297,7 +297,7 @@ def test_art_direction_runs_without_auto_copy_and_keeps_manual_copy(monkeypatch)
     generate = Mock(return_value={"imageB64": _png()})
     monkeypatch.setattr(creative, "art_direct", art)
     monkeypatch.setattr(creative, "generate_post_image", generate)
-    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=b"composed"))
+    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=_png()))
     result = render_creative(topic="Bakery", style=None, spec=CreativeSpec(auto_copy=False, text_overlay=True, headline="Fresh at 7am"), brand={})
     art.assert_called_once()
     assert result.copy.headline == "Fresh at 7am"
@@ -320,7 +320,7 @@ def test_use_brand_false_strips_context_but_preserves_independent_logo(monkeypat
     prompt = build_visual_prompt("Garden volunteers", spec, brand, None)
     assert "Secret" not in prompt and "teal" not in prompt and "orange" not in prompt
     generate = Mock(return_value={"imageB64": _png()})
-    compose = Mock(return_value=b"composed")
+    compose = Mock(return_value=_png())
     monkeypatch.setattr(creative, "generate_post_image", generate)
     monkeypatch.setattr(creative, "compose_creative", compose)
     logo = _png((100, 100))

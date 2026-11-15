@@ -118,11 +118,11 @@ def test_multiple_candidates_are_judged_and_best_is_used(monkeypatch):
     monkeypatch.setattr(creative, "art_direct", lambda *a, **k: (concept, OverlayCopy()))
     monkeypatch.setattr(creative, "generate_post_image", generate)
     monkeypatch.setattr(creative, "pick_best_image", pick)
-    compose = Mock(return_value=b"composed")
+    compose = Mock(return_value=_png())
     monkeypatch.setattr(creative, "compose_creative", compose)
     render_creative(topic="Bakery", style=None, spec=CreativeSpec(caption="Fresh bread daily"), brand={})
     assert len(judged["candidates"]) == 3
-    assert "Fresh bread daily" in judged["brief"] and "Baker shaping dough" in judged["brief"]
+    assert judged["brief"].startswith("Bakery | Intended image:") and "Baker shaping dough" in judged["brief"]
     assert compose.call_args.args[0] == _png(color=(40, 90, 160))
 
 
@@ -141,8 +141,8 @@ def test_partial_candidate_failure_still_renders(monkeypatch):
     monkeypatch.setattr(creative, "art_direct", lambda *a, **k: (VisualConcept(subject="Baker"), OverlayCopy()))
     monkeypatch.setattr(creative, "generate_post_image", generate)
     monkeypatch.setattr(creative, "pick_best_image", Mock(side_effect=AssertionError("single survivor needs no judge")))
-    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=b"composed"))
-    assert render_creative(topic="Bakery", style=None, spec=CreativeSpec(), brand={}).image == b"composed"
+    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=_png()))
+    assert render_creative(topic="Bakery", style=None, spec=CreativeSpec(), brand={}).image == _png()
 
 
 def test_heuristic_judge_prefers_detail_when_vision_unavailable(monkeypatch):
@@ -172,7 +172,7 @@ def test_concept_override_skips_concept_direction(monkeypatch):
     generate = Mock(return_value={"imageB64": _png()})
     monkeypatch.setattr(creative, "art_direct", art)
     monkeypatch.setattr(creative, "generate_post_image", generate)
-    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=b"composed"))
+    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=_png()))
     override = {"conceptType": "food", "subject": "Baker dusting flour over sourdough loaves, no people", "medium": "editorial food photography"}
     result = render_creative(topic="Bakery", style=None, spec=CreativeSpec(concept_override=override), brand={})
     art.assert_not_called()
@@ -191,7 +191,7 @@ def test_recent_subjects_reach_art_direction(monkeypatch):
 
     monkeypatch.setattr(creative, "art_direct", direct)
     monkeypatch.setattr(creative, "generate_post_image", Mock(return_value={"imageB64": _png()}))
-    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=b"composed"))
+    monkeypatch.setattr(creative, "compose_creative", Mock(return_value=_png()))
     render_creative(topic="Bakery", style=None, spec=CreativeSpec(), brand={}, recent_subjects=["Croissants on a tray"])
     assert seen["recent_subjects"] == ["Croissants on a tray"]
 
@@ -365,7 +365,7 @@ def test_scenario_bakery_instagram_uses_food_skill_and_no_brand_palette(monkeypa
     # Photo mode: brand palette must NOT be injected (photographic = natural colours)
     assert "Palette:" not in prompt
     # Subject starts with the brief content
-    assert prompt.startswith("Fresh bread")
+    assert prompt.startswith("Grand opening of our sourdough bakery")
     # Opening-event energy in the prompt
     assert "opening" in prompt.lower() or "celebrat" in prompt.lower() or "abundant" in prompt.lower()
     # Photo negative includes cartoon/clip-art rejection

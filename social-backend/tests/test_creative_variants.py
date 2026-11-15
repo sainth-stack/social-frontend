@@ -271,7 +271,7 @@ def test_art_direct_sanitizes_actual_response_and_retains_brand_policy_without_v
 
 
 def test_overlay_disabled_does_not_render_manual_or_directed_copy(models, monkeypatch):
-    compose = Mock(return_value=b"composed")
+    compose = Mock(return_value=_png())
     monkeypatch.setattr(creative, "compose_creative", compose)
     result = render_creative_variants(topic="Garden", style=None,
                                      spec=CreativeSpec(headline="Do not display", subtext="Hidden body", cta="Hidden CTA"),

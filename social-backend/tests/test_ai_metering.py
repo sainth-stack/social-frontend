@@ -314,8 +314,9 @@ def test_router_enters_scope_inside_endpoint(db, monkeypatch, name, operation):
 
         kwargs.update(user={"id": "route-u"}, models=ModelSelection())
         if name == "generate_image":
-            kwargs["payload"] = SimpleNamespace(format=None, topic="topic", style=None, size="1024x1024",
-                                                 mode="create", sourceImageUrl=None)
+            from app.social.schemas import GenerateImageRequest
+
+            kwargs["payload"] = GenerateImageRequest(topic="A specific test topic")
     event = getattr(router, name)(**kwargs)
     assert event["operation"] == operation
     assert event["user_id"] == "route-u"

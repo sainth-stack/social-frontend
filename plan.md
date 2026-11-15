@@ -109,7 +109,7 @@ Do these in order on **one branch** (or small PRs that each keep tests green).
 
 **Files:** `creative.py`, `image_generator.py`
 
-### Step 3 — Reliability ✅ (verify in CI)
+### Step 3 — Reliability ✅
 
 - [x] Art-direction fallback after 2 LLM failures.
 - [x] Per-candidate + base + export validation.
@@ -119,8 +119,8 @@ Do these in order on **one branch** (or small PRs that each keep tests green).
 
 ### Step 4 — Composition & platforms
 
-- [ ] Platform sizes: `creative._SIZES` / `_DEFAULT_SIZES` (repo wins over marketing copy).
-- [ ] Compositor: keep center-weighted fit; **optional later:** subject-aware crop when product bbox exists.
+- [x] Platform sizes: `creative._SIZES` / `_DEFAULT_SIZES` verified by parameterized regression tests (repo wins over marketing copy).
+- [x] Compositor: retained center-weighted fit; **optional later:** subject-aware crop when product bbox exists.
 
 **Files:** `compositor.py` (only when improving crop)
 
@@ -134,8 +134,19 @@ Do these in order on **one branch** (or small PRs that each keep tests green).
 
 ### Step 6 — Docs
 
-- [ ] Update `frontend/image.md` § flow to match this document (one diagram).
-- [ ] Operator checklist: Bedrock model, regions, `IMAGE_CANDIDATES`, plan limits.
+- [x] Updated [image.md](image.md) to match this document (one diagram).
+- [x] Operator checklist: Bedrock model, regions, `IMAGE_CANDIDATES`, plan limits, API/worker deployment and separately authorized staging checks.
+
+### End-to-end audit corrections (2026-11-14)
+
+- Brief-first behavior now also covers deterministic fallback, skill selection and candidate judging; explicit slide direction takes priority, and captions are primary only without a brief.
+- Removed the internal caption-first art-direction switch and unused shadow-generation module.
+- Creative-set assembly retains both the specific topic/image direction and supplemental plan brief rather than dropping the topic when captions are present.
+- Planner image grouping uses current copy-approval fingerprints, not an item field that is never stored. Unapproved, stale, scheduled, excluded and text-only peers are not included.
+- Explicitly consented planner regeneration works when an older image already exists; same-request retries retain their original binding.
+- Nested image progress reaches planner workers and preserves claim fencing; upload error stages remain specific.
+- Regression tests use real image fixtures for composition mocks so base/export pixel gates remain active.
+- All backend tests block real AWS SDK calls and botocore HTTP transport, including metadata traffic. Provider behavior is mocked; no live AWS/Bedrock validation is part of this implementation.
 
 ---
 
@@ -184,11 +195,15 @@ Generation uses nearest Stability **aspect ratio**, then compositor fits to exac
 ## Testing checklist (before merge)
 
 ```bash
-cd frontend/social-backend
-pytest tests/test_image_pipeline.py tests/test_creative.py tests/test_image_reliability.py tests/test_planner_images.py -q
+cd social-frontend/social-backend
+python -m pytest tests/test_image_unified.py tests/test_image_pipeline.py tests/test_creative.py tests/test_image_reliability.py tests/test_creative_sets.py tests/test_planner_images.py -q
 ```
 
-Manual (staging): AI Studio generate artwork; planner image on approved draft; `generate-image` with topic only.
+Run the full backend suite before merge as well. Test dependencies include `pytest` and `mongomock`; all provider runtimes and storage are mocked or blocked.
+
+Verified locally on 2026-11-14: **1,682 backend tests passed**, with existing dependency deprecation warnings only. `git diff --check` passed. No live AWS/Bedrock calls were made.
+
+Manual (staging, separately authorized; not run here): AI Studio generate artwork; planner image on approved draft; `generate-image` with topic only. Qualitative generated-image accuracy still requires this check.
 
 ---
 
@@ -196,9 +211,9 @@ Manual (staging): AI Studio generate artwork; planner image on approved draft; `
 
 | File | Purpose |
 |------|---------|
-| `docs/image-accuracy/plan.md` | **This plan** — engineering source of truth |
-| `docs/image-accuracy/plan-unified.md` | Short summary (can merge into plan.md over time) |
-| `frontend/image.md` | Operator / support documentation |
+| [plan.md](plan.md) | **This plan** — engineering source of truth |
+| [image.md](image.md) | Operator / support documentation |
+| [test_image_unified.py](social-backend/tests/test_image_unified.py) | Offline brief-first, candidates, products, dimensions, edit and API regressions |
 
 ---
 

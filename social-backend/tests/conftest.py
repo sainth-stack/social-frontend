@@ -6,11 +6,23 @@ from typing import Any
 
 import mongomock
 import pytest
+from botocore.client import BaseClient
+from botocore.httpsession import URLLib3Session
 from fastapi.testclient import TestClient
 
 import workers.redis.client as redis_client
 from app.core.database import _ensure_indexes, get_db
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _block_live_aws(monkeypatch):
+    def blocked(*args, **kwargs):
+        raise AssertionError("Live AWS calls are disabled in tests; mock the provider or runtime")
+
+    monkeypatch.setattr(BaseClient, "_make_api_call", blocked)
+    monkeypatch.setattr(URLLib3Session, "send", blocked)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
 
 
 @pytest.fixture(autouse=True)

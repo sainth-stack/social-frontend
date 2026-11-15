@@ -8,7 +8,15 @@ _art_direction = ContextVar("image_art_direction", default=False)
 
 @contextmanager
 def image_progress(callback, *, art_direction=False):
-    progress_token = _progress.set(callback)
+    parent = _progress.get()
+
+    def report(stage):
+        if parent:
+            parent(stage)
+        if callback:
+            callback(stage)
+
+    progress_token = _progress.set(report)
     direction_token = _art_direction.set(art_direction)
     try:
         yield

@@ -358,18 +358,14 @@ def fallback_concept(topic: str, spec: CreativeSpec, brand: dict) -> VisualConce
     from app.social.ai.visual_skills import _FOOD_EVENT_PATTERN
 
     brand = brand if spec.use_brand else {}
-    # Strip platform labels and use the cleaned caption as the primary source.
     clean_cap = strip_platform_labels(spec.caption) if spec.caption else ""
-    primary = clean_cap or topic
+    primary = _brief_core(topic, 420) or clean_cap
     pieces = [spec.slide_prompt, spec.headline if spec.slide_index else "", _brief_core(primary, 420)]
-    # If primary gave nothing useful and it was the caption, also try the brief
-    if not any(p for p in pieces if p and p.strip()) and primary != topic:
-        pieces.append(_brief_core(topic, 300))
     subject = compact_context("; ".join(dict.fromkeys(p.strip() for p in pieces if p and p.strip())), 420)
     if not subject:
         subject = compact_context(clean_generated_text(primary or topic or "", include_emojis=False), 300)
     industry = _clean(brand.get("industry"), 80)
-    skill = select_visual_skill(primary, topic, industry, spec.format)
+    skill = select_visual_skill(spec.slide_prompt or primary, "", industry, spec.format)
     kind = skill.concept_type if skill else classify_concept(f"{subject} {industry}")
     medium = skill.medium if skill else _treatment_medium(kind, spec)
     if skill and not _is_campaign_hero(spec):
@@ -378,7 +374,7 @@ def fallback_concept(topic: str, spec: CreativeSpec, brand: dict) -> VisualConce
     # Build a richer setting when the brief signals an opening/launch event.
     # For food posts this ensures the fallback concept conveys the celebratory day,
     # not just a quiet editorial still-life.
-    combined_text = f"{clean_cap} {topic}"
+    combined_text = spec.slide_prompt or primary
     is_opening_event = bool(_FOOD_EVENT_PATTERN.search(combined_text))
     if is_opening_event and skill and skill.name == "food_drink":
         setting = (
@@ -532,7 +528,6 @@ def art_direct(
     *,
     hint_platform: Optional[str] = None,
     recent_subjects: Sequence[str] = (),
-    accuracy_brief_first: bool = True,
 ) -> tuple[VisualConcept, OverlayCopy]:
     """Generate a VisualConcept via LLM art direction.
 
@@ -572,13 +567,13 @@ def art_direct(
     # These are metadata, not content — seeing them biases the LLM toward platform-specific imagery.
     clean_caption = strip_platform_labels(spec.caption) if spec.caption else ""
 
-    skill: Optional[VisualSkill] = select_visual_skill(clean_caption, topic, _clean(brand.get("industry"), 120), spec.format)
+    primary_brief = spec.slide_prompt.strip() or topic.strip() or clean_caption
+    skill: Optional[VisualSkill] = select_visual_skill(primary_brief, "", _clean(brand.get("industry"), 120), spec.format)
 
     brief_primary = (
         "The original campaign brief is the primary visual source for mandatory subject and action. "
         "The approved caption adds context but must not override explicit brief instructions. "
-        if accuracy_brief_first
-        else "The approved post caption is the primary visual source: it defines exactly what the image must show. "
+        "Use the caption as the primary source only when no brief is supplied. "
     )
     system_prompt = (
         "You are the art director of a top creative agency. Turn one social media brief into ONE concrete, specific image concept "
@@ -609,7 +604,7 @@ def art_direct(
     if skill:
         system_prompt += (
             f"Suggested visual strategy '{skill.name}': conceptType '{skill.concept_type}', medium '{skill.medium}'. "
-            f"{skill.subject_guide} Follow it unless the caption clearly calls for a different image. "
+            f"{skill.subject_guide} Follow it unless the brief or slide direction clearly calls for a different image. "
         )
         if skill.avoid_extra:
             system_prompt += f"Typical items for avoid: {', '.join(skill.avoid_extra)}. "
@@ -633,22 +628,18 @@ def art_direct(
     else:
         system_prompt += "Do not generate headline, subtext or CTA copy."
 
-    # Build user message — order depends on pipeline (legacy: caption first).
     user_lines = []
-    if clean_caption:
-        if accuracy_brief_first:
-            user_lines.append(f"Campaign brief (primary): {compact_context(topic, 1600)}")
+    if topic.strip():
+        user_lines.append(f"Campaign brief (primary): {compact_context(topic, 1600)}")
+        if clean_caption:
             user_lines.append(f"Approved caption (context): {compact_context(clean_caption, 1200)}")
-        else:
-            user_lines.append(f"Approved post caption (primary visual source): {compact_context(clean_caption, 1600)}")
-            user_lines.append(f"Campaign brief (context): {compact_context(topic, 1200)}")
     else:
-        user_lines.append(f"Original brief: {compact_context(topic, 2200)}")
+        user_lines.append(f"Approved caption (primary; no brief supplied): {compact_context(clean_caption, 2200)}")
     user_lines.append(
         f"Format: {spec.format} ({width}x{height}) for {effective_platform or 'social media'}"
     )
     if spec.slide_prompt:
-        user_lines.append(f"This slide's subject: {compact_context(spec.slide_prompt, 400)}")
+        user_lines.append(f"This slide's subject (takes priority over campaign context): {compact_context(spec.slide_prompt, 400)}")
     if spec.series_style:
         user_lines.append(f"Series look to keep: {spec.series_style}")
     if spec.slide_index and spec.headline and not wants_copy:
@@ -727,7 +718,7 @@ def explore_concepts(
     brand = brand if spec.use_brand else {}
     style = (style or "").strip() or _clean(brand.get("visual_style"), 400) or None
     clean_caption = strip_platform_labels(spec.caption) if spec.caption else ""
-    skill = select_visual_skill(clean_caption, topic, _clean(brand.get("industry"), 120), spec.format)
+    skill = select_visual_skill(spec.slide_prompt.strip() or topic.strip() or clean_caption, "", _clean(brand.get("industry"), 120), spec.format)
     directions = _PRODUCT_DIRECTIONS if spec.product_scene else _CONCEPT_DIRECTIONS
     system_prompt = (
         "You are the art director of a top creative agency. Propose exactly 3 clearly different image concepts for one social media post. "
@@ -738,6 +729,7 @@ def explore_concepts(
         "subject: 15-40 words with concrete, industry-specific nouns a photographer or illustrator could depict. "
         "Write every field as a positive description of what IS in the frame; put exclusions only in avoid. "
         "The original campaign brief is the primary visual source for subject and action; the approved caption adds context only. "
+        "Use the caption as the primary source only when no brief is supplied. "
         "The image must clearly belong to this business and post. "
         "Do not invent product interfaces, statistics, charts, customer identities, testimonials, awards, offers or logos. "
         "People must be generic models. The image carries no written words. "
@@ -752,11 +744,12 @@ def explore_concepts(
             "Each subject describes the scene around the product: surface, setting, props and atmosphere. "
         )
     user_lines = []
-    if clean_caption:
+    if topic.strip():
         user_lines.append(f"Campaign brief (primary): {compact_context(topic, 1600)}")
-        user_lines.append(f"Approved caption (context): {compact_context(clean_caption, 1200)}")
+        if clean_caption:
+            user_lines.append(f"Approved caption (context): {compact_context(clean_caption, 1200)}")
     else:
-        user_lines.append(f"Original brief: {compact_context(topic, 2200)}")
+        user_lines.append(f"Approved caption (primary; no brief supplied): {compact_context(clean_caption, 2200)}")
     if style:
         user_lines.append(f"Visual style: {compact_context(style, 700)}")
     user_lines.extend(_brand_lines(brand))
@@ -855,7 +848,7 @@ def _select_base_image(candidates: Sequence[bytes], *, spec: CreativeSpec, topic
     if len(candidates) == 1:
         return candidates[0]
     report_image_stage("review")
-    brief = strip_platform_labels(spec.caption) or _brief_core(topic) or topic
+    brief = spec.slide_prompt.strip() or _brief_core(topic) or strip_platform_labels(spec.caption)
     index = pick_best_image(
         candidates,
         brief=f"{compact_context(brief, 800)} | Intended image: {prompt[:400]}",
@@ -919,7 +912,6 @@ def render_creative_variants(
             try:
                 raw_concept, directed = art_direct(
                     topic, spec, policy_brand, style, hint_platform=hint_platform, recent_subjects=recent_subjects,
-                    accuracy_brief_first=True,
                 )
                 concept = _coerce_concept(raw_concept)
                 if _requests_copy(spec):

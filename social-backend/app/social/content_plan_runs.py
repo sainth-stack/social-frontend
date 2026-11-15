@@ -407,7 +407,9 @@ class ContentPlanRuns:
             if row["slot"]["date"] != date:
                 continue
             post = self.db.social_posts.find_one({"id": row["post_id"], "workspace_id": workspace["id"]})
-            if not post or not row.get("copy_approved"):
+            if not post or row.get("state") != "created" or post.get("status") != "draft":
+                continue
+            if post.get("planner_approved_fingerprint") != self.copy.copy_fingerprint(post):
                 continue
             intent = post.get("planner_image_intent") or ("required" if row["slot"]["platform"] == "instagram" else "optional")
             if intent == "text_only":
@@ -505,7 +507,7 @@ class ContentPlanRuns:
             raise HTTPException(409, "Use retry for the existing image operation or explicitly regenerate")
         if operation and operation["state"] == "completed":
             return
-        if not any(self._planner_group_needs_image(entry) for entry in group):
+        if payload.mode == "generate" and not any(self._planner_group_needs_image(entry) for entry in group):
             return
         if not operation:
             self.operations.insert_one({"id": operation_id, "workspace_id": workspace["id"], "revision": revision,

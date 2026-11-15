@@ -58,6 +58,7 @@ def test_immediate_queue_and_lost_response_replay(images, setup, db):
 
 def test_creative_request_defaults_to_campaign_hero_without_direction(images, setup, db):
     begin(images, setup)
+    work(images)
     operation = db.social_planner_operations.find_one({"request_id": "image-request"})
     req = operation["creative_request"]
     assert req["visualTreatment"] == "campaign_hero"
@@ -77,7 +78,7 @@ def test_shared_posting_date_requests_all_platform_exports(db, setup):
     linkedin = next(row for row in run.items if row.slot.platform == "linkedin")
     captured = []
 
-    def generate(self, workspace, user, payload):
+    def generate(workspace, user, payload):
         captured.append(payload)
         from app.social.schemas import CreativeSetItem
 
@@ -94,11 +95,31 @@ def test_shared_posting_date_requests_all_platform_exports(db, setup):
     payload = ImageAction(expectedRevision=linkedin.revision, requestId="shared-date")
     service.image(setup[0], setup[1], run.id, linkedin.id, payload)
     assert setup[5].call_count == 1
-    assert captured[0].platforms == ["facebook", "linkedin"]
+    assert captured[0].platforms == ["linkedin", "facebook"]
     refreshed = service.get(setup[0], run.id)
     by_platform = {row.slot.platform: row for row in refreshed.items}
     assert by_platform["facebook"].visualState == "ready"
     assert by_platform["linkedin"].visualState == "ready"
+
+
+@pytest.mark.parametrize("peer_state", ["approved", "unapproved", "stale", "scheduled", "text_only"])
+def test_shared_images_require_current_draft_approval_for_each_peer(db, setup, peer_state):
+    service, run = generated(db, setup, selection(platforms=["facebook", "linkedin"]))
+    for row in run.items:
+        service.approve_copy(*setup[:2], run.id, row.id, row.revision)
+    peer = next(row for row in run.items if row.slot.platform == "linkedin")
+    if peer_state == "unapproved":
+        db.social_posts.update_one({"id": peer.postId}, {"$unset": {"planner_approved_fingerprint": ""}})
+    elif peer_state == "stale":
+        db.social_post_platforms.update_one({"post_id": peer.postId}, {"$set": {"caption": "Changed after approval"}})
+    elif peer_state == "scheduled":
+        db.social_posts.update_one({"id": peer.postId}, {"$set": {"status": "scheduled"}})
+    elif peer_state == "text_only":
+        db.social_posts.update_one({"id": peer.postId}, {"$set": {"planner_image_intent": "text_only"}})
+    item = service.item(setup[0], run.id, run.items[0].id)
+    group = service._planner_date_image_group(setup[0], run.id, item)
+    assert {entry["item"]["slot"]["platform"] for entry in group} == ({"facebook", "linkedin"} if peer_state == "approved" else {"facebook"})
+    setup[5].assert_not_called()
 
 
 def test_worker_redelivery_and_reentrant_replay_do_not_repeat_artwork(images, setup):
@@ -298,7 +319,7 @@ def test_full_shared_pipeline_retry_reuses_base_recipe_and_quota(images, setup, 
     assert db.plans_ai_usage.count_documents({"kind": "image"}) == 1
     assert db.social_creative_quota.find_one()["reserved"] == 0
     assert stages == ["save", "save", "save"]
-    assert "light or neutral" in image_model.call_args.kwargs["style"]
+    assert image_model.call_args.kwargs["style"] is None
     assert not result.post.platforms[0].caption.startswith("A clear editorial")
 
 
@@ -341,7 +362,7 @@ def test_dark_textured_artwork_remains_valid_with_low_visibility_advisory(images
 
     monkeypatch.setattr(SocialMediaService, "generate_creative_set", real_generate)
     monkeypatch.setattr(creative, "generate_post_image", lambda **kwargs: {"imageB64": encoded(textured(dark=True))})
-    monkeypatch.setattr(creative, "art_direct", lambda *args: ("Intentional dark editorial illustration", OverlayCopy()))
+    monkeypatch.setattr(creative, "art_direct", lambda *args, **kwargs: ("Intentional dark editorial illustration", OverlayCopy()))
     begin(images, setup, images[3].model_copy(update={"imageDirection": "Dark charcoal illustration"}))
     work(images)
     result = images[0].get(setup[0], images[1].id).items[0]

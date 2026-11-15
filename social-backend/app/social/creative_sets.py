@@ -298,16 +298,8 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     concept_override=payload.concept.model_dump() if payload.concept and single else None,
                 )
                 brief = payload.brief or ""
-                caption_text = (payload.caption or "").strip()
                 topic_text = payload.topic.strip()
-                if caption_text and brief and brief.strip() != topic_text:
-                    # Planner pattern: topic=post_caption, brief=plan_context, caption=post_caption.
-                    # art_direct() will show spec.caption first as the "primary visual source", so
-                    # pass only the brief as the campaign context to avoid duplicating the caption.
-                    topic = brief
-                else:
-                    # AI Studio / single-source pattern: merge topic and brief as before.
-                    topic = brief if topic_text and topic_text in brief else "\n\n".join(dict.fromkeys(value for value in (payload.topic, brief) if value))
+                topic = brief if topic_text and topic_text in brief else "\n\n".join(dict.fromkeys(value for value in (topic_text, brief) if value))
                 stage = "compose" if base else "provider"
                 if not base:
                     row["attempts"][slide_id] = {"state": "started", "code": "CREATIVE_PROVIDER_UNCERTAIN"}
@@ -315,7 +307,8 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
 
                 def track_stage(name: str) -> None:
                     nonlocal stage
-                    stage = name
+                    if name != "save" or stage not in ("base_upload", "export_upload"):
+                        stage = name
 
                 with image_progress(track_stage, art_direction=True):
                     variants = service.render_brand_creative_variants(

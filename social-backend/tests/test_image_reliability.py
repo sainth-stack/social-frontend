@@ -116,7 +116,7 @@ def test_prompt_budget_keeps_subject_first_with_style_brand_and_tail_constraints
     spec = CreativeSpec(caption=caption, format="carousel")
     prompt = creative.build_visual_prompt(subject, spec, brand, style)
     assert len(prompt) < 2000
-    assert prompt.startswith("Approved message: repair instead of replace")
+    assert prompt.startswith("Physical bicycle repair workshop")
     for constraint in ("Bicycle repair", "Linocut illustration", "red and cream palette", "vibrant red"):
         assert constraint in prompt
     assert "fabricated performance charts" not in prompt

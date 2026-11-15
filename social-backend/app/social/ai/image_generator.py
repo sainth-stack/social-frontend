@@ -1,4 +1,4 @@
-"""AI image generation via AWS Bedrock (Nova Canvas)."""
+"""AI image transport via Stability models on AWS Bedrock."""
 
 from __future__ import annotations
 

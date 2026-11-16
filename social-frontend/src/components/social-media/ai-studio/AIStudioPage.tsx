@@ -41,6 +41,7 @@ import {
   clipboardImageFiles,
   conceptFromImageType,
   defaultImagePrompt,
+  isWeakImagePrompt,
   studioImageType,
   suggestImageTypes,
   type StudioImageTypeId,
@@ -206,6 +207,8 @@ const QUICK_STARTS = [
 
 type BrandKit = {
   brandName: string;
+  industry?: string;
+  tagline?: string;
   logoUrl: string | null;
   primaryColor: string | null;
   accentColor: string | null;
@@ -801,6 +804,8 @@ function GenerateTab({
         setBrandForbidsEmoji(bv.emojiUsage === "never");
         setBrandKit({
           brandName: bv.brandName,
+          industry: bv.industry,
+          tagline: bv.tagline,
           logoUrl: bv.logoUrl ?? null,
           primaryColor: bv.primaryColor ?? null,
           accentColor: bv.accentColor ?? null,
@@ -991,7 +996,7 @@ function GenerateTab({
     const suggested = suggestImageTypes({ brief, caption, contentType });
     const nextType = imageTypeLocked ? selectedImageType : suggested[0];
     if (!imageTypeLocked) setImageTypeId(nextType.id);
-    if (!imagePromptEdited.current) setArtDirection(defaultImagePrompt(nextType, brief, caption));
+    if (!imagePromptEdited.current) setArtDirection(defaultImagePrompt(nextType, brief, caption, brandKit ?? undefined));
   };
 
   const addReferenceFiles = async (files: File[]) => {
@@ -1048,27 +1053,43 @@ function GenerateTab({
     creativeAbort.current = controller;
     const current = () => mounted.current && !controller.signal.aborted && operation.current === token && currentFingerprint.current === approvedFingerprint && session === getStoredAccessToken();
     const captionContext = approvedCaptionContext(approvedPlatforms);
-    const imagePrompt = artDirection.trim() || defaultImagePrompt(selectedImageType, prompt, captionContext);
+    const fallbackPrompt = defaultImagePrompt(selectedImageType, prompt, captionContext, brandKit ?? undefined);
+    const typedPrompt = artDirection.trim();
+    const imagePrompt = typedPrompt && (imagePromptEdited.current || !isWeakImagePrompt(typedPrompt)) ? typedPrompt : fallbackPrompt;
+    if (imagePrompt !== typedPrompt && !imagePromptEdited.current) setArtDirection(imagePrompt);
     const quoteCard = selectedImageType.id === "quote" && !list?.length;
+    const campaignCard = selectedImageType.id === "campaign" && !list?.length;
     const readyReference = referenceImages.find((item) => item.assetId);
+    const concept = !list?.length ? conceptFromImageType(selectedImageType, imagePrompt, captionContext, {
+      brandName: brandKit?.brandName,
+      industry: brandKit?.industry,
+      tagline: brandKit?.tagline,
+      hasProductPhoto: Boolean(readyReference && selectedImageType.id === "product"),
+    }) : undefined;
+    const visualTopic = concept?.subject || imagePrompt;
+    const ownsStyle = imagePromptEdited.current && !isWeakImagePrompt(imagePrompt);
+    const visualStyle = ownsStyle ? imagePrompt : (concept?.medium || "premium documentary photography, natural window light, lived-in office");
     const visualBrief = [
-      imagePrompt,
+      visualTopic,
+      ownsStyle && imagePrompt !== visualTopic ? imagePrompt : "",
+      brandKit?.brandName ? `Brand: ${brandKit.brandName}.${brandKit.industry ? ` Industry: ${brandKit.industry}.` : ""}${brandKit.tagline ? ` Tagline: ${brandKit.tagline}.` : ""} Show this brand's actual offering in a real scene.` : "",
       `Tone: ${tone}. Content type: ${type}. Image type: ${selectedImageType.label}.`,
       prompt.trim() && prompt.trim() !== imagePrompt ? `Post context: ${prompt.trim()}` : "",
       readyReference ? "Match the attached reference photo for subject, materials, lighting and composition." : "",
     ].filter(Boolean).join("\n\n");
     const request: GenerateCreativeSetPayload = retry && creativeRequest && creativeFingerprint.current === fingerprint ? creativeRequest : {
       requestId: crypto.randomUUID(),
-      topic: imagePrompt,
+      topic: visualTopic,
       brief: visualBrief,
-      style: imagePrompt,
+      style: visualStyle,
       caption: captionContext, platforms, mode: "create",
       format: list?.length ? "carousel" : quoteCard ? "quote" : resolvedVisualFormat,
       slides: list?.length ? list.map(({ id, headline, body, imagePrompt: slidePrompt }) => ({ id, headline, body, imagePrompt: slidePrompt })) : undefined,
-      textOverlay: headlineOnImage || quoteCard,
-      autoCopy: headlineOnImage || quoteCard, includeEmojis: includeEmojis && !brandForbidsEmoji, includeLogo: includeLogo && Boolean(selectedLogo),
-      logoId: selectedLogo?.id ?? null, logoPosition, useBrand: true, visualTreatment: quoteCard ? "campaign_hero" : "minimal",
-      concept: !list?.length ? conceptFromImageType(selectedImageType, imagePrompt, captionContext) : undefined,
+      ...(campaignCard ? { headline: brandKit?.tagline || undefined, cta: cta.trim() || brandKit?.ctaPhrases?.[0] || "Book demo" } : {}),
+      textOverlay: headlineOnImage || quoteCard || campaignCard,
+      autoCopy: headlineOnImage || quoteCard || campaignCard, includeEmojis: includeEmojis && !brandForbidsEmoji, includeLogo: includeLogo && Boolean(selectedLogo),
+      logoId: selectedLogo?.id ?? null, logoPosition: campaignCard ? "top-left" : logoPosition, useBrand: true, visualTreatment: quoteCard || campaignCard ? "campaign_hero" : "minimal",
+      concept,
       productAssetId: !list?.length && selectedImageType.id === "product" ? readyReference?.assetId : undefined,
     };
     const sameRequest = request.requestId === creativeRequest?.requestId;
@@ -1888,7 +1909,7 @@ function GenerateTab({
                           setImageTypeLocked(true);
                           markVisualsStale();
                           setImageTypeId(item.id);
-                          if (!imagePromptEdited.current) setArtDirection(defaultImagePrompt(item, prompt, approvedCaptionContext(approvedPlatforms)));
+                          if (!imagePromptEdited.current) setArtDirection(defaultImagePrompt(item, prompt, approvedCaptionContext(approvedPlatforms), brandKit ?? undefined));
                         }}
                         className={cn(
                           "rounded-full border px-3 py-1.5 text-xs font-medium transition",

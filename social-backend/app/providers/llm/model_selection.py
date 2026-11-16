@@ -11,6 +11,7 @@ from typing import Any, Iterator
 from fastapi import Header, HTTPException
 
 from app.core.config import settings
+from app.providers.llm.metering import provider_error_response
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ def _control_client(region: str) -> Any:
 
 
 def _discovery_error(exc: Exception) -> str:
-    code = getattr(exc, "response", {}).get("Error", {}).get("Code", "")
+    code = provider_error_response(exc).get("Error", {}).get("Code", "")
     return "access_denied" if code in ("AccessDeniedException", "UnauthorizedException") else "unavailable"
 
 

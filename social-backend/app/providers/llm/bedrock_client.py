@@ -9,7 +9,7 @@ from typing import Any
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
-from app.providers.llm.metering import record_provider_usage
+from app.providers.llm.metering import provider_request_id_from_exc, record_provider_usage
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ class _ChatCompletions:
         except Exception as exc:
             record_provider_usage(
                 kind="text", model_id=model_id, region=region,
-                status="error", provider_request_id=getattr(exc, "response", {}).get("ResponseMetadata", {}).get("RequestId"),
+                status="error", provider_request_id=provider_request_id_from_exc(exc),
             )
             if not isinstance(exc, (ClientError, BotoCoreError)):
                 raise

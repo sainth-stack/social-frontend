@@ -285,6 +285,7 @@ def compose_creative(
     brand_name: Optional[str] = None,
     brand_tagline: Optional[str] = None,
     lockup_logo: bool = False,
+    theme: str = "dark",
 ) -> bytes:
     if not isinstance(width, int) or not isinstance(height, int) or min(width, height) < 64 or max(width, height) > 8192 or width * height > 32_000_000:
         raise ValueError("Output dimensions must be between 64 and 8192 pixels within 32 megapixels")
@@ -366,18 +367,20 @@ def compose_creative(
         else:
             region_bottom = min(region_bottom, logo_box[1] - gap)
 
+    light = theme == "light"
     if has_text:
         if layout == "quote":
             veil = Image.new("RGBA", (width, height), scrim_color + (190,))
             canvas.alpha_composite(veil)
-        elif layout == "banner":
-            canvas.alpha_composite(_gradient((width, height), scrim_color, side="left", coverage=0.72, max_alpha=238))
+        elif light or layout == "banner":
+            panel = (255, 255, 255) if light else scrim_color
+            canvas.alpha_composite(_gradient((width, height), panel, side="left", coverage=0.72 if not light else 0.58, max_alpha=238 if not light else 220))
         else:
             coverage = 0.62 if layout == "story" else 0.68
             canvas.alpha_composite(_gradient((width, height), scrim_color, side="bottom", coverage=coverage, max_alpha=240))
         draw = ImageDraw.Draw(canvas)
 
-        if layout == "banner":
+        if light or layout == "banner":
             text_left, text_width = margin, int(width * 0.56) - margin
             align = "left"
         elif layout in ("quote", "story"):
@@ -432,15 +435,16 @@ def compose_creative(
             head_start = max(16, int(head_start * 0.88))
             head_min = min(head_min, head_start)
 
-        if layout in ("quote", "banner"):
+        if light or layout in ("quote", "banner"):
             y = region_top + max(0, (region_bottom - region_top - block_h) // 2)
         else:
             y = max(region_top, region_bottom - block_h)
 
-        draw.rounded_rectangle(
-            (text_left - gap // 2, max(safe_top, y - gap // 2), text_left + text_width + gap // 2, min(height - safe_bottom, y + block_h + gap // 2)),
-            radius=max(2, gap // 2), fill=scrim_color + (240,),
-        )
+        if not light:
+            draw.rounded_rectangle(
+                (text_left - gap // 2, max(safe_top, y - gap // 2), text_left + text_width + gap // 2, min(height - safe_bottom, y + block_h + gap // 2)),
+                radius=max(2, gap // 2), fill=scrim_color + (240,),
+            )
 
         def x_for(line_width: int) -> int:
             if align == "center":
@@ -459,15 +463,18 @@ def compose_creative(
             y += bar_h + gap
 
         shadow = (0, 0, 0, 110)
+        headline_fill = primary + (255,) if light and _luminance(primary) < 0.55 else ((17, 24, 39, 255) if light else (255, 255, 255, 255))
+        subtext_fill = (55, 65, 81, 255) if light else (235, 238, 245, 255)
         for line in head_lines_text:
             lx = x_for(_text_width(draw, line, head_font))
-            draw.text((lx + 1, y + 2), line, font=head_font, fill=shadow)
-            draw.text((lx, y), line, font=head_font, fill=(255, 255, 255, 255))
+            if not light:
+                draw.text((lx + 1, y + 2), line, font=head_font, fill=shadow)
+            draw.text((lx, y), line, font=head_font, fill=headline_fill)
             y += head_lh
         if sub_lines:
             y += gap
             for line in sub_lines:
-                draw.text((x_for(_text_width(draw, line, sub_font)), y), line, font=sub_font, fill=(235, 238, 245, 255))
+                draw.text((x_for(_text_width(draw, line, sub_font)), y), line, font=sub_font, fill=subtext_fill)
                 y += sub_lh
         if cta:
             y += gap

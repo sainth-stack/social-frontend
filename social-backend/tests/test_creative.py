@@ -37,6 +37,59 @@ def _png(size=(1024, 1024), color=(40, 90, 160), mode="RGB") -> bytes:
     return out.getvalue()
 
 
+def test_campaign_hero_post_uses_light_left_overlay(monkeypatch):
+    from app.social.ai import creative
+
+    captured: dict = {}
+
+    def fake_compose(*args, **kwargs):
+        captured.update(kwargs)
+        return _png()
+
+    monkeypatch.setattr(creative, "compose_creative", fake_compose)
+    monkeypatch.setattr(creative, "generate_post_image", Mock(return_value={"imageB64": _png()}))
+    monkeypatch.setattr(
+        creative,
+        "art_direct",
+        Mock(return_value=(
+            VisualConcept(concept_type="place", subject="Laptop on the right of a sunlit desk"),
+            OverlayCopy(headline="Turn your expertise into influence", subtext="Create credible content", cta="Book Demo"),
+        )),
+    )
+    creative.render_creative(
+        topic="EarnedVoice desk",
+        style=None,
+        spec=CreativeSpec(text_overlay=True, visual_treatment="campaign_hero", auto_copy=True, platform="linkedin"),
+        brand={"brand_name": "EarnedVoice", "primary_color": "#1e1b4b", "accent_color": "#7c3aed"},
+    )
+    assert captured["layout"] == "banner"
+    assert captured["theme"] == "light"
+    assert captured["copy"].cta == "Book Demo"
+    assert captured["copy"].headline.lower().startswith("turn your expertise")
+
+
+def test_light_campaign_overlay_keeps_dark_headline_on_the_left():
+    artwork = Image.new("RGB", (1200, 1200), (180, 160, 130))
+    ImageDraw.Draw(artwork).rectangle((700, 400, 1100, 900), fill=(40, 40, 50))
+    buf = BytesIO()
+    artwork.save(buf, format="PNG")
+    data = compose_creative(
+        buf.getvalue(),
+        width=1200,
+        height=1200,
+        layout="banner",
+        copy=OverlayCopy(headline="Turn Your Expertise Into Influence", subtext="Create credible content", cta="Book Demo"),
+        primary_color="#1e1b4b",
+        accent_color="#7c3aed",
+        theme="light",
+        logo_position="top-left",
+    )
+    img = Image.open(BytesIO(data)).convert("RGB")
+    left = img.getpixel((80, 600))
+    assert left[0] > 200 and left[1] > 200 and left[2] > 200
+    assert any(pixel[2] > pixel[0] + 20 for x in range(40, 400, 8) for y in range(500, 900, 8) for pixel in [img.getpixel((x, y))])
+
+
 @pytest.mark.parametrize("fmt", ["post", "banner", "story", "carousel", "quote", "product"])
 def test_compose_creative_exact_size(fmt):
     width, height = target_size(fmt, "linkedin")

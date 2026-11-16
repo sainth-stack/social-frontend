@@ -82,6 +82,11 @@ _CHANNEL_MOOD = {
 _CLEAN_FINISH = "Plain unbranded surfaces, high detail, professional finish"
 _NEGATION_START_RE = re.compile(r"^\s*(?:no|not|without|never|avoid|avoiding|don'?t|do not|zero|free of)\b\s*", re.I)
 _NEGATION_TAIL_RE = re.compile(r"\s+(?:with no|without|but no|and no|free of|devoid of)\s+(.+)$", re.I)
+_SYMBOL_LEAK_RE = re.compile(
+    r"\b(?:chess(?:\s+pieces?)?|ink\s+bottles?|compass(?:es)?|lightbulbs?|symbolic still-life(?:\s+props)?|generic stock objects?)\b",
+    re.I,
+)
+_SCENE_SUBJECT_RE = re.compile(r"\b(laptop|desk|workspace|office|photograph|founder at|notebook|mug)\b", re.I)
 
 _BASE_NEGATIVE = (
     "text, letters, words, typography, caption, watermark, logo, signature, "
@@ -254,6 +259,7 @@ def _composition_hint(spec: CreativeSpec) -> str:
 def split_negations(text: Optional[str]) -> tuple[str, list[str]]:
     keep: list[str] = []
     dropped: list[str] = []
+    dropping_list = False
     for clause in re.split(r"[,;.]\s*|\s+-\s+", text or ""):
         clause = " ".join(clause.split())
         if not clause:
@@ -262,14 +268,34 @@ def split_negations(text: Optional[str]) -> tuple[str, list[str]]:
             rest = _NEGATION_START_RE.sub("", clause).strip()
             if rest:
                 dropped.append(rest)
+            dropping_list = True
             continue
+        if dropping_list and (_SYMBOL_LEAK_RE.search(clause) or (len(clause.split()) <= 4 and not re.search(r"\b(light|photo|desk|laptop|founder|office|warm|soft|natural)\b", clause, re.I))):
+            dropped.append(clause)
+            continue
+        dropping_list = False
         tail = _NEGATION_TAIL_RE.search(clause)
         if tail:
             dropped.append(tail.group(1).strip())
             clause = clause[: tail.start()].strip()
         if clause:
-            keep.append(clause)
-    return ", ".join(keep), [item[:60] for item in dropped if item]
+            cleaned = _SYMBOL_LEAK_RE.sub("", clause).strip(" ,")
+            if cleaned:
+                keep.append(cleaned)
+            else:
+                dropped.append(clause)
+    return ", ".join(part for part in keep if part), [item[:60] for item in dropped if item]
+
+
+def _without_avoided(text: str, avoid: Sequence[str]) -> str:
+    cleaned = text or ""
+    for term in avoid:
+        token = " ".join(str(term).split())
+        if len(token) < 3:
+            continue
+        cleaned = re.sub(rf"\b{re.escape(token)}\b", "", cleaned, flags=re.I)
+    cleaned = _SYMBOL_LEAK_RE.sub("", cleaned)
+    return " ".join(cleaned.split())
 
 
 def positive_concept(concept: VisualConcept) -> VisualConcept:
@@ -383,6 +409,16 @@ def fallback_concept(topic: str, spec: CreativeSpec, brand: dict) -> VisualConce
             "celebrating a special occasion"
         )
         mood = "celebratory, welcoming and energetic"
+    elif skill and skill.name == "thought_leadership" and not _SCENE_SUBJECT_RE.search(subject):
+        brand_name = _clean(brand.get("brand_name"), 80) or "the product"
+        industry_name = industry or "software"
+        subject = (
+            f"A richly detailed documentary photograph of a founder at a sunlit wooden desk "
+            f"using {brand_name} on an open laptop, a notebook and ceramic coffee mug beside the keyboard, "
+            f"a small plant by a window in a real {industry_name} office"
+        )
+        setting = "sunlit real office desk, lived-in and specific"
+        mood = "credible, professional and focused"
     elif industry:
         setting = f"authentic real-world {industry} context"
         mood = ""
@@ -426,11 +462,11 @@ def compile_image_prompt(concept: VisualConcept, spec: CreativeSpec, brand: dict
     concept = positive_concept(concept)
     medium = concept.medium or _treatment_medium(concept.concept_type, spec)
     palette = _palette_for(concept, brand, style)
-    style_text = split_negations(style)[0] if style else ""
-    series_text = split_negations(spec.series_style)[0] if spec.series_style else ""
+    style_text = _without_avoided(split_negations(style)[0] if style else "", concept.avoid)
+    series_text = _without_avoided(split_negations(spec.series_style)[0] if spec.series_style else "", concept.avoid)
     parts = [
-        compact_context(concept.subject, 360),
-        concept.setting and f"Setting: {compact_context(concept.setting, 160)}",
+        compact_context(_without_avoided(concept.subject, concept.avoid), 360),
+        concept.setting and f"Setting: {compact_context(_without_avoided(concept.setting, concept.avoid), 160)}",
         f"Medium: {compact_context(medium, 200)}",
         style_text and f"Style direction: {compact_context(style_text, 240)}",
         series_text and f"Series look shared by every slide: {compact_context(series_text, 200)}",
@@ -472,7 +508,7 @@ def _fallback_copy(topic: str, spec: CreativeSpec, brand: dict) -> OverlayCopy:
     first = re.split(r"(?<=[.!?])\s+|\n", source.strip(), maxsplit=1)[0]
     words = re.sub(r"[#@]\S+", "", first).split()
     headline = spec.headline or " ".join(words).rstrip(",;:-")
-    cta = spec.cta or ((brand.get("cta_phrases") or [""])[0] if spec.format in ("banner", "product") else "")
+    cta = spec.cta or ((brand.get("cta_phrases") or [""])[0] if spec.format in ("banner", "product") or spec.text_overlay else "")
     subtext = spec.subtext
     if spec.format == "quote" and not subtext and brand.get("brand_name"):
         subtext = f"— {brand['brand_name']}"
@@ -997,6 +1033,8 @@ def render_creative_variants(
 
     logo_ok = bool(spec.include_logo and logo_bytes and load_logo(logo_bytes, 64, 64) is not None)
     use_lockup = spec.brand_lockup and _is_campaign_hero(spec) and spec.use_brand and bool(brand.get("brand_name")) and not wants_copy
+    campaign_ad = wants_copy and _is_campaign_hero(spec) and fmt == "post"
+    compose_layout = "banner" if campaign_ad else fmt
     results: dict[str, CreativeResult] = {}
     report_image_stage("format")
     for platform in platforms:
@@ -1005,7 +1043,7 @@ def render_creative_variants(
             base_image,
             width=width,
             height=height,
-            layout=fmt,
+            layout=compose_layout,
             copy=copy if wants_copy else None,
             logo_bytes=logo_bytes if logo_ok else None,
             logo_position=spec.logo_position,
@@ -1016,6 +1054,7 @@ def render_creative_variants(
             brand_name=str(brand.get("brand_name") or "").strip() or None,
             brand_tagline=str(brand.get("tagline") or "").strip() or None,
             lockup_logo=logo_ok,
+            theme="light" if campaign_ad else "dark",
         )
         validate_image_bytes(image, stage="export")
         results[platform] = CreativeResult(

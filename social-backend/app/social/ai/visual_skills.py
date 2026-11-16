@@ -139,10 +139,11 @@ FITNESS_ACTIVE = VisualSkill(
 PRODUCT_LAUNCH = VisualSkill(
     name="product_launch",
     concept_type="product",
-    medium="premium commercial product photography, styled surface, controlled soft light, crisp material detail",
+    medium="premium lifestyle photography of the offering in a real setting, natural daylight, true-to-life colour",
     subject_guide=(
-        "Make the actual product the hero. For software or services, show the tangible real-world outcome "
-        "it creates for a customer instead of a device or screen."
+        "Make the actual offering the hero. For a physical product, photograph that real object. "
+        "For software, SaaS or a service, show it in use in a real premium workspace: a laptop on a desk, "
+        "notebook, mug, the work this product does. Never invent a generic black gadget, blank box or unrelated device."
     ),
     trigger_pattern=(
         r"\bnew feature\b|\bjust (?:shipped|launched|dropped)\b|\bintroducing\b|\bproduct (?:launch|update|release)\b|"
@@ -150,7 +151,7 @@ PRODUCT_LAUNCH = VisualSkill(
         r"\bnow (?:live|available) (?:on|in|at|for)\b"
     ),
     industry_pattern=r"retail|e-?commerce|fashion|jewel|furniture|cosmetic|apparel|consumer goods|d2c",
-    avoid_extra=("floating laptop mockup", "ui screenshot", "generic device frame"),
+    avoid_extra=("generic black gadget", "blank anonymous device", "unrelated still life"),
 )
 
 OFFER_PROMO = VisualSkill(
@@ -211,11 +212,11 @@ DATA_INSIGHT = VisualSkill(
 
 THOUGHT_LEADERSHIP = VisualSkill(
     name="thought_leadership",
-    concept_type="abstract",
-    medium="editorial still-life or environmental photography, one meaningful focal object, refined light",
+    concept_type="place",
+    medium="premium documentary photography of a real workspace, natural window light, lived-in desk, true-to-life colour",
     subject_guide=(
-        "Choose a concrete object or scene specific to this post's actual argument and the brand's industry, "
-        "different from previous posts."
+        "Show a founder or operator doing the work this post describes, in a real office. "
+        "For software, SaaS or content businesses, show the product in use on a laptop on a desk with a notebook and mug."
     ),
     trigger_pattern=(
         # Core explicit phrases
@@ -232,7 +233,7 @@ THOUGHT_LEADERSHIP = VisualSkill(
     ),
     # Match B2B SaaS, consulting, coaching, agency and creator-economy industries
     industry_pattern=r"\bb2b\b|\bsaas\b|\bconsulting\b|\bcoach(?:ing)?\b|\bagency\b|\bcreator\b|\bmartech\b|\bstartup\b",
-    avoid_extra=_GENERIC_PROPS + ("microphone", "chess pieces"),
+    avoid_extra=_GENERIC_PROPS + ("microphone", "chess pieces", "ink bottle", "lightbulb"),
 )
 
 INSPIRATION_QUOTE = VisualSkill(

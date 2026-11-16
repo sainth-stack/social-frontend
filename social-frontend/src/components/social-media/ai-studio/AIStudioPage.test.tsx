@@ -951,6 +951,23 @@ describe("AIStudioPage", () => {
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("sends a concrete workspace scene and keeps banned still-life objects out of the image request", async () => {
+    const user = userEvent.setup();
+    renderStudio();
+    await createCopy(user);
+    visitStep("Visuals");
+    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/laptop/i);
+    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).not.toMatch(/chess|ink bottle/i);
+    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    await user.click(visualButton());
+    await screen.findByRole("link", { name: "Download" });
+    const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
+    expect(request.topic).toMatch(/laptop/i);
+    expect(request.topic).toMatch(/Acme/i);
+    expect(`${request.topic} ${request.style} ${request.brief}`).not.toMatch(/chess|ink bottle|matches this post/i);
+    expect(request.concept?.avoid).toEqual(expect.arrayContaining(["chess pieces", "ink bottle"]));
+  });
+
   it("sends all approved channel copy and art direction, without paid calls during approval", async () => {
     const user = userEvent.setup();
     renderStudio();
@@ -970,6 +987,25 @@ describe("AIStudioPage", () => {
     fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Minimal illustration" } });
     visitStep("Text");
     expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
+  });
+
+  it("sends campaign ads with overlay copy, a left logo and a right-side desk scene", async () => {
+    const user = userEvent.setup();
+    renderStudio();
+    await createCopy(user);
+    visitStep("Visuals");
+    await user.click(screen.getByRole("radio", { name: "Campaign" }));
+    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/left/i);
+    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    await user.click(visualButton());
+    await screen.findByRole("link", { name: "Download" });
+    const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
+    expect(request.textOverlay).toBe(true);
+    expect(request.visualTreatment).toBe("campaign_hero");
+    expect(request.logoPosition).toBe("top-left");
+    expect(request.cta).toMatch(/book demo/i);
+    expect(request.topic).toMatch(/laptop/i);
+    expect(`${request.topic} ${request.style}`).not.toMatch(/chess|ink bottle/i);
   });
 
   it("lets the user pick a content-based image type, edit the prompt, and paste a reference photo", async () => {

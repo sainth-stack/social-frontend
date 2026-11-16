@@ -1,6 +1,6 @@
 import type { ImageConcept } from "@/types/social-media.types";
 
-export type StudioImageTypeId = "photo" | "illustration" | "quote" | "product" | "people";
+export type StudioImageTypeId = "photo" | "illustration" | "quote" | "product" | "people" | "campaign";
 
 export type StudioImageType = {
   id: StudioImageTypeId;
@@ -14,17 +14,43 @@ export type StudioImageType = {
   avoid: string[];
 };
 
+const AVOID_LIMIT = 8;
+
 const GENERIC_AVOID = [
   "symbolic props",
   "ink bottle",
   "chess pieces",
-  "generic stationery",
-  "seedling",
-  "floating laptop",
-  "handshake",
   "lightbulb",
   "rocket",
 ];
+
+const PHYSICAL_PRODUCT_RE = /\b(bottle|packaging|skincare|shoes?|apparel|gadget|hardware|furniture|cosmetic|candle|bag|watch|collection|jewellery|jewelry)\b/i;
+const DIGITAL_OFFERING_RE = /\b(app|apps|software|saas|platform|dashboard|content|linkedin|social media|workspace|ai|tool|service|agency|coach|consulting|marketing|martech)\b/i;
+const SCENE_RE = /\b(laptop|desk|workspace|office|kitchen|store|holding|using|mug|notebook|plant)\b/i;
+const ABSTRACT_PROMPT_RE = /\b(matches this post|create post on|generate post on|actual situation this post|symbolic still-life|chess pieces|ink bottles?)\b/i;
+
+export type StudioBrandHint = { brandName?: string; industry?: string; tagline?: string; hasProductPhoto?: boolean };
+
+function isDigitalOffering(text: string): boolean {
+  return DIGITAL_OFFERING_RE.test(text);
+}
+
+export function isWeakImagePrompt(prompt: string): boolean {
+  return ABSTRACT_PROMPT_RE.test(prompt);
+}
+
+function cappedAvoid(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const tag of tags) {
+    const key = tag.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag.trim());
+    if (out.length === AVOID_LIMIT) break;
+  }
+  return out;
+}
 
 export const STUDIO_IMAGE_TYPES: StudioImageType[] = [
   {
@@ -47,7 +73,7 @@ export const STUDIO_IMAGE_TYPES: StudioImageType[] = [
     composition: "one clear visual metaphor, centred subject",
     lighting: "even, simple lighting",
     mood: "clear and useful",
-    avoid: [...GENERIC_AVOID, "photorealistic people", "charts", "graphs"],
+    avoid: ["photorealistic people", "charts", "graphs", ...GENERIC_AVOID],
   },
   {
     id: "quote",
@@ -58,18 +84,18 @@ export const STUDIO_IMAGE_TYPES: StudioImageType[] = [
     composition: "open centre with depth around the edges",
     lighting: "soft directional light",
     mood: "calm and focused",
-    avoid: [...GENERIC_AVOID, "letters", "words", "typography"],
+    avoid: ["letters", "words", "typography", ...GENERIC_AVOID],
   },
   {
     id: "product",
     label: "Product",
     hint: "The thing you sell, as hero",
     conceptType: "product",
-    medium: "premium commercial product photography, styled surface, controlled soft light, crisp material detail",
-    composition: "product as hero in the lower centre",
-    lighting: "soft controlled studio light",
+    medium: "premium lifestyle photography of the offering in use, natural daylight, real workspace",
+    composition: "the actual offering in a real workspace, open space for a social crop",
+    lighting: "soft natural daylight",
     mood: "desirable and premium",
-    avoid: [...GENERIC_AVOID, "ui screenshot", "floating device mockup"],
+    avoid: ["generic black gadget", "blank anonymous device", "unrelated product box", ...GENERIC_AVOID],
   },
   {
     id: "people",
@@ -80,7 +106,18 @@ export const STUDIO_IMAGE_TYPES: StudioImageType[] = [
     composition: "people in the real setting the post describes",
     lighting: "natural window light",
     mood: "human and approachable",
-    avoid: [...GENERIC_AVOID, "staged stock smile", "forced handshake"],
+    avoid: ["staged stock smile", "forced handshake", ...GENERIC_AVOID],
+  },
+  {
+    id: "campaign",
+    label: "Campaign",
+    hint: "Headline, CTA and product in one ad",
+    conceptType: "place",
+    medium: "premium lifestyle photography, natural window light, true-to-life colour, 50mm lens",
+    composition: "laptop and desk objects on the right, empty bright wood on the left for overlay copy",
+    lighting: "soft natural daylight from a window on the right",
+    mood: "premium and inviting",
+    avoid: ["letters", "words", "typography", "readable screen", ...GENERIC_AVOID],
   },
 ];
 
@@ -101,6 +138,8 @@ function scoreImageType(type: StudioImageType, text: string, contentType: string
       return /\b(quote|motivation|mindset|once said)\b/.test(haystack) ? 5 : 0;
     case "people":
       return /\b(hiring|team|founder|customer|client|we'?re hiring|testimonial|coach)\b/.test(haystack) ? 5 : 1;
+    case "campaign":
+      return /\b(book demo|promotional|campaign|cta|ad creative)\b/.test(haystack) || contentType === "Promotional" ? 5 : 2;
     case "photo":
       return contentType === "Announcement" ? 4 : 3;
     default:
@@ -120,39 +159,89 @@ function topicFromCopy(brief: string, caption: string): string {
   return sentence.replace(/\s+/g, " ").slice(0, 220) || "this post";
 }
 
-export function defaultImagePrompt(type: StudioImageType, brief: string, caption = ""): string {
+export function defaultImagePrompt(type: StudioImageType, brief: string, caption = "", brand?: StudioBrandHint): string {
   const topic = topicFromCopy(brief, caption);
+  const text = `${brief} ${caption} ${brand?.industry ?? ""}`;
+  const food = /\b(bakery|bread|coffee|restaurant|recipe|menu|chef|food|meal|cake|pizza)\b/i.test(text);
   switch (type.id) {
     case "illustration":
-      return `A clean editorial illustration of the idea in this post: ${topic}. One clear visual idea. No text, logos or charts in the image.`;
+      return `A clean editorial illustration of the idea in this post: ${topic}. One clear visual idea.`;
     case "quote":
-      return `A calm textured photograph with open space in the centre, matching the mood of: ${topic}. No text or logos in the artwork.`;
+      return `A calm textured photograph with open space in the centre, matching the mood of: ${topic}.`;
     case "product":
-      return `A premium product photograph of the actual product from this post: ${topic}. Product as hero on a styled surface.`;
+      return PHYSICAL_PRODUCT_RE.test(text) && !isDigitalOffering(text)
+        ? `A premium photograph of the real product from this post: ${topic}. Make that object the hero on a styled surface.`
+        : offeringSceneSubject(brand);
     case "people":
-      return `A candid documentary photograph of people in a real workplace doing the work this post describes: ${topic}. Natural light, authentic moment, generic models.`;
+      return `A candid photograph of a founder at a sunlit desk using a laptop, notebook and coffee mug, doing the work this post describes: ${topic}. Natural window light, authentic office.`;
+    case "campaign":
+      return campaignSceneSubject(brand);
     default:
-      return `A documentary photograph of a real workplace moment that matches this post: ${topic}. Show the actual situation, people or place the post is about. Natural daylight. No symbolic still-life props, ink bottles, chess pieces or generic stock objects.`;
+      if (food) return `A documentary photograph of the food or venue in this post: ${topic}. Natural window light, appetizing and specific.`;
+      if (SCENE_RE.test(topic) && !isWeakImagePrompt(topic)) {
+        return `A documentary photograph of ${topic}. Natural daylight, lived-in and specific.`;
+      }
+      return offeringSceneSubject(brand);
   }
 }
 
-export function conceptFromImageType(type: StudioImageType, imagePrompt: string, copy = ""): ImageConcept {
-  const food = /\b(bakery|bread|coffee|restaurant|recipe|menu|chef|food|meal|cake|pizza)\b/i.test(`${imagePrompt} ${copy}`);
-  const conceptType = type.id === "photo" && food ? "food" : type.conceptType;
-  const subject = imagePrompt.replace(/\s+/g, " ").trim().slice(0, 600);
+export function conceptFromImageType(
+  type: StudioImageType,
+  imagePrompt: string,
+  copy = "",
+  brand?: StudioBrandHint,
+): ImageConcept {
+  const text = `${imagePrompt} ${copy} ${brand?.industry ?? ""} ${brand?.tagline ?? ""}`;
+  const food = /\b(bakery|bread|coffee|restaurant|recipe|menu|chef|food|meal|cake|pizza)\b/i.test(text);
+  const physicalProduct = type.id === "product" && (Boolean(brand?.hasProductPhoto) || (PHYSICAL_PRODUCT_RE.test(text) && !isDigitalOffering(text)));
+  const needsOfferingScene = !food && !physicalProduct && (type.id === "product" || type.id === "photo" || type.id === "people")
+    && (isDigitalOffering(text) || isWeakImagePrompt(imagePrompt) || (type.id === "product" && !SCENE_RE.test(imagePrompt)));
+  const campaign = type.id === "campaign";
+  const conceptType = type.id === "photo" && food ? "food" : needsOfferingScene ? (type.id === "people" ? "people" : "place") : type.conceptType;
+  const subject = (
+    campaign && (isWeakImagePrompt(imagePrompt) || !SCENE_RE.test(imagePrompt))
+      ? campaignSceneSubject(brand)
+      : needsOfferingScene && (!SCENE_RE.test(imagePrompt) || isWeakImagePrompt(imagePrompt))
+        ? offeringSceneSubject(brand)
+        : imagePrompt
+  ).replace(/\s+/g, " ").trim().slice(0, 600);
   return {
     conceptType,
     title: type.label,
     subject: subject || type.hint,
-    setting: type.id === "product" ? "styled surface, product as hero" : type.id === "people" ? "real workplace" : "environment from the post",
+    setting: physicalProduct
+      ? "styled surface, product as hero"
+      : campaign
+        ? "sunlit oak desk, laptop on the right, empty bright wood on the left"
+      : needsOfferingScene
+        ? "sunlit real office desk, lived-in and specific"
+        : type.id === "people" ? "real workplace" : "environment from the post",
     medium: type.id === "photo" && food
       ? "editorial food photography, natural window light, appetizing texture, shallow depth of field"
-      : type.medium,
-    composition: type.composition,
-    lighting: type.lighting,
+      : physicalProduct
+        ? "premium commercial product photography, styled surface, controlled soft light, crisp material detail"
+        : needsOfferingScene
+          ? "premium documentary photography of a lived-in workspace, natural window light, true-to-life colour, 50mm lens"
+          : type.medium,
+    composition: physicalProduct ? "product as hero in the lower centre" : type.composition,
+    lighting: physicalProduct ? "soft controlled studio light" : type.lighting,
     mood: type.mood,
-    avoid: type.avoid,
+    avoid: cappedAvoid(physicalProduct
+      ? ["ui screenshot", "floating device mockup", ...GENERIC_AVOID]
+      : type.avoid),
   };
+}
+
+function offeringSceneSubject(brand?: StudioBrandHint): string {
+  const name = brand?.brandName?.trim() || "this product";
+  const industry = brand?.industry?.trim() || "software";
+  return `A richly detailed documentary photograph of a founder working at a sunlit oak desk, using ${name} on an open laptop, typing beside a notebook, pen and ceramic coffee mug, with a small plant by a large window in a real ${industry} office. Warm natural window light, 50mm lens, shallow depth of field, lived-in and specific.`;
+}
+
+function campaignSceneSubject(brand?: StudioBrandHint): string {
+  const name = brand?.brandName?.trim() || "this product";
+  const industry = brand?.industry?.trim() || "software";
+  return `A premium lifestyle photograph of a sunlit oak desk in a real ${industry} office for ${name}. An open laptop sits on the right with a softly glowing empty screen, a ceramic mug and closed notebook beside it, a green plant by the window. The left half of the frame is empty bright wood for overlay copy. Lived-in, specific, no text in the photograph.`;
 }
 
 export function clipboardImageFiles(clipboard: DataTransfer | null | undefined): File[] {

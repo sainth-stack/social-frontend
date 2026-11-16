@@ -14,6 +14,21 @@ from uuid import uuid4
 from app.core.config import Settings, settings
 
 logger = logging.getLogger(__name__)
+
+
+def provider_error_response(exc: BaseException) -> dict[str, Any]:
+    response = getattr(exc, "response", None)
+    return response if isinstance(response, dict) else {}
+
+
+def provider_request_id_from_exc(exc: BaseException) -> str | None:
+    metadata = provider_error_response(exc).get("ResponseMetadata")
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get("RequestId")
+    return value if isinstance(value, str) else None
+
+
 def pricing_configuration() -> list[dict[str, Any]]:
     configuration = json.loads(Settings.validate_provider_pricing(settings.ai_provider_pricing_json))
     return [{**entry, "model_id": model, "currency": "USD"} for model, entry in configuration.items()]

@@ -6,7 +6,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError, ConnectionClosedError
 import pytest
 from pydantic import ValidationError
 
@@ -136,6 +136,31 @@ def test_error_retry_filtered_and_duplicate_provider_ids_are_distinct(db):
     assert events[0]["pricing_status"] == events[2]["pricing_status"] == "unknown"
     assert events[0]["estimated_cost_usd"] is events[2]["estimated_cost_usd"] is None
     assert "private error" not in str(events)
+
+
+def test_connection_closed_without_response_is_a_bedrock_error(db):
+    fake = runtime()
+    fake.converse.side_effect = ConnectionClosedError(
+        error=OSError(49, "Can't assign requested address"),
+        endpoint_url="https://bedrock-runtime.ap-south-1.amazonaws.com/model/x/converse",
+    )
+    with metering_scope(db, "w", "u", "generate"):
+        with pytest.raises(RuntimeError, match="Bedrock request failed"):
+            call(fake)
+    event = db.ai_provider_usage.find_one()
+    assert event["status"] == "error"
+    assert event["provider_request_id"] is None
+
+
+def test_client_error_without_response_dict_does_not_crash(db):
+    fake = runtime()
+    exc = BotoCoreError()
+    exc.response = None
+    fake.converse.side_effect = exc
+    with metering_scope(db, "w", "u", "generate"):
+        with pytest.raises(RuntimeError, match="Bedrock request failed"):
+            call(fake)
+    assert db.ai_provider_usage.find_one()["status"] == "error"
 
 
 def test_records_before_text_parse_failure(db):

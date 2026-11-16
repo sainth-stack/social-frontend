@@ -379,7 +379,7 @@ def test_scenario_bakery_instagram_uses_food_skill_and_no_brand_palette(monkeypa
 # ── Scenario 2: B2B SaaS LinkedIn thought-leadership post ───────────────────
 
 def test_scenario_b2b_saas_linkedin_uses_thought_leadership_skill(monkeypatch):
-    """Founder-brand LinkedIn post: thought_leadership skill; abstract concept → editorial still-life."""
+    """Founder-brand LinkedIn post: thought_leadership skill → real workspace, not a symbolic still-life."""
     from app.social.ai.creative import CreativeSpec, compile_image_prompt, fallback_concept
 
     topic = "Most founders spend more time chasing visibility than building it strategically. EarnedVoice changes that."
@@ -396,22 +396,41 @@ def test_scenario_b2b_saas_linkedin_uses_thought_leadership_skill(monkeypatch):
 
     skill = select_visual_skill(caption, topic, brand["industry"])
     assert skill is not None and skill.name == "thought_leadership", f"Expected thought_leadership, got {skill}"
-    assert skill.concept_type == "abstract"
+    assert skill.concept_type == "place"
 
     spec = CreativeSpec(format="post", platform="linkedin", caption=caption, visual_treatment="minimal")
     concept = fallback_concept(topic, spec, brand)
-    # With thought_leadership skill, concept type should be abstract (editorial still-life)
-    assert concept.concept_type == "abstract"
+    assert concept.concept_type == "place"
+    assert "laptop" in concept.subject.lower()
+    assert "chess" not in concept.subject.lower()
 
     prompt = compile_image_prompt(concept, spec, brand, None)
-    # 'linkedin:' label must be stripped from subject
     assert "linkedin:" not in concept.subject.lower()
-    # Minimal treatment hint present
+    assert "laptop" in prompt.lower()
+    assert "chess" not in prompt.lower()
     assert "minimal" in prompt.lower() or "restrained" in prompt.lower()
-    # LinkedIn channel mood
     assert "credible, professional" in prompt
-    # Prompt stays compact
     assert len(prompt) < 1200
+
+
+def test_no_object_lists_do_not_leak_into_the_positive_prompt():
+    from app.social.ai.creative import compile_image_prompt, build_negative_prompt, VisualConcept, CreativeSpec
+
+    style = (
+        "A documentary photograph of a real workplace moment. Natural daylight. "
+        "No symbolic still-life props, ink bottles, chess pieces or generic stock objects."
+    )
+    concept = VisualConcept(
+        concept_type="place",
+        subject="A founder at a sunlit desk using EarnedVoice on a laptop",
+        avoid=["chess pieces", "ink bottle"],
+    )
+    prompt = compile_image_prompt(concept, CreativeSpec(platform="linkedin"), {}, style)
+    negative = build_negative_prompt(concept, style)
+    assert "chess" not in prompt.lower()
+    assert "ink bottle" not in prompt.lower()
+    assert "chess" in negative.lower()
+    assert "laptop" in prompt.lower()
 
 
 # ── Scenario 3: Product concept override bypasses LLM art direction ──────────

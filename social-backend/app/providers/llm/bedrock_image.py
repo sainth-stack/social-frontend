@@ -10,7 +10,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
 from app.providers.llm.bedrock_client import get_bedrock_runtime_client
-from app.providers.llm.metering import record_provider_usage
+from app.providers.llm.metering import provider_request_id_from_exc, record_provider_usage
 from app.providers.llm.model_selection import SUPPORTED_IMAGE_MODEL_IDS, current_models, image_region
 
 logger = logging.getLogger(__name__)
@@ -120,7 +120,7 @@ def _invoke_raw(body: dict[str, Any], *, model_id: str, region: Optional[str] = 
     except Exception as exc:
         record_provider_usage(
             kind="image", model_id=model_id, region=region, status="error", quantity=0,
-            provider_request_id=getattr(exc, "response", {}).get("ResponseMetadata", {}).get("RequestId"),
+            provider_request_id=provider_request_id_from_exc(exc),
         )
         if not isinstance(exc, (ClientError, BotoCoreError)):
             raise

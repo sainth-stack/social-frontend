@@ -55,6 +55,8 @@ beforeEach(() => {
   context.token = `studio-${++session}`;
   context.params = new URLSearchParams();
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: vi.fn(() => "blob:http://localhost/studio-ref") });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: vi.fn() });
   vi.mocked(apiClient.get).mockImplementation(async (url) => response(String(url).endsWith("/brand-voice") ? brand : String(url).endsWith("/brand-logos") ? { items: [] } : mediaPage));
   vi.mocked(apiClient.post).mockImplementation(async (url) => response(String(url).endsWith("/generate-creative-set") ? creativeSet : String(url).endsWith("/generate-image") ? generatedImage : generated));
   vi.mocked(apiClient.put).mockResolvedValue(response(brand));
@@ -88,14 +90,16 @@ function copyButton() {
   return screen.getByRole("button", { name: "Create copy" });
 }
 
-function imageChoice(name = "Add an image") {
+function imageChoice() {
   visitStep("Visuals");
-  return screen.getByRole("switch", { name });
+  const button = screen.getByRole("button", { name: "Generate" });
+  fireEvent.click(button);
+  return button;
 }
 
 function visualButton() {
   visitStep("Visuals");
-  return screen.getByRole("button", { name: "Generate image", hidden: true });
+  return screen.getByRole("button", { name: "Generate image" });
 }
 
 function writingOptions() {
@@ -163,7 +167,7 @@ describe("Studio shared media integration", () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
-    await user.click(imageChoice());
+    imageChoice();
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(expect.stringContaining("/generate-creative-set"), expect.anything(), expect.anything()));
@@ -265,9 +269,12 @@ describe("Studio comment and publisher parity", () => {
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     fireEvent.change(screen.getByLabelText("First comment"), { target: { value: "Edited\n\nComment  exactly" } });
     expect(screen.getByRole("button", { name: "Approve copy" })).toBeTruthy();
-    const { caption, hashtags, expected } = bodyFixtures[1];
+    const { caption } = bodyFixtures[1];
     fireEvent.change(screen.getByLabelText("LinkedIn caption"), { target: { value: caption } });
-    fireEvent.change(screen.getByLabelText("LinkedIn hashtags"), { target: { value: hashtags.join("\n") } });
+    await user.click(screen.getByLabelText("LinkedIn hashtags"));
+    await user.paste("One Two");
+    const linkedInTags = ["LinkedInOnly", "One", "Two"];
+    const expected = formatPostBody(caption, linkedInTags);
     const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     await user.click(screen.getByRole("button", { name: "Copy" }));
     expect(clipboard).toHaveBeenLastCalledWith(expected);
@@ -278,7 +285,7 @@ describe("Studio comment and publisher parity", () => {
     saveResult();
     await user.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(lastPostPayload().platforms).toHaveLength(2));
-    expect(lastPostPayload().platforms[0]).toMatchObject({ caption, hashtags: [...hashtags, "Manual"], firstComment: "Edited\n\nComment  exactly" });
+    expect(lastPostPayload().platforms[0]).toMatchObject({ caption, hashtags: [...linkedInTags, "Manual"], firstComment: "Edited\n\nComment  exactly" });
     expect(lastPostPayload().platforms[1]).toMatchObject({ hashtags: ["FacebookOnly", "Manual"], firstComment: "Facebook comment" });
     expect(formatPostBody(lastPostPayload().platforms[0].caption, lastPostPayload().platforms[0].hashtags)).toBe(`${expected} #Manual`);
   });
@@ -437,7 +444,6 @@ describe("AIStudioPage", () => {
     const user = userEvent.setup();
     renderStudio();
     visitStep("Visuals");
-    await user.click(screen.getByRole("button", { name: /Advanced settings/ }));
     expect(screen.queryByLabelText("Call to action")).toBeNull();
     await user.click(copyButton());
     await user.click(await screen.findByRole("button", { name: "Approve copy" }));
@@ -453,7 +459,7 @@ describe("AIStudioPage", () => {
   it("preserves hidden legacy CTA approval on restore but omits it from new artwork and clears it on intentional new copy", async () => {
     const user = userEvent.setup();
     const first = renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ id: "saved", platforms: [] }));
@@ -484,7 +490,7 @@ describe("AIStudioPage", () => {
   it("polls processing artwork using only GET with the original request ID", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ ...creativeSet, status: "processing", items: [] }));
@@ -503,7 +509,7 @@ describe("AIStudioPage", () => {
   it("bounds processing polling and resumes status checks without replaying POST", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     const processing = { ...creativeSet, status: "processing", items: [] } as Awaited<ReturnType<typeof socialMediaApi.getCreativeSetStatus>>;
@@ -525,7 +531,7 @@ describe("AIStudioPage", () => {
   it.each(["unmount", "session"])("ignores pending status results after %s and aborts on unmount", async (change) => {
     const user = userEvent.setup();
     const view = renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ ...creativeSet, status: "processing", items: [] }));
@@ -546,7 +552,7 @@ describe("AIStudioPage", () => {
   it("requires explicit credit consent for unavailable retries and new artwork", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ ...creativeSet, status: "failed", items: [], errors: [{ code: "CREATIVE_RETRY_UNAVAILABLE", message: "New artwork requires a new requestId" }] }));
@@ -567,7 +573,7 @@ describe("AIStudioPage", () => {
   it("shows an actionable neutral preview failure rather than a black image and blocks publishing", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
@@ -589,7 +595,7 @@ describe("AIStudioPage", () => {
     expect((screen.getByLabelText("Slide count") as HTMLSelectElement).value).toBe("3");
     expect(Array.from((screen.getByLabelText("Slide count") as HTMLSelectElement).options).map((option) => option.value)).toEqual(["2", "3", "4", "5", "6", "7", "8"]);
     fireEvent.change(screen.getByLabelText("Slide count"), { target: { value: String(count) } });
-    expect(imageChoice("Add slide images").getAttribute("aria-checked")).toBe("true");
+    expect(imageChoice().getAttribute("aria-pressed")).toBe("true");
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "Useful carousel for our customers" } });
     vi.mocked(apiClient.post).mockResolvedValueOnce(response(carouselResponse));
     await user.click(copyButton());
@@ -711,7 +717,7 @@ describe("AIStudioPage", () => {
       return response({ ...creativeSet, status: attempts > 1 || status === "completed-missing-facebook" ? "completed" : status, items: attempts === 1 && status === "completed-missing-facebook" ? creativeSet.items.slice(0, 1) : creativeSet.items });
     });
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "Share our latest business update" } });
     await user.click(copyButton());
     await user.click(await screen.findByRole("button", { name: "Approve copy" }));
@@ -819,6 +825,9 @@ describe("AIStudioPage", () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
+    visitStep("Visuals");
+    await user.click(screen.getByRole("button", { name: "Text only" }));
+    visitStep("Text");
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
     visitStep("Finish");
@@ -876,7 +885,7 @@ describe("AIStudioPage", () => {
     const user = userEvent.setup();
     renderStudio();
     expect(screen.queryByRole("combobox", { name: /model/i })).toBeNull();
-    await user.click(imageChoice());
+    imageChoice();
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "Share our latest business update" } });
     await user.click(copyButton());
     await screen.findByRole("textbox", { name: "LinkedIn caption" });
@@ -892,7 +901,7 @@ describe("AIStudioPage", () => {
     );
     expect(apiClient.post).toHaveBeenNthCalledWith(2,
       "/api/v1/workspaces/studio/social/generate-creative-set",
-      expect.objectContaining({ requestId: expect.any(String), mode: "create", format: "post", platforms: ["linkedin", "facebook"], caption: expect.stringContaining(generated.platforms.linkedin!.caption), textOverlay: true }),
+      expect.objectContaining({ requestId: expect.any(String), mode: "create", format: "post", platforms: ["linkedin", "facebook"], caption: expect.stringContaining(generated.platforms.linkedin!.caption), concept: expect.objectContaining({ conceptType: expect.any(String), subject: expect.any(String) }) }),
       { timeout: 600_000 },
     );
     expect((await screen.findByRole("link", { name: "Download" })).getAttribute("href")).toBe(generatedImage.imageUrl);
@@ -903,7 +912,7 @@ describe("AIStudioPage", () => {
     const user = userEvent.setup();
     renderStudio();
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "Share our latest business update" } });
-    await user.click(imageChoice());
+    imageChoice();
     const visualButton = screen.getByRole("button", { name: "Generate image" });
     expect((visualButton as HTMLButtonElement).disabled).toBe(true);
     await user.click(visualButton);
@@ -914,6 +923,9 @@ describe("AIStudioPage", () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
+    visitStep("Visuals");
+    await user.click(screen.getByRole("button", { name: "Text only" }));
+    visitStep("Text");
     const publish = screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement;
     expect(publish.disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
@@ -927,13 +939,13 @@ describe("AIStudioPage", () => {
     expect(apiClient.post).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["Hashtags", "Emojis", "Add an image"])("invalidates approval when %s options change", async (name) => {
+  it.each(["Hashtags", "Emojis", "Text only"])("invalidates approval when %s options change", async (name) => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
-    if (name === "Add an image") visitStep("Visuals"); else writingOptions();
-    await user.click(screen.getByRole("switch", { name }));
+    if (name === "Text only") visitStep("Visuals"); else writingOptions();
+    await user.click(name === "Text only" ? screen.getByRole("button", { name: "Text only" }) : screen.getByRole("switch", { name }));
     visitStep("Text");
     expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
@@ -942,10 +954,9 @@ describe("AIStudioPage", () => {
   it("sends all approved channel copy and art direction, without paid calls during approval", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
-    fireEvent.change(screen.getByLabelText("Visual art direction (optional)"), { target: { value: "Watercolor desk lamp, warm light; avoid people" } });
+    imageChoice();
+    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Watercolor desk lamp, warm light; avoid people" } });
     await createCopy(user);
-    expect((visualButton() as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect(apiClient.post).toHaveBeenCalledTimes(1);
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
@@ -956,21 +967,42 @@ describe("AIStudioPage", () => {
     expect(request.caption).toContain(generated.platforms.facebook!.caption);
     expect(request.style).toBe("Watercolor desk lamp, warm light; avoid people");
     expect(request.brief).toContain(request.style);
-    fireEvent.change(screen.getByLabelText("Visual art direction (optional)"), { target: { value: "Minimal illustration" } });
-    expect((screen.getByRole("button", { name: "Regenerate visuals" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Minimal illustration" } });
+    visitStep("Text");
     expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
+  });
+
+  it("lets the user pick a content-based image type, edit the prompt, and paste a reference photo", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(socialMediaApi, "uploadImage").mockResolvedValue({ imageUrl: asset.url, assetId: asset.id, source: "uploaded" });
+    vi.spyOn(socialMediaApi, "getMediaAsset").mockResolvedValue(asset);
+    renderStudio();
+    await createCopy(user);
+    visitStep("Visuals");
+    expect(screen.getByRole("radio", { name: /Photo/ }).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("radio", { name: "Illustration" }));
+    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "A clean illustration of a founder sharing a notebook with a client" } });
+    fireEvent.paste(screen.getByLabelText("Image prompt"), { clipboardData: { files: [new File(["img"], "ref.png", { type: "image/png" })], getData: () => "" } });
+    await waitFor(() => expect(screen.getByRole("img", { name: "ref.png" })).toBeTruthy());
+    visitStep("Text");
+    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    await user.click(visualButton());
+    await screen.findByRole("link", { name: "Download" });
+    const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
+    expect(request.concept?.conceptType).toBe("educational");
+    expect(request.topic).toContain("founder sharing");
   });
 
   it("can remove artwork and approve text-only content without a visual dead end", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.getByRole("switch", { name: "Add an image" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("button", { name: "Text only" }).getAttribute("aria-pressed")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(false);
     expect(apiClient.post).toHaveBeenCalledTimes(2);
@@ -999,7 +1031,7 @@ describe("AIStudioPage", () => {
   it("keeps approved copy after visual failure and can explicitly switch to text only", async () => {
     const user = userEvent.setup();
     renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     const caption = await createCopy(user);
     fireEvent.change(caption, { target: { value: "Keep this exact approved copy" } });
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
@@ -1016,7 +1048,7 @@ describe("AIStudioPage", () => {
   it("locks mutations during a visual request and ignores its result after unmount", async () => {
     const user = userEvent.setup();
     const original = renderStudio();
-    await user.click(imageChoice());
+    imageChoice();
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     let resolve!: (value: AxiosResponse) => void;
@@ -1061,11 +1093,11 @@ describe("AIStudioPage", () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.post).mockReturnValue(new Promise(() => {}));
     renderStudio();
-    await user.type(screen.getByLabelText("What do you want to post?"), "A short business update");
+    fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "A short business update" } });
     await user.click(copyButton());
     visitStep("Text");
     expect(screen.getByRole("status", { name: "Generating content" })).toBeTruthy();
-    await user.click(imageChoice());
+    imageChoice();
     expect((visualButton() as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "More post actions" }) as HTMLButtonElement).disabled).toBe(true);
     expect(apiClient.post).toHaveBeenCalledTimes(1);
@@ -1258,10 +1290,10 @@ describe("guided Studio safety", () => {
     renderStudio();
     await user.click(screen.getByRole("button", { name: "Write myself" }));
     fireEvent.change(screen.getByLabelText("LinkedIn caption"), { target: { value: "Written by me" } });
-    expect((screen.getByRole("button", { name: "Approve text and continue" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Approve & continue" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Facebook" }));
     fireEvent.change(screen.getByLabelText("Facebook caption"), { target: { value: "Written for my community" } });
-    await user.click(screen.getByRole("button", { name: "Approve text and continue" }));
+    await user.click(screen.getByRole("button", { name: "Approve & continue" }));
     expect(screen.getByRole("heading", { name: "Choose your visuals" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
     for (const step of ["Brief", "Finish", "Text", "Visuals"] as const) visitStep(step);
@@ -1280,7 +1312,7 @@ describe("guided Studio safety", () => {
     await user.click(screen.getByRole("button", { name: "Promotional" }));
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "A photo poster announcing our new product" } });
     visitStep("Visuals");
-    expect(screen.getByRole("switch", { name: "Add an image" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("radio", { name: /Product/ }).getAttribute("aria-checked")).toBe("true");
     expect(apiClient.post).not.toHaveBeenCalled();
     expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -1289,12 +1321,11 @@ describe("guided Studio safety", () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
-    await user.click(screen.getByRole("button", { name: "Approve text and continue" }));
+    await user.click(screen.getByRole("button", { name: "Approve & continue" }));
     const approvedCalls = vi.mocked(apiClient.post).mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "Generate image" }));
-    fireEvent.change(screen.getByLabelText("Visual art direction (optional)"), { target: { value: "Minimal illustration" } });
-    expect(screen.getByText(/Changing visual setup resets approval/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Minimal illustration" } });
+    visitStep("Text");
+    expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect(apiClient.post).toHaveBeenCalledTimes(approvedCalls);
     visitStep("Finish");
@@ -1357,7 +1388,7 @@ describe("guided Studio safety", () => {
     vi.spyOn(socialMediaApi, "getSettings").mockResolvedValue({ autoFirstComment: false, approvalRequired: true, usage: { approvalWorkflow: true } } as Awaited<ReturnType<typeof socialMediaApi.getSettings>>);
     renderStudio("generate", "studio", "editor");
     await createCopy(user);
-    await user.click(screen.getByRole("button", { name: "Approve text and continue" }));
+    await user.click(screen.getByRole("button", { name: "Approve & continue" }));
     visitStep("Finish");
     expect((screen.getByRole("button", { name: "Publish now" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Schedule" }) as HTMLButtonElement).disabled).toBe(true);
@@ -1371,7 +1402,10 @@ describe("guided Studio safety", () => {
     const publish = vi.spyOn(socialMediaApi, "publishNow").mockResolvedValue({ id: "saved", platforms: [] } as unknown as SocialPost);
     renderStudio();
     await createCopy(user);
-    await user.click(screen.getByRole("button", { name: "Approve text and continue" }));
+    visitStep("Visuals");
+    await user.click(screen.getByRole("button", { name: "Text only" }));
+    visitStep("Text");
+    await user.click(screen.getByRole("button", { name: "Approve & continue" }));
     visitStep("Finish");
     await user.click(screen.getByRole("button", { name: "Publish now" }));
     expect(publish).not.toHaveBeenCalled();
@@ -1388,7 +1422,7 @@ describe("guided Studio safety", () => {
     vi.spyOn(socialMediaApi, "getPost").mockResolvedValue({ id: "saved", platforms: [{ platform: "linkedin", socialAccountId: "old-account", caption: "Saved destination", hashtags: [] }] } as unknown as SocialPost);
     renderStudio();
     await screen.findByLabelText("LinkedIn caption");
-    await user.click(screen.getByRole("button", { name: "Approve text and continue" }));
+    await user.click(screen.getByRole("button", { name: "Approve & continue" }));
     visitStep("Finish");
     expect(screen.getByText(/Connect or select an active account/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Publish now" }) as HTMLButtonElement).disabled).toBe(true);

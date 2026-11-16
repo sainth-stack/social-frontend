@@ -207,6 +207,7 @@ export type GenerationOptions = {
   visualIntent?: boolean;
   variationsWanted?: 1 | 2 | 3;
   artDirection?: string;
+  imageType?: string;
   cta?: string;
   visualFormat?: "auto" | CreativeFormat;
   headlineOnImage?: boolean;

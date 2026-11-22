@@ -15,26 +15,24 @@ describe("studio image types", () => {
       caption: "EarnedVoice helps busy business owners turn expertise into on-brand social posts",
       contentType: "Caption",
     });
-    expect(types[0].id).toBe("photo");
-    expect(defaultImagePrompt(types[0], "Most business owners have expertise worth sharing", "", { brandName: "EarnedVoice", industry: "SaaS" })).toMatch(/EarnedVoice/i);
-    expect(defaultImagePrompt(types[0], "Most business owners have expertise worth sharing")).toMatch(/laptop/i);
-    expect(defaultImagePrompt(types[0], "Most business owners have expertise worth sharing")).not.toMatch(/chess|ink bottle|symbolic still-life/i);
+    expect(types[0].id).toMatch(/photo|campaign/);
+    const prompt = defaultImagePrompt(types[0], "Most business owners have expertise worth sharing", "", { brandName: "EarnedVoice", industry: "SaaS" });
+    expect(prompt).toMatch(/Most business owners/i);
+    expect(prompt).not.toMatch(/sunlit oak desk|founder working at/i);
   });
 
   it("suggests product images for promotional copy and people images for hiring", () => {
-    expect(suggestImageTypes({ brief: "20% off our new collection", contentType: "Promotional" })[0].id).toBe("product");
+    expect(suggestImageTypes({ brief: "20% off our new collection", contentType: "Promotional" })[0].id).toMatch(/product|campaign/);
     expect(suggestImageTypes({ caption: "We're hiring a designer to join the team", contentType: "Caption" })[0].id).toBe("people");
-    expect(suggestImageTypes({ brief: "How to write a LinkedIn post", contentType: "Educational" })[0].id).toBe("illustration");
+    expect(suggestImageTypes({ brief: "How to write a LinkedIn post", contentType: "Educational" })[0].id).toMatch(/illustration|campaign/);
   });
 
-  it("rewrites abstract photo prompts that name banned still-life objects", () => {
+  it("uses the given image prompt as the concept subject", () => {
     const type = studioImageType("photo");
-    const stale = "A documentary photograph of a real workplace moment that matches this post: create post on earned voice. Natural daylight. No symbolic still-life props, ink bottles, chess pieces or generic stock objects.";
-    const concept = conceptFromImageType(type, stale, "EarnedVoice helps founders attract the right business", { brandName: "EarnedVoice", industry: "SaaS" });
-    expect(concept.subject).toMatch(/EarnedVoice/i);
-    expect(concept.subject).toMatch(/laptop/i);
+    const subject = "Team reviewing a customer pipeline dashboard before a quarterly review";
+    const concept = conceptFromImageType(type, subject, "EarnedVoice helps founders attract the right business", { brandName: "EarnedVoice", industry: "SaaS" });
+    expect(concept.subject).toBe(subject);
     expect(concept.subject).not.toMatch(/chess|ink bottle|matches this post/i);
-    expect(concept.avoid).toEqual(expect.arrayContaining(["chess pieces", "ink bottle"]));
   });
 
   it("builds a concrete concept from the selected type and prompt", () => {
@@ -42,27 +40,29 @@ describe("studio image types", () => {
     const concept = conceptFromImageType(type, "A founder writing at a sunlit desk, laptop closed, notebook open");
     expect(concept.conceptType).toBe("place");
     expect(concept.subject).toContain("founder writing");
-    expect(concept.setting).toContain("environment from the post");
+    expect(concept.setting).toBe("from the post copy");
     expect(concept.avoid).toEqual(expect.arrayContaining(["ink bottle", "chess pieces"]));
     expect(concept.avoid.length).toBeLessThanOrEqual(8);
     expect(conceptFromImageType(type, "Fresh sourdough loaves on a bakery counter").conceptType).toBe("food");
   });
 
-  it("shows software products in a real workspace instead of a generic physical object", () => {
+  it("prefers an LLM concept when provided", () => {
     const type = studioImageType("product");
-    const concept = conceptFromImageType(
-      type,
-      "A premium product photograph of the actual product from this post: generate post on the earned voice product. Product as hero on a styled surface.",
-      "EarnedVoice helps busy business owners turn expertise into on-brand social posts",
-      { brandName: "EarnedVoice", industry: "B2B SaaS" },
-    );
-    expect(concept.conceptType).toBe("place");
-    expect(concept.subject).toMatch(/EarnedVoice/i);
-    expect(concept.subject).toMatch(/laptop/i);
-    expect(concept.medium).toMatch(/workspace|in use|lifestyle|documentary/i);
-    expect(concept.avoid.join(" ")).toMatch(/generic black|gadget|blank/i);
-    expect(concept.avoid.join(" ")).not.toMatch(/ui screenshot|laptop/i);
-    expect(defaultImagePrompt(type, "generate post on the earned voice product")).toMatch(/laptop/i);
+  const llm = {
+      conceptType: "data" as const,
+      title: "Insight",
+      subject: "Wide shot of a revenue ops team comparing funnel charts on a wall monitor",
+      setting: "modern ops office",
+      medium: "documentary photography",
+      composition: "team left, screen right",
+      lighting: "office daylight",
+      palette: "",
+      mood: "focused",
+      avoid: ["chess pieces"],
+    };
+    const concept = conceptFromImageType(type, "ignored", "", undefined, llm);
+    expect(concept.subject).toBe(llm.subject);
+    expect(concept.conceptType).toBe("data");
   });
 
   it("keeps a physical product photo when the brief names a real object", () => {
@@ -71,20 +71,9 @@ describe("studio image types", () => {
     expect(concept.medium).toMatch(/product photography/i);
   });
 
-  it("builds a campaign scene with empty left space for overlay copy", () => {
-    const type = studioImageType("campaign");
-    const concept = conceptFromImageType(type, "", "Book Demo and see how EarnedVoice works", { brandName: "EarnedVoice", industry: "SaaS" });
-    expect(concept.subject).toMatch(/laptop/i);
-    expect(concept.subject).toMatch(/left/i);
-    expect(concept.subject).not.toMatch(/chess|ink bottle/i);
-    expect(concept.composition).toMatch(/right/i);
-    expect(defaultImagePrompt(type, "create post on earned voice", "", { brandName: "EarnedVoice" })).toMatch(/empty bright wood|left/i);
-    expect(suggestImageTypes({ caption: "Book Demo and grow inbound", contentType: "Caption" })[0].id).toBe("campaign");
-  });
-
   it("keeps every image-type avoid list within the API limit of 8", () => {
     for (const type of STUDIO_IMAGE_TYPES) {
-      expect(conceptFromImageType(type, "A founder at a sunlit desk").avoid.length).toBeLessThanOrEqual(8);
+      expect(conceptFromImageType(type, "A specific scene from the post").avoid.length).toBeLessThanOrEqual(8);
     }
   });
 

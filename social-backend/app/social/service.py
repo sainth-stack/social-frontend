@@ -1494,10 +1494,22 @@ class SocialMediaService:
             include_emojis=payload.includeEmojis,
             media_note=payload.mediaNote,
         )
+        platforms_out = {
+            key: GeneratedPlatformContent(
+                **{
+                    **value,
+                    "firstComment": (value.get("firstComment") or "") if payload.includeComment else "",
+                    "imagePrompt": value.get("imagePrompt") or "",
+                }
+            )
+            for key, value in result.items()
+        }
+        first_prompt = next((p.imagePrompt for p in platforms_out.values() if p.imagePrompt.strip()), None)
         return GeneratePostResponse(
             format=fmt,
-            platforms={key: GeneratedPlatformContent(**{**value, "firstComment": (value.get("firstComment") or "") if payload.includeComment else ""}) for key, value in result.items()},
+            platforms=platforms_out,
             prompt=payload.topic,
+            imagePrompt=first_prompt,
         )
 
     # ── Media assets library ──────────────────────────────────────────────────
@@ -1561,7 +1573,11 @@ class SocialMediaService:
         return asset
 
     def list_media_assets(self, workspace: dict, params: MediaAssetListParams) -> MediaAssetListResponse:
-        query: dict = {"workspace_id": workspace["id"], "is_deleted": False}
+        query: dict = {
+            "workspace_id": workspace["id"],
+            "is_deleted": False,
+            "provenance.role": {"$ne": "creative_base"},
+        }
         if params.mediaType in ("image", "video"):
             query["media_type"] = params.mediaType
         if params.source in ("uploaded", "ai_generated"):
@@ -1919,15 +1935,48 @@ class SocialMediaService:
         self._remember_visual_subject(ws_id, spec, result)
         return result
 
-    def render_brand_creative_variants(self, workspace: dict, topic: str, style: Optional[str], spec: "CreativeSpec", platforms: list[str], *, brand: Optional[dict] = None, logo_bytes: Optional[bytes] = None, base_image: Optional[bytes] = None, on_base_ready=None, product_image: Optional[bytes] = None) -> dict:
+    def _resolve_user_prompt(self, payload: object, brief: str, topic: str) -> str:
+        raw = str(getattr(payload, "userPrompt", None) or "").strip()
+        if raw:
+            return raw
+        if brief:
+            match = re.search(r"Post context:\s*(.+)", brief, re.S)
+            if match:
+                return match.group(1).strip().split("\n\n")[0].strip()
+        return topic
+
+    def render_brand_creative_variants(
+        self,
+        workspace: dict,
+        topic: str,
+        style: Optional[str],
+        spec: "CreativeSpec",
+        platforms: list[str],
+        *,
+        brand: Optional[dict] = None,
+        logo_bytes: Optional[bytes] = None,
+        base_image: Optional[bytes] = None,
+        on_base_ready=None,
+        product_image: Optional[bytes] = None,
+        user_prompt: str = "",
+        screenshot_bytes: Optional[bytes] = None,
+    ) -> dict:
         from app.social.ai.creative import render_creative_variants
 
         ws_id = workspace["id"]
         context = self._creative_context(ws_id, spec, product_image=product_image) if base_image is None else {}
         results = render_creative_variants(
-            topic=topic, style=style, spec=spec, platforms=platforms,
+            topic=topic,
+            style=style,
+            spec=spec,
+            platforms=platforms,
             brand=brand if brand is not None else self._brand_voice_dict(ws_id),
-            logo_bytes=logo_bytes, base_image=base_image, on_base_ready=on_base_ready, **context,
+            logo_bytes=logo_bytes,
+            base_image=base_image,
+            on_base_ready=on_base_ready,
+            user_prompt=user_prompt,
+            screenshot_bytes=screenshot_bytes,
+            **context,
         )
         if base_image is None and results:
             self._remember_visual_subject(ws_id, spec, next(iter(results.values())))

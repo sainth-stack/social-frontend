@@ -320,6 +320,7 @@ class GeneratedPlatformContent(BaseModel):
     hashtags: List[str] = Field(default_factory=list)
     firstComment: str = ""
     characterCount: int = 0
+    imagePrompt: str = ""
 
 
 class GeneratedSlide(BaseModel):
@@ -339,6 +340,7 @@ class GeneratePostResponse(BaseModel):
     format: str = "single"
     platforms: Dict[str, GeneratedPlatformContent] = Field(default_factory=dict)
     prompt: str
+    imagePrompt: Optional[str] = None
     # Carousel
     slides: Optional[List[GeneratedSlide]] = None
     # Thread
@@ -389,6 +391,8 @@ class GenerateImageRequest(BaseModel):
     visualTreatment: str = Field(default="campaign_hero", pattern=r"^(campaign_hero|minimal)$")
     concept: Optional[ImageConcept] = None
     productAssetId: Optional[str] = Field(default=None, max_length=64)
+    userPrompt: Optional[str] = Field(default=None, max_length=8000)
+    screenshotAssetId: Optional[str] = Field(default=None, max_length=64)
 
 
 class ImageConceptsRequest(BaseModel):
@@ -442,6 +446,7 @@ class CreativeSetItem(BaseModel):
     width: int
     height: int
     mimeType: str = "image/jpeg"
+    imageModelId: Optional[str] = None
 
 
 class GenerateCreativeSetResponse(BaseModel):
@@ -450,6 +455,7 @@ class GenerateCreativeSetResponse(BaseModel):
     items: List[CreativeSetItem] = Field(default_factory=list)
     errors: List[Dict[str, str]] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
+    imagePrompt: Optional[str] = None
 
 
 class GenerateVideoRequest(BaseModel):

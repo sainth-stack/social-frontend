@@ -1,4 +1,4 @@
-"""AI image transport via Stability models on AWS Bedrock."""
+"""AI image transport: Gemini Nano Banana 2.1 first, Bedrock Stability as fallback."""
 
 from __future__ import annotations
 
@@ -14,15 +14,66 @@ from app.providers.llm.bedrock_image import (
     ImageProviderError,
     generate_image_variation,
     generate_text_to_image,
-    image_generation_configured,
+    image_generation_configured as bedrock_image_generation_configured,
 )
-from app.providers.llm.model_selection import current_models, image_region
+from app.providers.llm import gemini_image
+from app.providers.llm.model_selection import current_models, image_region, is_gemini_image_model
 from app.social.ai.image_quality import ImageReliabilityError, validate_image_bytes
 from app.social.ai.visual_prompt import compact_context
 
 logger = logging.getLogger(__name__)
 
 ImageGenerationMode = Literal["create", "edit"]
+
+
+def image_generation_configured() -> bool:
+    return gemini_image.configured() or bedrock_image_generation_configured()
+
+
+def _selected_image_model() -> str:
+    return (current_models().image or "").strip()
+
+
+def _generate_with_fallback(
+    *,
+    mode: ImageGenerationMode,
+    prompt: str,
+    size: str,
+    quality: str,
+    negative_prompt: Optional[str] = None,
+    source_image_bytes: Optional[bytes] = None,
+) -> tuple[bytes, str, str]:
+    """Return (image_bytes, provider, model_id)."""
+    from app.providers.llm.bedrock_image import _requested_bedrock_model
+
+    selected = _selected_image_model()
+    force_bedrock = bool(selected) and not is_gemini_image_model(selected)
+    gemini_error: Optional[Exception] = None
+    if not force_bedrock and gemini_image.configured():
+        try:
+            gemini_model = gemini_image._model_id()
+            if mode == "edit":
+                return gemini_image.generate_image_variation(
+                    prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
+                ), "gemini", gemini_model
+            return gemini_image.generate_text_to_image(
+                prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
+            ), "gemini", gemini_model
+        except Exception as exc:
+            gemini_error = exc
+            logger.warning("Gemini image %s failed (%s); falling back to Bedrock", mode, type(exc).__name__)
+            if not bedrock_image_generation_configured():
+                raise
+    bedrock_model = _requested_bedrock_model()
+    if mode == "edit":
+        return generate_image_variation(
+            prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
+        ), "bedrock", bedrock_model
+    if gemini_error is not None and not bedrock_image_generation_configured():
+        raise gemini_error
+    return generate_text_to_image(
+        prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
+    ), "bedrock", bedrock_model
 
 
 def _build_create_prompt(topic: str, style: Optional[str]) -> str:
@@ -75,8 +126,8 @@ def generate_post_image(
                 "code": "IMAGE_NOT_CONFIGURED",
                 "stage": "provider",
                 "message": (
-                    "AI image generation is not configured. Set BEDROCK_IMAGE_MODEL_ID and "
-                    "Bedrock credentials, or upload an image instead."
+                    "AI image generation is not configured. Set GEMINI_API_KEY or "
+                    "BEDROCK_IMAGE_MODEL_ID and Bedrock credentials, or upload an image instead."
                 ),
             },
         )
@@ -87,17 +138,24 @@ def generate_post_image(
             detail="Source image is required to refine an existing image",
         )
 
-    model_id = current_models().image or settings.bedrock_image_model_id or DEFAULT_IMAGE_MODEL_ID
+    model_id = (
+        _selected_image_model()
+        or (settings.gemini_image_model_id if gemini_image.configured() else "")
+        or settings.bedrock_image_model_id
+        or DEFAULT_IMAGE_MODEL_ID
+    )
     quality = settings.bedrock_image_quality or "premium"
+    provider = "bedrock"
 
     try:
         if mode == "edit":
             prompt = _build_edit_prompt(topic, style)
-            image_bytes = generate_image_variation(
+            image_bytes, provider, actual_model_id = _generate_with_fallback(
+                mode="edit",
                 prompt=prompt,
-                source_image_bytes=source_image_bytes,
                 size=size,
                 quality=quality,
+                source_image_bytes=source_image_bytes,
             )
         else:
             if not prompt_override:
@@ -105,14 +163,15 @@ def generate_post_image(
                     "generate_post_image create without prompt_override; use render_creative with a compiled prompt"
                 )
             prompt = prompt_override or _build_create_prompt(topic, style)
-            image_bytes = generate_text_to_image(
+            image_bytes, provider, actual_model_id = _generate_with_fallback(
+                mode="create",
                 prompt=prompt,
                 size=size,
                 quality=quality,
                 negative_prompt=negative_prompt,
             )
         validate_image_bytes(image_bytes, stage="base")
-        return {"imageB64": image_bytes, "source": "ai_generated"}
+        return {"imageB64": image_bytes, "source": "ai_generated", "provider": provider, "modelId": actual_model_id}
 
     except HTTPException:
         raise

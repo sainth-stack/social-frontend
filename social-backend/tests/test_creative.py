@@ -192,8 +192,12 @@ def test_visual_prompt_composition_matches_target_without_overlay(platform, fmt,
 
 
 def test_visual_prompt_reserves_overlay_space_only_when_enabled():
-    prompt = build_visual_prompt("Garden volunteers", CreativeSpec(text_overlay=True), {}, None)
-    assert "calm open space in the lower third" in prompt
+    campaign = build_visual_prompt("Garden volunteers", CreativeSpec(text_overlay=True), {}, None)
+    assert "right 55%" in campaign
+    minimal = build_visual_prompt(
+        "Garden volunteers", CreativeSpec(text_overlay=True, visual_treatment="minimal"), {}, None
+    )
+    assert "calm open space in the lower third" in minimal
 
 
 @pytest.mark.parametrize("platform,expected", [
@@ -253,8 +257,8 @@ def test_negative_prompt_follows_medium_style_and_brief():
     assert "cartoon" in photo and "knee brace" in photo and "text, letters" in photo
     illustrated = build_negative_prompt(concept, "flat vector illustration")
     assert "cartoon" not in illustrated and "photorealistic photo" in illustrated
-    assert "laptop" not in build_negative_prompt(concept, None, "Show a laptop on a desk")
-    assert "laptop" in photo
+    assert "floating laptop" not in build_negative_prompt(concept, None, "Show a floating laptop mockup on a desk")
+    assert "floating laptop" in photo
 
 
 def test_render_falls_back_to_brief_concept_with_warning(monkeypatch):

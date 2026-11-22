@@ -16,6 +16,13 @@ from app.main import app
 
 
 @pytest.fixture(autouse=True)
+def _disable_live_gemini(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+
+@pytest.fixture(autouse=True)
 def _block_live_aws(monkeypatch):
     def blocked(*args, **kwargs):
         raise AssertionError("Live AWS calls are disabled in tests; mock the provider or runtime")

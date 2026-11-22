@@ -401,12 +401,12 @@ def test_scenario_b2b_saas_linkedin_uses_thought_leadership_skill(monkeypatch):
     spec = CreativeSpec(format="post", platform="linkedin", caption=caption, visual_treatment="minimal")
     concept = fallback_concept(topic, spec, brand)
     assert concept.concept_type == "place"
-    assert "laptop" in concept.subject.lower()
+    assert "visibility" in concept.subject.lower() or "founder" in concept.subject.lower()
     assert "chess" not in concept.subject.lower()
 
     prompt = compile_image_prompt(concept, spec, brand, None)
     assert "linkedin:" not in concept.subject.lower()
-    assert "laptop" in prompt.lower()
+    assert "visibility" in prompt.lower() or "founder" in prompt.lower()
     assert "chess" not in prompt.lower()
     assert "minimal" in prompt.lower() or "restrained" in prompt.lower()
     assert "credible, professional" in prompt

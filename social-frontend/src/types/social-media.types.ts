@@ -214,6 +214,7 @@ export type GenerationOptions = {
   includeLogo?: boolean;
   logoId?: string | null;
   logoPosition?: LogoPosition;
+  imageModel?: string;
 };
 
 export type SentenceLength = "short" | "medium" | "long";
@@ -281,6 +282,8 @@ export type GenerateImagePayload = {
   visualTreatment?: "campaign_hero" | "minimal";
   concept?: ImageConcept | null;
   productAssetId?: string | null;
+  userPrompt?: string;
+  screenshotAssetId?: string | null;
 };
 
 export type ImageConcept = {
@@ -344,6 +347,7 @@ export type GenerateCreativeSetResult = {
   items: CreativeSetItem[];
   errors: Array<Record<string, string>>;
   warnings: string[];
+  imagePrompt?: string | null;
 };
 
 export type GeneratedPlatformContent = {
@@ -351,6 +355,7 @@ export type GeneratedPlatformContent = {
   hashtags: string[];
   firstComment: string;
   characterCount: number;
+  imagePrompt?: string;
 };
 
 export type GeneratedSlide = {
@@ -371,6 +376,7 @@ export type GeneratedContent = {
   firstComment?: string;
   platforms: Partial<Record<SocialPlatform, GeneratedPlatformContent>>;
   prompt: string;
+  imagePrompt?: string;
   // Carousel
   slides?: GeneratedSlide[];
   // Thread

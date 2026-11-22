@@ -11,6 +11,8 @@ export interface AIModelOption {
   availability: "unknown" | "catalogued";
   invokeAccessVerified: false;
   warning?: string;
+  supportsImageVariation?: boolean;
+  imageSize?: string;
 }
 
 export interface AIModelCatalog {

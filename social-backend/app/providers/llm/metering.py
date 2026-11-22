@@ -116,7 +116,7 @@ def _price(model_id: str, region: str, kind: str, status: str,
 def record_provider_usage(
     *, kind: str, model_id: str, region: str, status: str,
     usage: dict[str, Any] | None = None, quantity: int = 1,
-    provider_request_id: str | None = None,
+    provider_request_id: str | None = None, provider: str = "bedrock",
 ) -> dict[str, Any] | None:
     scope = _scope.get()
     if scope is None:
@@ -141,7 +141,7 @@ def record_provider_usage(
             "id": event_id, "created_at": datetime.now(timezone.utc),
             "workspace_id": scope.workspace_id, "user_id": scope.user_id,
             "operation": scope.operation, "request_id": scope.request_id,
-            "provider": "bedrock", "kind": kind, "model_id": model_id, "region": region,
+            "provider": provider or "bedrock", "kind": kind, "model_id": model_id, "region": region,
             "status": status, **tokens, "quantity": quantity,
             "estimated_cost_usd": cost, "pricing_status": pricing_status,
             "pricing_snapshot": snapshot, "provider_request_id": provider_request_id,

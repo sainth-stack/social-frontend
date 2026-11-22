@@ -125,8 +125,8 @@ def test_status_completed_contract_refreshes_urls_without_mutation(status_endpoi
         assert response.status_code == 200, response.text
         assert response.json() == {
             "creativeSetId": row["id"], "status": "completed",
-            "items": [{**row["items"][0], "imageUrl": f"https://cdn.test/{row['items'][0]['blobKey']}?fresh=1"}],
-            "errors": [], "warnings": row["warnings"],
+            "items": [{**row["items"][0], "imageUrl": f"https://cdn.test/{row['items'][0]['blobKey']}?fresh=1", "imageModelId": None}],
+            "errors": [], "warnings": row["warnings"], "imagePrompt": None,
         }
     assert refresh.call_count == 2
     assert {name: list(db[name].find()) for name in collections} == before
@@ -143,7 +143,7 @@ def test_status_preserves_persisted_state_and_error_contract(status_endpoint, st
     response = client.get(url, headers=headers, params={"requestId": row["request_id"]})
     assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body) == {"creativeSetId", "status", "items", "errors", "warnings"}
+    assert set(body) == {"creativeSetId", "status", "items", "errors", "warnings", "imagePrompt"}
     assert body["status"] == state
     assert body["errors"] == errors
     assert len(body["items"]) == len(items)
@@ -174,5 +174,6 @@ def test_status_url_failure_returns_partial_without_stale_url(status_endpoint):
     assert response.json() == {
         "creativeSetId": row["id"], "status": "partial", "items": [], "warnings": row["warnings"],
         "errors": [{"slideId": "slide-1", "platform": "instagram", "code": "CREATIVE_URL_FAILED", "stage": "url", "message": "Image URL could not be refreshed; reload status"}],
+        "imagePrompt": None,
     }
     assert db.social_creative_sets.find_one({"id": row["id"]}) == before

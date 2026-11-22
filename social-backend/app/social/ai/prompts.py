@@ -323,7 +323,11 @@ def build_system_prompt(
         "The caption field must NEVER contain #hashtags or a hashtag line — hashtags go only in the hashtags JSON array.\n"
         "Plain text only — no markdown headings, no ## or ** formatting.\n"
         "Return ONLY valid JSON: "
-        '{"caption":"...","hashtags":["tag"],"first_comment":""}\n'
+        '{"caption":"...","hashtags":["tag"],"first_comment":"","imagePrompt":"..."}\n'
+        "imagePrompt: 15-40 words — one specific visual that expresses THIS brief's core message. "
+        "Name concrete objects, setting and camera angle. Do not default to a desk, laptop, mug, notebook or plant scene, "
+        "and do not show a person working. Use people only when the brief is about hiring, a team, customers or an event. "
+        "No text, logos or UI in the image.\n"
         "No markdown fences."
     )
 

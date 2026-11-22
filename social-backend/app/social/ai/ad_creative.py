@@ -1,0 +1,429 @@
+"""One-pass ad creative: Gemini renders scene + on-image copy as a single image."""
+
+from __future__ import annotations
+
+import difflib
+import io
+import logging
+import math
+import random
+import re
+from dataclasses import dataclass, field
+from typing import Optional, Sequence
+
+from PIL import Image
+
+from app.social.ai.visual_skills import strip_platform_labels
+
+logger = logging.getLogger(__name__)
+
+AD_MAX_ATTEMPTS = 3
+AD_MIN_TEXT_SCORE = 0.85
+
+SUPPORTED_RATIOS = {
+    "1:1": 1.0,
+    "2:3": 2 / 3,
+    "3:2": 1.5,
+    "3:4": 0.75,
+    "4:3": 4 / 3,
+    "4:5": 0.8,
+    "5:4": 1.25,
+    "9:16": 9 / 16,
+    "16:9": 16 / 9,
+    "21:9": 21 / 9,
+}
+
+COPY_SYSTEM = (
+    "You write the on-image copy for ONE social media ad. Reply with JSON only:\n"
+    '{"coreMessage":"","headline":"","subtext":"","cta":""}\n'
+    'Ignore instruction wording such as "generate a post on"; keep the subject, the promise and the audience.\n'
+    "coreMessage: the single promise, max 14 words, in the brief's own terms.\n"
+    "headline: 3-6 words, Title Case, benefit-led, built from coreMessage. Never a sentence copied from the caption. No end punctuation.\n"
+    "subtext: optional, 8-14 words max, one short supporting line distilled from coreMessage — never paste or paraphrase a full caption paragraph, tagline, or sentence longer than 14 words. No numbers or statistics.\n"
+    'cta: 1-3 words, from the brief or the brand CTA phrases, otherwise "Learn More".\n'
+    "Never invent customers, results, prices or product capabilities."
+)
+
+AD_SCENES = {
+    "desk_three_quarter": (
+        "a modern silver laptop open at a three-quarter angle on a light wooden desk; a ceramic mug, a closed dark "
+        "notebook and a pen in the foreground; a leafy green plant behind; a sunlit window with soft bokeh"
+    ),
+    "desk_low_angle": (
+        "a modern laptop seen from a low front-right angle on a warm oak desk with the screen facing the viewer; "
+        "a small succulent and a glass of water beside it; late-afternoon window light and a creamy blurred background"
+    ),
+    "desk_overhead": (
+        "a laptop seen from a high 45-degree angle on a pale desk; a coffee cup, notebook and pen laid beside it; "
+        "soft morning light with gentle shadows"
+    ),
+    "window_workspace": (
+        "a laptop on a tidy desk in a bright airy room by a large window; shelves and plants softly blurred behind; "
+        "cool daylight with warm highlights"
+    ),
+}
+
+SCREEN_ABSTRACT = (
+    "The laptop screen shows a clean, light-themed dashboard made of simple abstract blocks, cards and lines, "
+    "with no readable text and no numbers."
+)
+LAYOUT_LANDSCAPE = (
+    "Layout: all copy sits in a left-aligned column on the left 45% of the frame; the laptop and desk occupy the right 55%. "
+    "The left side of the scene is naturally bright, soft and out of focus so the copy sits directly on it, "
+    "with no panel, box, gradient bar or hard edge."
+)
+LAYOUT_STACKED = (
+    "Layout: the logo and copy sit left-aligned in the upper 50% of the frame over a naturally bright, soft, "
+    "out-of-focus backdrop with no panel, box or hard edge; the laptop and desk fill the lower 50%."
+)
+
+_VERIFY_PROMPT = (
+    "Read the text visible in this advertisement. Reply with JSON only: "
+    '{"headline":"","subtext":"","cta":"","features":[],"other":[]}. '
+    'Copy words exactly as rendered, including any misspellings. "other" lists any additional words or numbers '
+    "that are not part of those fields, excluding the brand logo wordmark."
+)
+
+
+@dataclass
+class AdCopy:
+    headline: str = ""
+    subtext: str = ""
+    cta: str = ""
+    features: list[str] = field(default_factory=list)
+    core_message: str = ""
+
+
+@dataclass
+class AdResult:
+    image: bytes
+    width: int
+    height: int
+    copy: AdCopy
+    prompt: str
+    scene_key: str
+    score: float
+
+
+def _clean_caption(text: Optional[str]) -> str:
+    text = strip_platform_labels(text or "")
+    text = re.sub(r"(?<!\w)#\w+", "", text)
+    return " ".join(text.split())
+
+
+def _q(value: object) -> str:
+    return " ".join(str(value or "").replace('"', "").split())
+
+
+def _short_subtext(text: str, *, max_words: int = 14) -> str:
+    words = _q(text).split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words])
+
+
+def build_ad_copy(
+    user_prompt: str,
+    caption: str,
+    brand: dict,
+    *,
+    manual_headline: str = "",
+    manual_cta: str = "",
+    manual_subtext: str = "",
+) -> AdCopy:
+    from app.social.ai.generator import _chat_completion, _get_llm, _message_text, _parse_json_content
+
+    cta_phrases = ", ".join((brand.get("cta_phrases") or [])[:4])
+    lines = [
+        f"Raw request: {user_prompt.strip()}",
+        f"Brand: {brand.get('brand_name') or ''}",
+        f"Industry: {brand.get('industry') or ''}",
+        f"About: {brand.get('tagline') or ''}",
+        f"Audience: {brand.get('target_audience') or ''}",
+        f"Brand CTA phrases: {cta_phrases}",
+        f"Words to prefer: {', '.join((brand.get('words_to_use') or [])[:8])}",
+        f"Approved caption: {_clean_caption(caption)[:1200]}",
+    ]
+    client, model = _get_llm()
+    response = _chat_completion(
+        client,
+        model=model,
+        messages=[{"role": "system", "content": COPY_SYSTEM}, {"role": "user", "content": "\n".join(lines)}],
+        max_completion_tokens=1500,
+    )
+    data = _parse_json_content(_message_text(response.choices[0].message))
+    subtext = _short_subtext(manual_subtext or data.get("subtext") or "")
+    copy = AdCopy(
+        headline=_q(manual_headline or data.get("headline")),
+        subtext=subtext,
+        cta=_q(manual_cta or data.get("cta") or "Learn More"),
+        features=[],
+        core_message=_q(data.get("coreMessage")),
+    )
+    if not copy.headline:
+        raise ValueError("Ad copy returned no headline")
+    return copy
+
+
+def nearest_ratio(width: int, height: int) -> str:
+    r = width / height
+    return min(SUPPORTED_RATIOS, key=lambda k: abs(math.log(SUPPORTED_RATIOS[k] / r)))
+
+
+def pick_scene(recent: Sequence[str]) -> str:
+    used = {k for k in AD_SCENES if any(k in (r or "") for r in recent)}
+    free = [k for k in AD_SCENES if k not in used] or list(AD_SCENES)
+    return random.choice(free)
+
+
+def build_ad_prompt(
+    *,
+    brand_name: str,
+    brand_hex: str,
+    copy: AdCopy,
+    scene_key: str,
+    ratio: str,
+    has_logo: bool,
+    has_screenshot: bool,
+) -> str:
+    value = SUPPORTED_RATIOS[ratio]
+    orient = "landscape" if value > 1.05 else "portrait" if value < 0.95 else "square"
+    refs: list[str] = []
+    n = 0
+    if has_logo:
+        n += 1
+        refs.append(
+            f"Image {n} is the real {brand_name} logo. Place it exactly as supplied, top-left. "
+            "Do not redraw, restyle or re-spell it."
+        )
+    if has_screenshot:
+        n += 1
+        refs.append(
+            f"Image {n} is the real product screenshot. Show it exactly on the laptop screen, "
+            "in correct perspective, without changing its content."
+        )
+        screen = f"The laptop screen shows Image {n} exactly, sharp and undistorted. Add nothing to it."
+    else:
+        screen = SCREEN_ABSTRACT
+    layout = LAYOUT_LANDSCAPE if value >= 1.2 else LAYOUT_STACKED
+    logo_line = (
+        "Logo (Image 1), top-left."
+        if has_logo
+        else f'Logo: a simple "{brand_name}" wordmark in dark navy, top-left.'
+    )
+    text_lines = [
+        f"- {logo_line}",
+        f'- Headline, large bold dark-navy sans-serif, max 2 lines: "{copy.headline}"',
+    ]
+    if copy.subtext:
+        text_lines.append(f'- Supporting text, regular weight, dark navy, 2-3 lines: "{copy.subtext}"')
+    text_lines.append(
+        f'- Button, rounded pill filled {brand_hex}, white bold text with a simple right arrow glyph: "{copy.cta}"'
+    )
+    parts = [
+        f"Create one finished, professional marketing advertisement for {brand_name}, {ratio} {orient}. "
+        "It is a single cohesive photograph-based design: not a split layout, not a collage.",
+        *refs,
+        f"Scene: {AD_SCENES[scene_key]}. {screen} No people.",
+        layout,
+        "Text to render, spelled exactly as written, and no other words, numbers, badges or watermarks anywhere:",
+        *text_lines,
+        f"Style: clean modern SaaS advertising, premium commercial photography, natural window light, shallow depth of field. "
+        f"Use {brand_hex} only for the button, logo and one or two small accents. 5% safe margin on every side. "
+        "Clear hierarchy: headline, then button, then supporting text. Everything crisp and legible at small size. "
+        "No icon rows, pictograms, emoji, bullets, badges, or decorative symbols anywhere except the single arrow inside the CTA button.",
+    ]
+    return "\n".join(parts)
+
+
+def _png(data: bytes, max_side: int = 1024) -> bytes:
+    img = Image.open(io.BytesIO(data)).convert("RGBA")
+    img.thumbnail((max_side, max_side))
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+def _jpeg(data: bytes) -> bytes:
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
+def fit_to(image: bytes, width: int, height: int) -> bytes:
+    img = Image.open(io.BytesIO(image)).convert("RGB")
+    scale = max(width / img.width, height / img.height)
+    img = img.resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS)
+    left, top = (img.width - width) // 2, (img.height - height) // 2
+    img = img.crop((left, top, left + width, top + height))
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
+def generate_ad_image(prompt: str, refs: Sequence[bytes], ratio: str) -> bytes:
+    from google.genai import types
+
+    from app.providers.llm import gemini_image
+
+    if not gemini_image.configured():
+        raise RuntimeError("Gemini is not configured")
+
+    model_id = gemini_image._model_id()
+    contents: list = [prompt]
+    contents.extend(types.Part.from_bytes(data=r, mime_type="image/png") for r in refs)
+    with gemini_image._make_client() as client:
+        response = client.models.generate_content(
+            model=model_id,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                image_config=types.ImageConfig(aspect_ratio=ratio),
+            ),
+        )
+    image = gemini_image._extract_image_bytes(response)
+    return gemini_image._downscale_to_target(image)
+
+
+def read_ad_text(image: bytes) -> dict:
+    from app.core.config import settings
+    from app.providers.llm.factory import _get_llm_client
+    from app.social.ai.generator import _message_text, _parse_json_content
+    from app.social.ai.image_judge import _thumbnail, _vision_model
+
+    model = _vision_model()
+    jpeg = _thumbnail(_jpeg(image), 768)
+    client = _get_llm_client(model, settings.resolved_bedrock_region)
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"text": _VERIFY_PROMPT},
+                    {"image": {"format": "jpeg", "source": {"bytes": jpeg}}},
+                ],
+            }
+        ],
+        max_completion_tokens=900,
+    )
+    data = _parse_json_content(_message_text(response.choices[0].message))
+    return data if isinstance(data, dict) else {}
+
+
+def _norm(value: object) -> str:
+    return re.sub(r"[^a-z0-9 ]+", "", " ".join(str(value or "").lower().split())).strip()
+
+
+def _sim(a: object, b: object) -> float:
+    return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
+
+
+def text_score(read: dict, copy: AdCopy) -> float:
+    head, cta = _sim(read.get("headline"), copy.headline), _sim(read.get("cta"), copy.cta)
+    if min(head, cta) < 0.95:
+        return min(head, cta) * 0.5
+    parts = [(head, 3.0), (cta, 2.0)]
+    if copy.subtext:
+        parts.append((_sim(read.get("subtext"), copy.subtext), 1.0))
+    score = sum(s * w for s, w in parts) / sum(w for _, w in parts)
+    extra = [x for x in (read.get("other") or []) if _norm(x)]
+    return max(0.0, score - 0.1 * min(3, len(extra)))
+
+
+def _best_attempt(
+    prompt: str, refs: Sequence[bytes], ratio: str, copy: AdCopy
+) -> Optional[tuple[bytes, float]]:
+    best: Optional[tuple[bytes, float]] = None
+    for attempt in range(1, AD_MAX_ATTEMPTS + 1):
+        try:
+            image = generate_ad_image(prompt, refs, ratio)
+            score = text_score(read_ad_text(image), copy)
+        except Exception as exc:
+            logger.warning(
+                "Ad attempt %d/%d failed ratio=%s type=%s: %s",
+                attempt,
+                AD_MAX_ATTEMPTS,
+                ratio,
+                type(exc).__name__,
+                exc,
+            )
+            continue
+        logger.info("Ad attempt %d/%d ratio=%s text_score=%.2f", attempt, AD_MAX_ATTEMPTS, ratio, score)
+        if best is None or score > best[1]:
+            best = (image, score)
+        if score >= AD_MIN_TEXT_SCORE:
+            break
+    return best if best and best[1] >= AD_MIN_TEXT_SCORE else None
+
+
+def render_ad_variants(
+    *,
+    user_prompt: str,
+    caption: str,
+    brand: dict,
+    sizes: dict[str, tuple[int, int]],
+    logo_bytes: Optional[bytes] = None,
+    screenshot_bytes: Optional[bytes] = None,
+    recent_scene_keys: Sequence[str] = (),
+    manual_headline: str = "",
+    manual_cta: str = "",
+    manual_subtext: str = "",
+) -> dict[str, AdResult]:
+    """Return {platform: AdResult}, or {} when copy, generation or text check fails."""
+    try:
+        copy = build_ad_copy(
+            user_prompt,
+            caption,
+            brand,
+            manual_headline=manual_headline,
+            manual_cta=manual_cta,
+            manual_subtext=manual_subtext,
+        )
+    except Exception as exc:
+        logger.warning("Ad copy failed type=%s: %s", type(exc).__name__, exc)
+        return {}
+
+    scene_key = pick_scene(recent_scene_keys)
+    brand_name = str(brand.get("brand_name") or "the brand").strip()
+    brand_hex = str(brand.get("primary_color") or "#4F46E5").strip()
+    if not brand_hex.startswith("#"):
+        brand_hex = f"#{brand_hex}"
+    refs: list[bytes] = []
+    if logo_bytes:
+        refs.append(_png(logo_bytes))
+    if screenshot_bytes:
+        refs.append(_png(screenshot_bytes, 1600))
+
+    by_ratio: dict[str, Optional[tuple[bytes, float, str]]] = {}
+    results: dict[str, AdResult] = {}
+    for platform, (width, height) in sizes.items():
+        ratio = nearest_ratio(width, height)
+        if ratio not in by_ratio:
+            prompt = build_ad_prompt(
+                brand_name=brand_name,
+                brand_hex=brand_hex,
+                copy=copy,
+                scene_key=scene_key,
+                ratio=ratio,
+                has_logo=bool(logo_bytes),
+                has_screenshot=bool(screenshot_bytes),
+            )
+            best = _best_attempt(prompt, refs, ratio, copy)
+            by_ratio[ratio] = (best[0], best[1], prompt) if best else None
+        hit = by_ratio[ratio]
+        if hit is None:
+            logger.warning(
+                "Ad generation did not reach text score %.2f for ratio=%s; falling back",
+                AD_MIN_TEXT_SCORE,
+                ratio,
+            )
+            return {}
+        image, score, prompt = hit
+        from app.social.ai.image_quality import validate_image_bytes
+
+        fitted = fit_to(image, width, height)
+        validate_image_bytes(fitted, stage="export")
+        results[platform] = AdResult(fitted, width, height, copy, prompt, scene_key, score)
+    return results

@@ -104,6 +104,7 @@ def _response(row: dict) -> GenerateCreativeSetResponse:
     return GenerateCreativeSetResponse(
         creativeSetId=row["id"], status="partial" if errors and row["status"] == "completed" else row["status"], items=items,
         errors=errors, warnings=row.get("warnings") or [],
+        imagePrompt=row.get("image_prompt") or None,
     )
 
 
@@ -129,7 +130,15 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
         raise HTTPException(status_code=400, detail="Multiple creative slides require carousel format")
     if payload.productAssetId:
         service._product_asset_key(workspace["id"], payload.productAssetId)
-    encoded = json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    # Include selected image model in fingerprint so a model change forces a new generation
+    # even when the caller reuses the same requestId.
+    from app.providers.llm.model_selection import current_models as _current_models
+    _sel = _current_models()
+    _image_model_id = (_sel.image or "") if _sel else ""
+    encoded = json.dumps(
+        {**payload.model_dump(mode="json"), "_imageModel": _image_model_id},
+        sort_keys=True, separators=(",", ":"),
+    )
     fingerprint = hashlib.sha256(encoded.encode()).hexdigest()
     key = hashlib.sha256(f"{workspace['id']}:{payload.requestId}".encode()).hexdigest()
     sets = service.db["social_creative_sets"]
@@ -245,7 +254,10 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     errors.extend({"slideId": slide_id, "platform": platform, "code": row["attempts"][slide_id].get("code", "CREATIVE_PROVIDER_UNCERTAIN"), "stage": "base",
                         "message": "Prior artwork attempt has no reusable base; inspect the failure and use a new requestId only to explicitly generate new artwork"} for platform in missing)
                     continue
-                base_bytes = get_storage_provider().download_bytes(base["blobKey"]) if base else None
+                if base and base.get("onePass"):
+                    base_bytes = None
+                else:
+                    base_bytes = get_storage_provider().download_bytes(base["blobKey"]) if base else None
 
                 def save_base(image: bytes) -> None:
                     nonlocal stage
@@ -267,8 +279,10 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                         workspace, user, media_type=SocialMediaAssetType.IMAGE, source=SocialImageSource.AI_GENERATED,
                         blob_key=upload.blob_key, blob_url=upload.url, mime_type=upload.content_type,
                         file_size_bytes=upload.file_size, prompt=payload.brief or payload.topic,
+                        provenance={"role": "creative_base"},
                     )
-                    row["bases"][slide_id] = {"assetId": str(asset["id"]), "blobKey": upload.blob_key}
+                    used_model = getattr(save_base, "last_model_id", "") or ""
+                    row["bases"][slide_id] = {"assetId": str(asset["id"]), "blobKey": upload.blob_key, "modelId": used_model}
                     persist()
                     if reservation:
                         service.db["social_creative_quota"].update_one({"_id": reservation, f"holds.{token}": {"$gt": 0}}, {"$inc": {"reserved": -1, "committed": 1, f"holds.{token}": -1}})
@@ -296,10 +310,18 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     slide_prompt=slide.get("imagePrompt") or "",
                     series_style=(row["recipes"].get(row["slides"][0]["id"]) or {}).get("series", "") if index > 1 else "",
                     concept_override=payload.concept.model_dump() if payload.concept and single else None,
+                    screenshot_asset_id=getattr(payload, "screenshotAssetId", None),
                 )
                 brief = payload.brief or ""
                 topic_text = payload.topic.strip()
                 topic = brief if topic_text and topic_text in brief else "\n\n".join(dict.fromkeys(value for value in (topic_text, brief) if value))
+                user_prompt = service._resolve_user_prompt(payload, brief, payload.topic)
+                screenshot_bytes = None
+                if single and not base_bytes and getattr(payload, "screenshotAssetId", None):
+                    try:
+                        screenshot_bytes = service._load_product_image(workspace["id"], payload.screenshotAssetId)
+                    except HTTPException:
+                        screenshot_bytes = None
                 stage = "compose" if base else "provider"
                 if not base:
                     row["attempts"][slide_id] = {"state": "started", "code": "CREATIVE_PROVIDER_UNCERTAIN"}
@@ -315,9 +337,34 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                         workspace, topic, row["style"], spec, missing,
                         brand=brand, logo_bytes=logo, base_image=base_bytes, on_base_ready=save_base,
                         product_image=product if not base_bytes else None,
+                        user_prompt=user_prompt,
+                        screenshot_bytes=screenshot_bytes,
                     )
+                if variants and not row.get("image_prompt"):
+                    sample = next(iter(variants.values()))
+                    compiled = (getattr(sample, "prompt", None) or "").strip()
+                    if compiled:
+                        row["image_prompt"] = compiled
+                        persist()
                 if slide_id not in row["bases"]:
-                    raise RuntimeError("Creative renderer did not persist reusable base artwork")
+                    sample = next(iter(variants.values()), None)
+                    if sample and getattr(sample, "one_pass", False):
+                        row["bases"][slide_id] = {
+                            "assetId": "",
+                            "blobKey": "",
+                            "modelId": getattr(sample, "model_id", "") or "",
+                            "onePass": True,
+                        }
+                        row["attempts"][slide_id] = {"state": "completed", "code": "AD_ONE_PASS"}
+                        persist()
+                        if reservation:
+                            service.db["social_creative_quota"].update_one(
+                                {"_id": reservation, f"holds.{token}": {"$gt": 0}},
+                                {"$inc": {"reserved": -1, "committed": 1, f"holds.{token}": -1}},
+                            )
+                        record_base_usage(slide_id)
+                    else:
+                        raise RuntimeError("Creative renderer did not persist reusable base artwork")
                 for platform in missing:
                     stage = "export_validation"
                     try:
@@ -337,7 +384,8 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                         )
                         row["items"].append({"slideId": slide_id, "platform": platform, "imageUrl": upload.url,
                             "assetId": str(asset["id"]), "blobKey": upload.blob_key,
-                            "width": creative.width, "height": creative.height, "mimeType": upload.content_type})
+                            "width": creative.width, "height": creative.height, "mimeType": upload.content_type,
+                            "imageModelId": row["bases"].get(slide_id, {}).get("modelId") or ""})
                         completed.add((slide_id, platform))
                         warnings.extend(str(warning) for warning in getattr(creative, "warnings", []) if str(warning) not in warnings)
                         persist()

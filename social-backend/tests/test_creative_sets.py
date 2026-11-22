@@ -11,7 +11,8 @@ from PIL import Image, ImageDraw
 from app.core.mongo_utils import utcnow
 from app.social.creative_sets import _reserve, get_creative_set_status
 from app.social.media import SocialBlobUpload
-from app.social.schemas import GenerateCreativeSetRequest
+from app.social.models import SocialPlatform
+from app.social.schemas import GenerateCreativeSetRequest, StoredSlide
 from app.social.service import SocialMediaService
 
 
@@ -61,6 +62,43 @@ def creative_sets(db, monkeypatch):
 def _generate(fixture, payload=None):
     service, workspace, default, *_ = fixture
     return service.generate_creative_set(workspace, {"id": "user"}, payload or default)
+
+
+def test_one_pass_ad_skips_base_upload_but_exports(creative_sets, monkeypatch):
+    service, workspace, payload, renderer, _, uploads, _ = creative_sets
+    single = payload.model_copy(
+        update={
+            "format": "post",
+            "platforms": [SocialPlatform.LINKEDIN, SocialPlatform.FACEBOOK],
+            "slides": [StoredSlide(id="single")],
+            "requestId": "ad-one-pass",
+        }
+    )
+
+    def ad_render(workspace, topic, style, spec, platforms, **kwargs):
+        assert kwargs["base_image"] is None
+        return {
+            platform: SimpleNamespace(
+                image=_image("JPEG"),
+                width=1200,
+                height=627 if platform == "linkedin" else 1080,
+                warnings=[],
+                one_pass=True,
+                model_id="gemini-test",
+            )
+            for platform in platforms
+        }
+
+    monkeypatch.setattr(service, "render_brand_creative_variants", Mock(side_effect=ad_render))
+    result = _generate(creative_sets, single)
+    assert result.status == "completed"
+    assert len(result.items) == 2
+    row = service.db["social_creative_sets"].find_one()
+    assert row["bases"]["single"]["onePass"] is True
+    assert row["bases"]["single"]["blobKey"] == ""
+    assert all(upload.endswith(".jpg") for upload in uploads)
+    assert not any(upload.endswith(".png") for upload in uploads)
+    assert service.db["plans_ai_usage"].count_documents({"kind": "image"}) == 1
 
 
 def test_three_bases_nine_exports_three_usage_units(creative_sets):
@@ -253,8 +291,8 @@ def test_creative_set_route_contract(client, creative_sets, monkeypatch):
     body = response.json()
     assert body["status"] == "completed"
     assert len(body["items"]) == 9
-    assert set(body) == {"creativeSetId", "status", "items", "errors", "warnings"}
-    assert all({"slideId", "platform", "imageUrl", "assetId", "blobKey", "width", "height", "mimeType"} == set(item) for item in body["items"])
+    assert set(body) == {"creativeSetId", "status", "items", "errors", "warnings", "imagePrompt"}
+    assert all({"slideId", "platform", "imageUrl", "assetId", "blobKey", "width", "height", "mimeType", "imageModelId"} == set(item) for item in body["items"])
 
 
 @pytest.mark.parametrize("include,policy,use_brand,expected", [

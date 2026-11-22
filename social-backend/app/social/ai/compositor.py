@@ -220,7 +220,7 @@ def _draw_brand_lockup(
     x0, y0 = origin
     max_w, max_h = extent
     short = min(max_w, max_h)
-    margin = int(short * 0.04)
+    margin = int(short * 0.05)
     pad = int(short * 0.035)
     draw = ImageDraw.Draw(canvas)
     name_font = _font(max(18, int(short * 0.048)), True)
@@ -232,20 +232,20 @@ def _draw_brand_lockup(
     block_h = max(text_block_h, logo.height if logo else 0) + pad * 2
     block_w = min(max_w, max(logo_w + pad * 2 + max((_text_width(draw, line, name_font) for line in name_lines), default=0), int(short * 0.55)))
     block_w = min(block_w, max_w)
-    scrim = _gradient((block_w, block_h), (0, 0, 0), side="left", coverage=0.95, max_alpha=165)
-    canvas.alpha_composite(scrim, (x0 + margin, y0 + margin))
+    plate = Image.new("RGBA", (block_w, block_h), (255, 255, 255, 230))
+    canvas.alpha_composite(plate, (x0 + margin, y0 + margin))
     cursor_x = x0 + margin + pad
     cursor_y = y0 + margin + pad
     if logo is not None:
         canvas.alpha_composite(logo, (cursor_x, cursor_y + max(0, (text_block_h - logo.height) // 2)))
         cursor_x += logo_w
     for line in name_lines:
-        draw.text((cursor_x, cursor_y), line, font=name_font, fill=(255, 255, 255, 255))
+        draw.text((cursor_x, cursor_y), line, font=name_font, fill=primary + (255,))
         cursor_y += int(_line_height(name_font) * 1.05)
     if tag_lines:
         cursor_y += int(pad * 0.35)
         for line in tag_lines:
-            draw.text((cursor_x, cursor_y), line, font=tag_font, fill=(235, 238, 245, 230))
+            draw.text((cursor_x, cursor_y), line, font=tag_font, fill=(75, 85, 99, 255))
             cursor_y += int(_line_height(tag_font) * 1.1)
 
 
@@ -269,6 +269,93 @@ def _pill(
     return box
 
 
+def _compose_split_banner(
+    image_bytes: bytes,
+    *,
+    width: int,
+    height: int,
+    copy: Optional[OverlayCopy],
+    logo_bytes: Optional[bytes],
+    logo_position: str,
+    primary_color: Optional[str],
+    accent_color: Optional[str],
+) -> bytes:
+    """Two-column split banner: crisp white LEFT panel with rendered text, AI photo RIGHT."""
+    from app.social.ai.image_quality import validate_image_bytes
+
+    split = int(width * 0.45)          # left panel width
+    right_w = width - split            # right panel width
+    divider_w = max(1, int(width * 0.002))
+
+    # ── Right panel: resize the AI photo to fill exactly the right column ──
+    photo = decode_image(image_bytes)
+    photo = ImageOps.fit(photo.convert("RGB"), (right_w, height), Image.LANCZOS, centering=(0.6, 0.5))
+
+    # ── Canvas: white left + photo right ──
+    canvas = Image.new("RGBA", (width, height), (255, 255, 255, 255))
+    canvas.alpha_composite(photo.convert("RGBA"), (split, 0))
+
+    # ── Thin vertical divider ──
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle([(split, 0), (split + divider_w, height)], fill=(220, 220, 220, 255))
+
+    # ── Sizing helpers ──
+    margin  = int(split * 0.1)
+    pad_w   = split - margin * 2
+    primary = parse_hex(primary_color, (17, 24, 39))
+    accent  = parse_hex(accent_color, primary)
+
+    copy = copy or OverlayCopy()
+    headline = copy.headline.strip()
+    subtext  = copy.subtext.strip()
+    cta      = copy.cta.strip()
+
+    # ── Logo / brand lockup in top-left of the left panel ──
+    cursor_y = margin
+    if logo_bytes:
+        logo = load_logo(logo_bytes, int(split * 0.35), int(height * 0.07))
+        if logo is not None:
+            canvas.alpha_composite(logo, (margin, cursor_y))
+            cursor_y += logo.height + int(height * 0.04)
+
+    # ── Headline ──
+    if headline:
+        head_lines, head_font = _fit_text(
+            draw, headline, max_width=pad_w,
+            start=max(20, int(height * 0.055)), minimum=16, max_lines=4, bold=True,
+        )
+        head_lh = int(_line_height(head_font) * 1.1)
+        for line in head_lines:
+            draw.text((margin, cursor_y), line, font=head_font, fill=primary + (255,))
+            cursor_y += head_lh
+        cursor_y += int(height * 0.02)
+
+    # ── Subtext ──
+    if subtext:
+        sub_font = _font(max(13, int(height * 0.028)), False)
+        sub_lines = _wrap(draw, subtext, sub_font, pad_w)
+        sub_lh = int(_line_height(sub_font) * 1.25)
+        for line in sub_lines:
+            draw.text((margin, cursor_y), line, font=sub_font, fill=(75, 85, 99, 255))
+            cursor_y += sub_lh
+        cursor_y += int(height * 0.025)
+
+    # ── CTA pill button ──
+    if cta:
+        cta_font = _font(max(13, int(height * 0.03)), True)
+        pad_x = int(_line_height(cta_font) * 0.75)
+        pad_y = int(_line_height(cta_font) * 0.4)
+        text_color = (17, 17, 17) if _luminance(accent) > 0.45 else (255, 255, 255)
+        _pill(draw, (margin, cursor_y), cta, font=cta_font,
+              fill=accent + (255,), color=text_color, pad_x=pad_x, pad_y=pad_y)
+
+    out = BytesIO()
+    canvas.convert("RGB").save(out, format="JPEG", quality=92, optimize=True, progressive=True)
+    result = out.getvalue()
+    validate_image_bytes(result, stage="export")
+    return result
+
+
 def compose_creative(
     image_bytes: bytes,
     *,
@@ -287,6 +374,12 @@ def compose_creative(
     lockup_logo: bool = False,
     theme: str = "dark",
 ) -> bytes:
+    if layout == "split_banner":
+        return _compose_split_banner(
+            image_bytes, width=width, height=height, copy=copy,
+            logo_bytes=logo_bytes, logo_position=logo_position,
+            primary_color=primary_color, accent_color=accent_color,
+        )
     if not isinstance(width, int) or not isinstance(height, int) or min(width, height) < 64 or max(width, height) > 8192 or width * height > 32_000_000:
         raise ValueError("Output dimensions must be between 64 and 8192 pixels within 32 megapixels")
     if copy and sum(len(value) for value in (copy.headline, copy.subtext, copy.cta)) > 12000:

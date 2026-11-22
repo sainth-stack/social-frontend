@@ -499,11 +499,11 @@ export const socialMediaApi = {
     return data;
   },
 
-  async generateCreativeSet(orgId: string, payload: GenerateCreativeSetPayload): Promise<GenerateCreativeSetResult> {
+  async generateCreativeSet(orgId: string, payload: GenerateCreativeSetPayload, modelSelection?: AIModelSelection): Promise<GenerateCreativeSetResult> {
     const { data } = await apiClient.post<GenerateCreativeSetResult>(
       `${base(orgId)}/generate-creative-set`,
       payload,
-      { timeout: 600_000 },
+      modelConfig(600_000, modelSelection),
     );
     return data;
   },

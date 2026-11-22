@@ -25,6 +25,10 @@ GPT_SMALL = "openai.gpt-oss-20b-1:0"
 SD = "stability.sd3-5-large-v1:0"
 ULTRA = "stability.stable-image-ultra-v1:1"
 CORE = "stability.stable-image-core-v1:1"
+GEMINI = "gemini-2.5-flash-image"
+GEMINI_PRO = "gemini-3-pro-image"
+GEMINI_FLASH = "gemini-3.1-flash-image"
+GEMINI_LITE = "gemini-3.1-flash-lite-image"
 NOVA = "amazon.nova-canvas-v1:0"
 SONNET = "us.anthropic.claude-sonnet-4-6"
 HAIKU = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -94,6 +98,29 @@ def test_discovery_denied_is_honest_and_curated():
     assert all("gpt-5" not in m["id"] for m in catalog["textModels"])
     assert {m["id"] for m in catalog["imageModels"] if m["supportsImageVariation"]} == {SD, ULTRA}
     assert all(m["region"] == "us-west-2" for m in catalog["imageModels"])
+
+
+def test_gemini_is_primary_catalog_model_when_configured(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    monkeypatch.setattr(settings, "gemini_image_model_id", GEMINI)
+    monkeypatch.setattr(settings, "gemini_image_size", "1K")
+    catalog = selection.get_model_catalog()
+    assert catalog["imageModels"][0]["id"] == GEMINI
+    assert catalog["imageModels"][0]["provider"] == "Google Gemini"
+    assert catalog["imageModels"][0]["region"] == "global"
+    assert catalog["imageModels"][0]["imageSize"] == "1K"
+    assert catalog["defaultImageModelId"] == GEMINI
+    assert {m["id"] for m in catalog["imageModels"] if m["provider"] == "Google Gemini"} == {GEMINI, GEMINI_PRO, GEMINI_FLASH, GEMINI_LITE}
+    assert {m["id"] for m in catalog["imageModels"]} >= {GEMINI, GEMINI_PRO, GEMINI_FLASH, GEMINI_LITE, SD, ULTRA, CORE}
+    assert selection.validate_model_selection(None, GEMINI).image == GEMINI
+    assert selection.validate_model_selection(None, GEMINI_PRO).image == GEMINI_PRO
+    assert selection.validate_model_selection(None, ULTRA).image == ULTRA
+
+
+def test_gemini_is_rejected_when_not_configured():
+    with pytest.raises(HTTPException) as exc:
+        selection.validate_model_selection(None, GEMINI)
+    assert exc.value.status_code == 422
 
 
 def test_discovery_filters_models_and_uses_active_profiles(isolated_models):

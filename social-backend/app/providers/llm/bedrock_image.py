@@ -11,7 +11,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 from app.core.config import settings
 from app.providers.llm.bedrock_client import get_bedrock_runtime_client
 from app.providers.llm.metering import provider_request_id_from_exc, record_provider_usage
-from app.providers.llm.model_selection import SUPPORTED_IMAGE_MODEL_IDS, current_models, image_region
+from app.providers.llm.model_selection import (
+    SUPPORTED_IMAGE_MODEL_IDS,
+    current_models,
+    image_region,
+    is_gemini_image_model,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +44,15 @@ def _is_retired_model(model: str) -> bool:
     return "nova-canvas" in lower or "titan-image-generator" in lower
 
 
+def _requested_bedrock_model() -> str:
+    model = (current_models().image or "").strip()
+    if not model or is_gemini_image_model(model):
+        return (settings.bedrock_image_model_id or DEFAULT_IMAGE_MODEL_ID).strip()
+    return model
+
+
 def image_generation_configured() -> bool:
-    model = (current_models().image or settings.bedrock_image_model_id or DEFAULT_IMAGE_MODEL_ID).strip()
+    model = _requested_bedrock_model()
     return bool(
         not _is_retired_model(model)
         and _matches_supported_image_model(model)
@@ -50,7 +62,7 @@ def image_generation_configured() -> bool:
 
 
 def _resolved_image_model_id() -> str:
-    model = (current_models().image or settings.bedrock_image_model_id or DEFAULT_IMAGE_MODEL_ID).strip()
+    model = _requested_bedrock_model()
     if _is_retired_model(model):
         raise RuntimeError(f"Bedrock image model {model} is retired. Use {DEFAULT_IMAGE_MODEL_ID} or Stable Image Ultra/Core v1:1.")
     if not _matches_supported_image_model(model):

@@ -39,12 +39,33 @@ const generated: GeneratedContent = {
   },
 };
 const generatedImage: GenerateImageResult = { imageUrl: "https://example.test/studio-image.jpg", source: "ai_generated", width: 1200, height: 1200, format: "post", logoApplied: false };
+const imageCatalog = {
+  textModels: [],
+  imageModels: [
+    { id: "gemini-nano-banana-2.1", label: "Nano Banana 2.1 (1K)", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const, imageSize: "1K" },
+    { id: "gemini-3-pro-image", label: "Nano Banana Pro", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const },
+    { id: "gemini-3.1-flash-lite-image", label: "Nano Banana 2 Lite", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const },
+    { id: "stability.stable-image-ultra-v1:1", label: "Stable Image Ultra", provider: "Stability AI", region: "us-west-2", availability: "catalogued" as const, invokeAccessVerified: false as const },
+    { id: "stability.sd3-5-large-v1:0", label: "Stable Diffusion 3.5 Large", provider: "Stability AI", region: "us-west-2", availability: "catalogued" as const, invokeAccessVerified: false as const },
+    { id: "stability.stable-image-core-v1:1", label: "Stable Image Core", provider: "Stability AI", region: "us-west-2", availability: "catalogued" as const, invokeAccessVerified: false as const },
+  ],
+  defaultTextModelId: null,
+  defaultImageModelId: "gemini-nano-banana-2.1",
+  discovery: [],
+  cacheTtlSeconds: 120,
+  invokeAccessVerified: false as const,
+  message: "",
+};
 const creativeSet = { creativeSetId: "set-1", status: "completed", items: ["linkedin", "facebook"].map((platform) => ({ platform, slideId: "single", imageUrl: generatedImage.imageUrl, assetId: `${platform}-asset`, blobKey: `social/studio/${platform}.jpg`, width: 1200, height: 1200, mimeType: "image/jpeg" })), errors: [], warnings: [] };
 const mediaPage = { items: [], total: 0, page: 1, pageSize: 24, totalPages: 0, stats: { images: 0, videos: 0, totalBytes: 0 } };
 const response = (data: unknown) => ({ data }) as AxiosResponse;
 let session = 0;
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
   vi.clearAllMocks();
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Unmocked fetch is forbidden"); }));
   vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => { throw new Error("Unmocked XHR is forbidden"); });
@@ -57,12 +78,18 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
   Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: vi.fn(() => "blob:http://localhost/studio-ref") });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: vi.fn() });
-  vi.mocked(apiClient.get).mockImplementation(async (url) => response(String(url).endsWith("/brand-voice") ? brand : String(url).endsWith("/brand-logos") ? { items: [] } : mediaPage));
+  vi.mocked(apiClient.get).mockImplementation(async (url) => {
+    const path = String(url);
+    if (path.endsWith("/brand-voice")) return response(brand);
+    if (path.endsWith("/brand-logos")) return response({ items: [] });
+    if (path.endsWith("/ai-models")) return response(imageCatalog);
+    return response(mediaPage);
+  });
   vi.mocked(apiClient.post).mockImplementation(async (url) => response(String(url).endsWith("/generate-creative-set") ? creativeSet : String(url).endsWith("/generate-image") ? generatedImage : generated));
   vi.mocked(apiClient.put).mockResolvedValue(response(brand));
   vi.mocked(apiClient.patch).mockResolvedValue(response({ id: "draft-1", workspaceId: "studio", platforms: [] }));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); localStorage.clear(); });
 
 function renderStudio(initialTab: "generate" | "brand" | "media" = "generate", workspaceId = "studio", permission = "admin") {
   const store = configureStore({ reducer: {
@@ -881,11 +908,13 @@ describe("AIStudioPage", () => {
     expect(screen.getByLabelText("Platform preview").textContent).toBe("Our edited update");
   });
 
-  it("uses server defaults for copy and image generation without loading a model catalog", async () => {
+  it("loads image models and sends Gemini Nano Banana by default", async () => {
     const user = userEvent.setup();
     renderStudio();
-    expect(screen.queryByRole("combobox", { name: /model/i })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /^model$/i })).toBeNull();
     imageChoice();
+    expect(await screen.findByRole("combobox", { name: "Provider" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Model" }).textContent).toMatch(/Nano Banana 2.1/);
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "Share our latest business update" } });
     await user.click(copyButton());
     await screen.findByRole("textbox", { name: "LinkedIn caption" });
@@ -902,10 +931,30 @@ describe("AIStudioPage", () => {
     expect(apiClient.post).toHaveBeenNthCalledWith(2,
       "/api/v1/workspaces/studio/social/generate-creative-set",
       expect.objectContaining({ requestId: expect.any(String), mode: "create", format: "post", platforms: ["linkedin", "facebook"], caption: expect.stringContaining(generated.platforms.linkedin!.caption), concept: expect.objectContaining({ conceptType: expect.any(String), subject: expect.any(String) }) }),
-      { timeout: 600_000 },
+      { timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-nano-banana-2.1" } },
     );
     expect((await screen.findByRole("link", { name: "Download" })).getAttribute("href")).toBe(generatedImage.imageUrl);
-    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => String(url).endsWith("/ai-models"))).toBe(false);
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => String(url).endsWith("/ai-models"))).toBe(true);
+  });
+
+  it("lets the user switch to Bedrock Ultra and sends that model", async () => {
+    const user = userEvent.setup();
+    renderStudio();
+    await createCopy(user);
+    visitStep("Visuals");
+    const provider = await screen.findByRole("combobox", { name: "Provider" });
+    provider.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("option", { name: "Amazon Bedrock" }));
+    expect(screen.getByRole("combobox", { name: "Model" }).textContent).toMatch(/Stable Image Ultra/);
+    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    await user.click(visualButton());
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+    expect(apiClient.post).toHaveBeenNthCalledWith(2,
+      "/api/v1/workspaces/studio/social/generate-creative-set",
+      expect.anything(),
+      { timeout: 600_000, headers: { "X-AI-Image-Model": "stability.stable-image-ultra-v1:1" } },
+    );
   });
 
   it("does not allow image-only generation to bypass copy approval", async () => {

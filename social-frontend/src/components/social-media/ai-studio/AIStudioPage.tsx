@@ -41,7 +41,10 @@ import {
   clipboardImageFiles,
   conceptFromImageType,
   defaultImagePrompt,
+  isDigitalOffering,
   isWeakImagePrompt,
+  pickImageConcept,
+  sanitizeScenePrompt,
   studioImageType,
   suggestImageTypes,
   type StudioImageTypeId,
@@ -79,6 +82,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { FormSelect } from "@/components/ui/form-select";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -127,6 +131,7 @@ import type {
   GeneratedTweet,
   CreativeSetItem,
   GenerateCreativeSetPayload,
+  ImageConcept,
   StoredSlide,
   LogoPosition,
   MediaAsset,
@@ -138,6 +143,7 @@ import type {
   SocialPost,
 } from "@/types/social-media.types";
 import { PLATFORM_CHAR_LIMITS, PLATFORM_LABELS } from "@/types/social-media.types";
+import type { AIModelOption } from "@/types/ai-models";
 
 export type AIStudioTab = "generate" | "planner" | "brand" | "media";
 
@@ -150,6 +156,22 @@ const STUDIO_TABS = [
 
 const PLATFORMS: SocialPlatform[] = ["instagram", "facebook", "linkedin", "x"];
 const STUDIO_DEFAULT_ACCOUNT = "__default__";
+const IMAGE_PROVIDER_GROUPS = [
+  { id: "gemini", label: "Gemini", match: /google|gemini/i },
+  { id: "bedrock", label: "Amazon Bedrock", match: /stability|amazon|bedrock/i },
+] as const;
+
+function imageProviderId(provider: string): string {
+  return IMAGE_PROVIDER_GROUPS.find((group) => group.match.test(provider))?.id ?? provider;
+}
+
+function imageProviderLabel(provider: string): string {
+  return IMAGE_PROVIDER_GROUPS.find((group) => group.match.test(provider))?.label ?? provider;
+}
+
+function imageModelStorageKey(orgId: string): string {
+  return `studio-image-model:${orgId}`;
+}
 const CONTENT_TYPES = [
   "Caption",
   "Carousel",
@@ -209,6 +231,7 @@ type BrandKit = {
   brandName: string;
   industry?: string;
   tagline?: string;
+  ctaPhrases?: string[];
   logoUrl: string | null;
   primaryColor: string | null;
   accentColor: string | null;
@@ -543,8 +566,13 @@ function GenerateTab({
   const includeComment = includeCommentOverride ?? workspaceFirstComment;
   const [alsoGenerateImage, setAlsoGenerateImage] = useState(true);
   const [artDirection, setArtDirection] = useState("");
+  const [llmConcept, setLlmConcept] = useState<ImageConcept | null>(null);
+  const [llmConceptLoading, setLlmConceptLoading] = useState(false);
+  const llmConceptKey = useRef("");
   const [imageTypeId, setImageTypeId] = useState<StudioImageTypeId>("photo");
   const [imageTypeLocked, setImageTypeLocked] = useState(false);
+  const [imageModels, setImageModels] = useState<AIModelOption[]>([]);
+  const [imageModelId, setImageModelId] = useState("");
   const [referenceImages, setReferenceImages] = useState<{ key: string; assetId?: string; url: string; previewUrl: string; name: string; uploading: boolean }[]>([]);
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
   const [copyApproval, setCopyApproval] = useState<{ version: 1; fingerprint: string } | null>(null);
@@ -604,6 +632,25 @@ function GenerateTab({
   const draftLoadedRef = useRef<string | null>(null);
   const resumeSnapshotPending = useRef(false);
   const [resumeInitializing, setResumeInitializing] = useState(Boolean(draftId));
+
+  useEffect(() => {
+    // Load eagerly on mount so imageModelId is always set before generation,
+    // regardless of which step the user is on (resumed draft, deep-link, etc.)
+    if (!orgId || imageModels.length) return;
+    let cancelled = false;
+    void socialMediaApi.getAIModels(orgId).then((catalog) => {
+      if (cancelled || !mounted.current) return;
+      const models = catalog.imageModels ?? [];
+      setImageModels(models);
+      setImageModelId((current) => {
+        let saved: string | null = null;
+        try { saved = localStorage.getItem(imageModelStorageKey(orgId)); } catch { saved = null; }
+        const preferred = [current, saved, catalog.defaultImageModelId].find((id) => Boolean(id) && models.some((model) => model.id === id));
+        return preferred || models[0]?.id || "";
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [orgId, imageModels.length]);
 
   useEffect(() => {
     if (scheduleAtParam) setScheduleOpen(true);
@@ -692,6 +739,7 @@ function GenerateTab({
           setImageTypeId(studioImageType(options.imageType).id);
           setImageTypeLocked(true);
         }
+        if (options.imageModel) setImageModelId(options.imageModel);
         if (options.artDirection) imagePromptEdited.current = true;
         setCta(options.cta ?? options.creativeRequest?.cta ?? "");
         setVisualFormat((options.visualFormat === "product" || options.visualFormat === "carousel" ? "auto" : options.visualFormat) ?? (options.creativeRequest?.format === "product" || options.creativeRequest?.format === "carousel" ? "auto" : options.creativeRequest?.format) ?? "auto");
@@ -806,6 +854,7 @@ function GenerateTab({
           brandName: bv.brandName,
           industry: bv.industry,
           tagline: bv.tagline,
+          ctaPhrases: bv.ctaPhrases ?? [],
           logoUrl: bv.logoUrl ?? null,
           primaryColor: bv.primaryColor ?? null,
           accentColor: bv.accentColor ?? null,
@@ -962,6 +1011,18 @@ function GenerateTab({
     [prompt, captionHint, type],
   );
   const selectedImageType = imageTypeLocked ? studioImageType(imageTypeId) : suggestedImageTypes[0];
+  const selectedImageModel = imageModels.find((model) => model.id === imageModelId) ?? null;
+  const imageProviders = useMemo(() => {
+    const seen = new Set<string>();
+    return imageModels.flatMap((model) => {
+      const id = imageProviderId(model.provider);
+      if (seen.has(id)) return [];
+      seen.add(id);
+      return [{ id, label: imageProviderLabel(model.provider) }];
+    });
+  }, [imageModels]);
+  const selectedImageProvider = selectedImageModel ? imageProviderId(selectedImageModel.provider) : imageProviders[0]?.id ?? "";
+  const modelsForProvider = imageModels.filter((model) => imageProviderId(model.provider) === selectedImageProvider);
   const fingerprint = copyFingerprint({
     platforms: approvedPlatforms, slides: type === "Carousel" ? slides ?? [] : [], tweets: type === "Thread" ? tweets.map(({ text }) => ({ text })) : [],
     prompt, type, tone, length, slideCount, cta, includeHashtags, includeEmojis, includeComment, brandForbidsEmoji, variationsWanted,
@@ -991,13 +1052,68 @@ function GenerateTab({
       operation.current += 1;
     }
   };
+  const chooseImageModel = (id: string) => {
+    if (id !== imageModelId && (creativeItems.length || generatedImageUrl || creativeRequest)) {
+      setVisualsStale(true);
+      setCreativeRequest(null);
+      operation.current += 1;
+    }
+    setImageModelId(id);
+    if (!orgId) return;
+    try { localStorage.setItem(imageModelStorageKey(orgId), id); } catch { /* ignore quota / private mode */ }
+  };
+  const chooseImageProvider = (providerId: string) => {
+    const next = imageModels.find((model) => imageProviderId(model.provider) === providerId);
+    if (next) chooseImageModel(next.id);
+  };
 
   const applySuggestedVisuals = (brief: string, caption: string, contentType: string) => {
     const suggested = suggestImageTypes({ brief, caption, contentType });
     const nextType = imageTypeLocked ? selectedImageType : suggested[0];
     if (!imageTypeLocked) setImageTypeId(nextType.id);
-    if (!imagePromptEdited.current) setArtDirection(defaultImagePrompt(nextType, brief, caption, brandKit ?? undefined));
+    if (!imagePromptEdited.current) {
+      setLlmConcept(null);
+      llmConceptKey.current = "";
+      setArtDirection(defaultImagePrompt(nextType, brief, caption, brandKit ?? undefined));
+    }
   };
+
+  useEffect(() => {
+    if (!orgId || stage !== "visuals" || imagePromptEdited.current) return;
+    const caption = approvedCaptionContext(approvedPlatforms);
+    const brief = prompt.trim();
+    if (brief.length < 5 && caption.length < 20) return;
+    const key = `${fingerprint}-${selectedImageType.id}-${brief.slice(0, 80)}-${caption.slice(0, 80)}`;
+    if (llmConceptKey.current === key) return;
+    llmConceptKey.current = key;
+    let cancelled = false;
+    setLlmConceptLoading(true);
+    void (async () => {
+      try {
+        const topic = [brief, caption].filter(Boolean).join("\n\n");
+        const concepts = await socialMediaApi.generateImageConcepts(orgId, {
+          topic,
+          caption,
+          brief,
+          format: resolvedVisualFormat,
+          useBrand: true,
+        });
+        const digital = isDigitalOffering(`${brandKit?.industry ?? ""} ${caption} ${brief}`);
+        const picked = pickImageConcept(concepts, digital);
+        if (cancelled || !picked?.subject?.trim()) return;
+        const subject = sanitizeScenePrompt(picked.subject.trim(), digital);
+        setLlmConcept({ ...picked, subject });
+        if (!imagePromptEdited.current) setArtDirection(subject);
+      } catch {
+        if (!cancelled && !imagePromptEdited.current && !artDirection.trim()) {
+          setArtDirection(defaultImagePrompt(selectedImageType, brief, caption, brandKit ?? undefined));
+        }
+      } finally {
+        if (!cancelled) setLlmConceptLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [orgId, stage, fingerprint, selectedImageType.id, prompt, approvedPlatforms, resolvedVisualFormat, brandKit, artDirection, selectedImageType]);
 
   const addReferenceFiles = async (files: File[]) => {
     if (!orgId || !canEdit || loading || imageLoading || slidesLoading || saving) return;
@@ -1053,19 +1169,22 @@ function GenerateTab({
     creativeAbort.current = controller;
     const current = () => mounted.current && !controller.signal.aborted && operation.current === token && currentFingerprint.current === approvedFingerprint && session === getStoredAccessToken();
     const captionContext = approvedCaptionContext(approvedPlatforms);
+    const digitalSaaS = isDigitalOffering(`${brandKit?.industry ?? ""} ${captionContext} ${prompt}`);
     const fallbackPrompt = defaultImagePrompt(selectedImageType, prompt, captionContext, brandKit ?? undefined);
     const typedPrompt = artDirection.trim();
-    const imagePrompt = typedPrompt && (imagePromptEdited.current || !isWeakImagePrompt(typedPrompt)) ? typedPrompt : fallbackPrompt;
-    if (imagePrompt !== typedPrompt && !imagePromptEdited.current) setArtDirection(imagePrompt);
+    const rawPrompt = typedPrompt || llmConcept?.subject?.trim() || fallbackPrompt;
+    const imagePrompt = sanitizeScenePrompt(rawPrompt, digitalSaaS);
+    if (!typedPrompt && imagePrompt && !imagePromptEdited.current) setArtDirection(imagePrompt);
     const quoteCard = selectedImageType.id === "quote" && !list?.length;
     const campaignCard = selectedImageType.id === "campaign" && !list?.length;
+    const saasBanner = campaignCard || (selectedImageType.id === "product" && digitalSaaS && !list?.length);
     const readyReference = referenceImages.find((item) => item.assetId);
     const concept = !list?.length ? conceptFromImageType(selectedImageType, imagePrompt, captionContext, {
       brandName: brandKit?.brandName,
       industry: brandKit?.industry,
       tagline: brandKit?.tagline,
       hasProductPhoto: Boolean(readyReference && selectedImageType.id === "product"),
-    }) : undefined;
+    }, !imagePromptEdited.current ? llmConcept : null) : undefined;
     const visualTopic = concept?.subject || imagePrompt;
     const ownsStyle = imagePromptEdited.current && !isWeakImagePrompt(imagePrompt);
     const visualStyle = ownsStyle ? imagePrompt : (concept?.medium || "premium documentary photography, natural window light, lived-in office");
@@ -1081,15 +1200,30 @@ function GenerateTab({
       requestId: crypto.randomUUID(),
       topic: visualTopic,
       brief: visualBrief,
-      style: visualStyle,
-      caption: captionContext, platforms, mode: "create",
+      style: saasBanner ? undefined : visualStyle,
+      caption: captionContext,
+      userPrompt: prompt.trim() || undefined,
+      platforms,
+      mode: "create",
       format: list?.length ? "carousel" : quoteCard ? "quote" : resolvedVisualFormat,
       slides: list?.length ? list.map(({ id, headline, body, imagePrompt: slidePrompt }) => ({ id, headline, body, imagePrompt: slidePrompt })) : undefined,
-      ...(campaignCard ? { headline: brandKit?.tagline || undefined, cta: cta.trim() || brandKit?.ctaPhrases?.[0] || "Book demo" } : {}),
-      textOverlay: headlineOnImage || quoteCard || campaignCard,
-      autoCopy: headlineOnImage || quoteCard || campaignCard, includeEmojis: includeEmojis && !brandForbidsEmoji, includeLogo: includeLogo && Boolean(selectedLogo),
-      logoId: selectedLogo?.id ?? null, logoPosition: campaignCard ? "top-left" : logoPosition, useBrand: true, visualTreatment: quoteCard || campaignCard ? "campaign_hero" : "minimal",
-      concept,
+      ...(saasBanner
+        ? {
+            ...(cta.trim() ? { cta: cta.trim() } : {}),
+          }
+        : {
+            headline: brandKit?.tagline || variations?.[0]?.caption.split(/(?<=[.!?])\s+/)[0]?.slice(0, 120) || undefined,
+            cta: cta.trim() || brandKit?.ctaPhrases?.[0] || "Book demo",
+          }),
+      textOverlay: headlineOnImage || quoteCard || saasBanner,
+      autoCopy: headlineOnImage || quoteCard || saasBanner,
+      includeEmojis: includeEmojis && !brandForbidsEmoji,
+      includeLogo: includeLogo && Boolean(selectedLogo),
+      logoId: selectedLogo?.id ?? null,
+      logoPosition: saasBanner ? "top-left" : logoPosition,
+      useBrand: true,
+      visualTreatment: quoteCard || saasBanner ? "campaign_hero" : "minimal",
+      ...(saasBanner && !imagePromptEdited.current ? {} : concept ? { concept } : {}),
       productAssetId: !list?.length && selectedImageType.id === "product" ? readyReference?.assetId : undefined,
     };
     const sameRequest = request.requestId === creativeRequest?.requestId;
@@ -1107,7 +1241,7 @@ function GenerateTab({
     setImageLoading(true);
     if (list?.length) setSlidesLoading(true);
     try {
-      let result = statusOnly ? await socialMediaApi.getCreativeSetStatus(orgId, request.requestId, controller.signal) : await socialMediaApi.generateCreativeSet(orgId, request);
+      let result = statusOnly ? await socialMediaApi.getCreativeSetStatus(orgId, request.requestId, controller.signal) : await socialMediaApi.generateCreativeSet(orgId, request, imageModelId ? { imageModel: imageModelId } : undefined);
       let polls = 0;
       while (current()) {
         if (!Array.isArray(result.items)) throw new Error("The server did not return a creative set. Your current visuals have been kept.");
@@ -1135,6 +1269,9 @@ function GenerateTab({
       if (result.items.length) {
         setMediaSource("ai_generated");
         toast.success(`${result.items.length} platform visuals ready`);
+      }
+      if (result.imagePrompt?.trim() && !imagePromptEdited.current) {
+        setArtDirection(result.imagePrompt.trim());
       }
     } catch (err) {
       if (!current()) return;
@@ -1248,6 +1385,13 @@ function GenerateTab({
         results.map((item) => `${item.platform}:\n${item.caption}`).join("\n\n"),
         type,
       );
+      const generatedImagePrompt = responses[0]?.imagePrompt?.trim()
+        || Object.values(responses[0]?.platforms ?? {}).find((p) => p.imagePrompt?.trim())?.imagePrompt?.trim();
+      if (generatedImagePrompt && !imagePromptEdited.current) {
+        setArtDirection(sanitizeScenePrompt(generatedImagePrompt, isDigitalOffering(`${brandKit?.industry ?? ""} ${prompt}`)));
+        setLlmConcept(null);
+        llmConceptKey.current = "";
+      }
       moveToStage("text");
       const recIdx = results.findIndex((v) => v.recommended);
       setPicked(recIdx >= 0 ? recIdx : 0);
@@ -1461,7 +1605,7 @@ function GenerateTab({
       imageUrl: persistMedia.imageUrl,
       imageSource: persistMedia.imageSource,
       format,
-      generationOptions: { tone, includeEmojis, includeHashtags, includeComment, length, slideCount, contentType: type, visualsStale, creativeRequest: creativeRequest ?? undefined, copyApproval: copyApproved ? copyApproval : null, visualIntent: alsoGenerateImage, variationsWanted, artDirection, imageType: selectedImageType.id, cta, visualFormat, headlineOnImage, includeLogo, logoId, logoPosition },
+      generationOptions: { tone, includeEmojis, includeHashtags, includeComment, length, slideCount, contentType: type, visualsStale, creativeRequest: creativeRequest ?? undefined, copyApproval: copyApproved ? copyApproval : null, visualIntent: alsoGenerateImage, variationsWanted, artDirection, imageType: selectedImageType.id, imageModel: imageModelId || undefined, cta, visualFormat, headlineOnImage, includeLogo, logoId, logoPosition },
       slides: type === "Carousel" ? slides ?? [] : [],
       tweets: type === "Thread" ? tweets.map(({ text }) => ({ text })) : [],
       platforms: platformPayload,
@@ -1699,15 +1843,19 @@ function GenerateTab({
                 <ProductGenerateIcon className="h-4 w-4" />
               </span>
               <div>
-                <CardTitle className="text-base">{stage === "visuals" ? "Visual setup" : "Start with an idea"}</CardTitle>
+                <CardTitle className="text-base">{stage === "visuals" ? "Visuals" : "Start with an idea"}</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  {brandKit?.brandName ? `Written in the ${brandKit.brandName} voice` : "Describe it, we write and design it"}
+                  {stage === "visuals"
+                    ? "Generate, attach, or skip the image"
+                    : brandKit?.brandName ? `Written in the ${brandKit.brandName} voice` : "Describe it, we write and design it"}
                 </p>
               </div>
             </div>
+            {stage === "brief" ? (
             <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onOpenBrand}>
               <Palette className="mr-1 h-3.5 w-3.5" /> Brand
             </Button>
+            ) : null}
           </div>
         </CardHeader>
         <CardContent className="p-4 sm:p-6"><fieldset disabled={!canEdit || busy || saving} onChangeCapture={markVisualsStale} className="min-w-0 space-y-5">
@@ -1892,11 +2040,11 @@ function GenerateTab({
             <Button type="button" variant="outline" aria-pressed={!alsoGenerateImage && !hasMediaAttached} className={cn(!alsoGenerateImage && !hasMediaAttached && "border-primary bg-primary/5")} disabled={!canEdit || busy || saving || type === "Carousel" || selectedPlatforms.includes("instagram")} onClick={() => { onClearMedia(); removeGeneratedImage(); }}>Text only</Button>
           </div>
           {alsoGenerateImage && !prefillMedia && (
-            <div className="space-y-4 rounded-xl border border-border p-3">
-              <div className="space-y-2">
-                <Label className="text-xs font-medium text-muted-foreground">Image type</Label>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">Type</Label>
                 <div role="radiogroup" aria-label="Image type" className="flex flex-wrap gap-1.5">
-                  {suggestedImageTypes.map((item, index) => {
+                  {suggestedImageTypes.map((item) => {
                     const active = item.id === selectedImageType.id;
                     return (
                       <button
@@ -1909,19 +2057,41 @@ function GenerateTab({
                           setImageTypeLocked(true);
                           markVisualsStale();
                           setImageTypeId(item.id);
-                          if (!imagePromptEdited.current) setArtDirection(defaultImagePrompt(item, prompt, approvedCaptionContext(approvedPlatforms), brandKit ?? undefined));
+                          if (!imagePromptEdited.current) {
+                            setLlmConcept(null);
+                            llmConceptKey.current = "";
+                            setArtDirection(defaultImagePrompt(item, prompt, approvedCaptionContext(approvedPlatforms), brandKit ?? undefined));
+                          }
                         }}
                         className={cn(
                           "rounded-full border px-3 py-1.5 text-xs font-medium transition",
                           active ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
                         )}
                       >
-                        {item.label}{index === 0 ? " · suggested" : ""}
+                        {item.label}
                       </button>
                     );
                   })}
                 </div>
               </div>
+              {imageModels.length > 0 && imageModelId ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FormSelect
+                    id="studio-image-provider"
+                    label="Provider"
+                    value={selectedImageProvider}
+                    onValueChange={chooseImageProvider}
+                    options={imageProviders.map((provider) => ({ value: provider.id, label: provider.label }))}
+                  />
+                  <FormSelect
+                    id="studio-image-model"
+                    label="Model"
+                    value={imageModelId}
+                    onValueChange={chooseImageModel}
+                    options={modelsForProvider.map((model) => ({ value: model.id, label: model.label }))}
+                  />
+                </div>
+              ) : null}
               <div
                 className="space-y-2"
                 onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
@@ -1932,14 +2102,16 @@ function GenerateTab({
               >
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="studio-art-direction">Image prompt</Label>
-                  <span className="text-[10px] text-muted-foreground">{artDirection.length}/2000</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {llmConceptLoading ? "Drafting from your caption…" : `${artDirection.length}/2000`}
+                  </span>
                 </div>
                 <Textarea
                   id="studio-art-direction"
                   value={artDirection}
                   maxLength={2000}
-                  rows={4}
-                  placeholder="Describe the image you want, or paste a reference photo here"
+                  rows={3}
+                  placeholder="Describe the image, or paste a reference photo"
                   onChange={(event) => {
                     imagePromptEdited.current = true;
                     setArtDirection(event.target.value);
@@ -1951,15 +2123,7 @@ function GenerateTab({
                     void addReferenceFiles(files);
                   }}
                 />
-                <p className="text-[11px] text-muted-foreground">Paste or drop a reference photo into the prompt if you want the image to follow it.</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" disabled={!orgId || referenceImages.length >= 4} onClick={() => referenceInputRef.current?.click()}>
-                    <Upload className="mr-1 h-3.5 w-3.5" /> Upload reference
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled={!orgId || referenceImages.length >= 4} onClick={() => setReferencePickerOpen(true)}>
-                    Choose from library
-                  </Button>
-                </div>
+                {/* Reference upload hidden — use "Use my media" on the visuals step if needed */}
                 <input
                   ref={referenceInputRef}
                   type="file"
@@ -1990,13 +2154,13 @@ function GenerateTab({
                 <ToggleRow
                   id="studio-include-logo"
                   label="Add logo"
-                  hint="Places your brand mark on the finished artwork"
                   checked={includeLogo}
                   onChange={(value) => { markVisualsStale(); setIncludeLogo(value); }}
                 />
               ) : null}
             </div>
           )}
+          <Button type="button" variant={hasMediaAttached ? "outline" : "default"} className="w-full" size="lg" disabled={!canEdit || busy || saving || !alsoGenerateImage || !!prefillMedia || !orgId || !canApproveCopy || prompt.trim().length < 5 || type === "Thread" || (type === "Carousel" && !slides?.length)} onClick={() => void generateImage()}>{imageLoading ? "Creating image…" : "Generate image"}</Button>
           </div>
 
           <BrandLogoPickerDialog
@@ -2060,14 +2224,11 @@ function GenerateTab({
         </CardHeader>
         <CardContent className="min-w-0 space-y-4 p-4 pt-0 sm:p-6 sm:pt-0" aria-busy={loading}>
           <fieldset disabled={!canEdit || resumeInitializing} className="min-w-0 space-y-4">
-          <section aria-label="Copy approval workflow" hidden={stage !== "text" && stage !== "visuals"} className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
-            <p role="status" className="text-sm text-muted-foreground">{copyApproved ? "Copy approved." : "Edit captions, then continue to generate your image."}</p>
-            <div className="flex flex-wrap gap-2">
+          <section aria-label="Copy approval workflow" hidden={stage !== "text" && stage !== "visuals"} className="flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="text-sm text-muted-foreground">{copyApproved ? "Copy approved." : stage === "visuals" ? "Approve copy to generate." : "Edit captions, then continue to generate your image."}</p>
             <Button type="button" variant="outline" disabled={!canEdit || busy || saving || !approvalContextReady || !canApproveCopy || copyApproved} onClick={() => { if (!operationLocked.current) setCopyApproval({ version: 1, fingerprint }); }}>{copyApproved ? "Copy approved" : "Approve copy"}</Button>
-            </div>
           </section>
           {stage === "visuals" && !canApproveCopy && <p className="text-sm text-muted-foreground">Generate copy on the Text step, then come back to create your image.</p>}
-          {stage === "visuals" && <Button type="button" variant={hasMediaAttached ? "outline" : "default"} className="w-full" size="lg" disabled={!canEdit || busy || saving || !alsoGenerateImage || !!prefillMedia || !orgId || !canApproveCopy || prompt.trim().length < 5 || type === "Thread" || (type === "Carousel" && !slides?.length)} onClick={() => void generateImage()}>{imageLoading ? "Creating image…" : "Generate image"}</Button>}
           {/* Platform switch — only when more than one platform */}
           {selectedPlatforms.length > 1 && (
             <div className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1">

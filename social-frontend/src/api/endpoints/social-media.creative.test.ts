@@ -19,6 +19,16 @@ describe("creative-set API contract", () => {
     expect(vi.mocked(apiClient.post).mock.calls[1][1]).toBe(payload);
   });
 
+  it("sends the selected image model header", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { creativeSetId: "set", status: "completed", items: [], errors: [], warnings: [] } });
+    await socialMediaApi.generateCreativeSet("workspace", payload, { imageModel: "gemini-nano-banana-2.1" });
+    expect(apiClient.post).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/workspaces/workspace/social/generate-creative-set",
+      payload,
+      { timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-nano-banana-2.1" } },
+    );
+  });
+
   it("propagates errors and never retries a paid request with a new ID", async () => {
     const error = new Error("Network failure");
     vi.mocked(apiClient.post).mockRejectedValue(error);

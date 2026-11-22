@@ -70,7 +70,23 @@ _IMAGE_MODELS = (
     CuratedModel("stability.sd3-5-large-v1:0", "Stable Diffusion 3.5 Large", "Stability AI"),
     CuratedModel("stability.stable-image-core-v1:1", "Stable Image Core", "Stability AI"),
 )
+_GEMINI_IMAGE_MODELS = (
+    CuratedModel("gemini-2.5-flash-image", "Gemini 2.5 Flash Image", "Google Gemini"),
+    CuratedModel("gemini-3-pro-image", "Gemini 3 Pro Image", "Google Gemini"),
+    CuratedModel("gemini-3.1-flash-image", "Gemini 3.1 Flash Image", "Google Gemini"),
+    CuratedModel("gemini-3.1-flash-lite-image", "Gemini 3.1 Flash Lite Image", "Google Gemini"),
+)
 SUPPORTED_IMAGE_MODEL_IDS = frozenset(model.id for model in _IMAGE_MODELS)
+GEMINI_IMAGE_MODEL_IDS = frozenset(model.id for model in _GEMINI_IMAGE_MODELS)
+DEFAULT_GEMINI_IMAGE_MODEL_ID = "gemini-2.5-flash-image"
+
+
+def is_gemini_image_model(model_id: str | None) -> bool:
+    return bool(model_id) and model_id in GEMINI_IMAGE_MODEL_IDS
+
+
+def gemini_image_configured() -> bool:
+    return bool((settings.gemini_api_key or "").strip())
 
 
 def current_models() -> ModelSelection:
@@ -191,6 +207,13 @@ def get_model_catalog() -> dict[str, Any]:
         if options:
             text.append(next((o for o in options if o["availability"] == "catalogued"), options[0]))
     images = []
+    if gemini_image_configured():
+        gemini_size = (settings.gemini_image_size or "1K").strip().upper() or "1K"
+        for model in _GEMINI_IMAGE_MODELS:
+            option = _option(model, model.id, "global", "catalogued")
+            option["supportsImageVariation"] = True
+            option["imageSize"] = gemini_size
+            images.append(option)
     for model in _IMAGE_MODELS:
         region = image_region(model.id)
         found = discovery[region]["models"]
@@ -198,11 +221,16 @@ def get_model_catalog() -> dict[str, Any]:
             option = _option(model, model.id, region, "unknown" if found is None else "catalogued")
             option["supportsImageVariation"] = model.id != "stability.stable-image-core-v1:1"
             images.append(option)
+    gemini_default = (settings.gemini_image_model_id or DEFAULT_GEMINI_IMAGE_MODEL_ID).strip() or DEFAULT_GEMINI_IMAGE_MODEL_ID
+    if gemini_image_configured() and gemini_default in GEMINI_IMAGE_MODEL_IDS:
+        default_image = gemini_default
+    else:
+        default_image = (settings.bedrock_image_model_id or "stability.stable-image-ultra-v1:1").strip()
     return {
         "textModels": text,
         "imageModels": images,
         "defaultTextModelId": settings.bedrock_model_id or None,
-        "defaultImageModelId": (settings.bedrock_image_model_id or "stability.stable-image-ultra-v1:1").strip(),
+        "defaultImageModelId": default_image,
         "discovery": [{"region": region, "foundationModels": data["foundationModels"], "inferenceProfiles": data["inferenceProfiles"]} for region, data in discovery.items()],
         "cacheTtlSeconds": CATALOG_TTL_SECONDS,
         "invokeAccessVerified": False,
@@ -218,7 +246,7 @@ def validate_model_selection(
     if text is None and image is None:
         return selection
     allowed_text = {candidate for group in _TEXT_GROUPS for model in group for candidate in model.candidates()}
-    allowed_image = {model.id for model in _IMAGE_MODELS}
+    allowed_image = {model.id for model in _IMAGE_MODELS} | GEMINI_IMAGE_MODEL_IDS
     for value, allowed, kind in ((text, allowed_text, "text"), (image, allowed_image, "image")):
         if value is not None and value not in allowed:
             raise HTTPException(status_code=422, detail=f"Unsupported AI {kind} model. Select an ID from /ai-models.")

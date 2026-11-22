@@ -142,8 +142,8 @@ PRODUCT_LAUNCH = VisualSkill(
     medium="premium lifestyle photography of the offering in a real setting, natural daylight, true-to-life colour",
     subject_guide=(
         "Make the actual offering the hero. For a physical product, photograph that real object. "
-        "For software, SaaS or a service, show it in use in a real premium workspace: a laptop on a desk, "
-        "notebook, mug, the work this product does. Never invent a generic black gadget, blank box or unrelated device."
+        "For software, show a device at an angle with an unreadable lit screen in a premium workspace; "
+        "the real interface is composited later. Never invent a generic gadget, blank box or unrelated device."
     ),
     trigger_pattern=(
         r"\bnew feature\b|\bjust (?:shipped|launched|dropped)\b|\bintroducing\b|\bproduct (?:launch|update|release)\b|"
@@ -215,8 +215,8 @@ THOUGHT_LEADERSHIP = VisualSkill(
     concept_type="place",
     medium="premium documentary photography of a real workspace, natural window light, lived-in desk, true-to-life colour",
     subject_guide=(
-        "Show a founder or operator doing the work this post describes, in a real office. "
-        "For software, SaaS or content businesses, show the product in use on a laptop on a desk with a notebook and mug."
+        "Express the post's core idea through one specific scene or symbolic object from this industry. "
+        "Show a person only if the brief names one. For software or content brands use hero_device or symbol_still_life."
     ),
     trigger_pattern=(
         # Core explicit phrases
@@ -233,7 +233,10 @@ THOUGHT_LEADERSHIP = VisualSkill(
     ),
     # Match B2B SaaS, consulting, coaching, agency and creator-economy industries
     industry_pattern=r"\bb2b\b|\bsaas\b|\bconsulting\b|\bcoach(?:ing)?\b|\bagency\b|\bcreator\b|\bmartech\b|\bstartup\b",
-    avoid_extra=_GENERIC_PROPS + ("microphone", "chess pieces", "ink bottle", "lightbulb"),
+    avoid_extra=_GENERIC_PROPS + (
+        "microphone", "chess pieces", "ink bottle", "lightbulb",
+        "person at a desk", "man in a shirt at a laptop",
+    ),
 )
 
 INSPIRATION_QUOTE = VisualSkill(

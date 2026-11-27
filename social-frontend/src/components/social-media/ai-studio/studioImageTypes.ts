@@ -217,7 +217,7 @@ export function conceptFromImageType(
     return {
       ...llmConcept,
       title: type.label,
-      avoid: cappedAvoid([...llmConcept.avoid, ...type.avoid]),
+      avoid: cappedAvoid([...(llmConcept.avoid ?? []), ...type.avoid]),
     };
   }
   const text = `${imagePrompt} ${copy} ${brand?.industry ?? ""} ${brand?.tagline ?? ""}`;

@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from app.social.ai.visual_skills import strip_platform_labels
 
@@ -73,15 +73,16 @@ LAYOUT_LANDSCAPE = (
     "with no panel, box, gradient bar or hard edge."
 )
 LAYOUT_STACKED = (
-    "Layout: the logo and copy sit left-aligned in the upper 50% of the frame over a naturally bright, soft, "
+    "Layout: copy sits left-aligned in the upper 50% of the frame over a naturally bright, soft, "
     "out-of-focus backdrop with no panel, box or hard edge; the laptop and desk fill the lower 50%."
 )
 
 _VERIFY_PROMPT = (
     "Read the text visible in this advertisement. Reply with JSON only: "
-    '{"headline":"","subtext":"","cta":"","features":[],"other":[]}. '
+    '{"headline":"","subtext":"","cta":"","features":[],"other":[],"brandMark":false}. '
     'Copy words exactly as rendered, including any misspellings. "other" lists any additional words or numbers '
-    "that are not part of those fields, excluding the brand logo wordmark."
+    "that are not part of those fields, excluding any brand logo wordmark. "
+    '"brandMark" is true if any logo, logo symbol or brand wordmark is visible anywhere.'
 )
 
 
@@ -189,28 +190,27 @@ def build_ad_prompt(
     value = SUPPORTED_RATIOS[ratio]
     orient = "landscape" if value > 1.05 else "portrait" if value < 0.95 else "square"
     refs: list[str] = []
-    n = 0
-    if has_logo:
-        n += 1
-        refs.append(
-            f"Image {n} is the real {brand_name} logo. Place it exactly as supplied, top-left. "
-            "Do not redraw, restyle or re-spell it."
-        )
     if has_screenshot:
-        n += 1
         refs.append(
-            f"Image {n} is the real product screenshot. Show it exactly on the laptop screen, "
+            "Image 1 is the real product screenshot. Show it exactly on the laptop screen, "
             "in correct perspective, without changing its content."
         )
-        screen = f"The laptop screen shows Image {n} exactly, sharp and undistorted. Add nothing to it."
+        screen = "The laptop screen shows Image 1 exactly, sharp and undistorted. Add nothing to it."
     else:
         screen = SCREEN_ABSTRACT
     layout = LAYOUT_LANDSCAPE if value >= 1.2 else LAYOUT_STACKED
-    logo_line = (
-        "Logo (Image 1), top-left."
-        if has_logo
-        else f'Logo: a simple "{brand_name}" wordmark in dark navy, top-left.'
-    )
+    if has_logo:
+        logo_line = (
+            "Top-left: reserve a clear, empty, bright zone about 28% of frame width and 12% of frame height "
+            "(full bleed inside the 5% safe margin). Draw no logo, symbol, wordmark, icon or brand text in that zone."
+        )
+        hierarchy = (
+            "Vertical order, top to bottom: empty logo zone, headline, supporting text, button. "
+            "Start headline below the reserved logo zone."
+        )
+    else:
+        logo_line = f'Logo: a simple "{brand_name}" wordmark in dark navy, top-left inside safe margins.'
+        hierarchy = "Clear hierarchy: headline, then button, then supporting text."
     text_lines = [
         f"- {logo_line}",
         f'- Headline, large bold dark-navy sans-serif, max 2 lines: "{copy.headline}"',
@@ -229,8 +229,8 @@ def build_ad_prompt(
         "Text to render, spelled exactly as written, and no other words, numbers, badges or watermarks anywhere:",
         *text_lines,
         f"Style: clean modern SaaS advertising, premium commercial photography, natural window light, shallow depth of field. "
-        f"Use {brand_hex} only for the button, logo and one or two small accents. 5% safe margin on every side. "
-        "Clear hierarchy: headline, then button, then supporting text. Everything crisp and legible at small size. "
+        f"Use {brand_hex} only for the button and one or two small accents. 5% safe margin on every side. "
+        f"{hierarchy} Everything crisp and legible at small size. "
         "No icon rows, pictograms, emoji, bullets, badges, or decorative symbols anywhere except the single arrow inside the CTA button.",
     ]
     return "\n".join(parts)
@@ -259,6 +259,45 @@ def fit_to(image: bytes, width: int, height: int) -> bytes:
     img = img.crop((left, top, left + width, top + height))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
+def paste_logo(
+    image: bytes,
+    logo: bytes,
+    *,
+    margin: float = 0.06,
+    max_w: float = 0.24,
+    max_h: float = 0.085,
+) -> bytes:
+    """Composite the real logo top-left after generation — trimmed, scaled, never clipped."""
+    base = Image.open(io.BytesIO(image)).convert("RGBA")
+    mark = Image.open(io.BytesIO(logo)).convert("RGBA")
+    bbox = mark.getchannel("A").getbbox()
+    if bbox:
+        mark = mark.crop(bbox)
+    inset_x = max(1, round(base.width * margin))
+    inset_y = max(1, round(base.height * margin))
+    cap_w = round(base.width * max_w)
+    cap_h = round(base.height * max_h)
+    scale = min(cap_w / mark.width, cap_h / mark.height, 1.0)
+    if scale < 1.0:
+        mark = mark.resize((max(1, round(mark.width * scale)), max(1, round(mark.height * scale))), Image.LANCZOS)
+    x = inset_x
+    y = inset_y
+    if x + mark.width > base.width - inset_x:
+        x = max(0, base.width - inset_x - mark.width)
+    if y + mark.height > base.height - inset_y:
+        y = max(0, base.height - inset_y - mark.height)
+    region = base.crop((x, y, min(base.width, x + mark.width), min(base.height, y + mark.height))).convert("L")
+    if region.width > 0 and region.height > 0 and ImageStat.Stat(region).mean[0] < 110:
+        pad = max(4, round(mark.height * 0.22))
+        plate = Image.new("RGBA", (mark.width + 2 * pad, mark.height + 2 * pad), (255, 255, 255, 235))
+        px, py = max(0, x - pad), max(0, y - pad)
+        base.alpha_composite(plate, (px, py))
+    base.alpha_composite(mark, (x, y))
+    out = io.BytesIO()
+    base.convert("RGB").save(out, "JPEG", quality=92)
     return out.getvalue()
 
 
@@ -320,7 +359,9 @@ def _sim(a: object, b: object) -> float:
     return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
 
-def text_score(read: dict, copy: AdCopy) -> float:
+def text_score(read: dict, copy: AdCopy, *, logo_reserved: bool = False) -> float:
+    if logo_reserved and read.get("brandMark") is True:
+        return 0.4
     head, cta = _sim(read.get("headline"), copy.headline), _sim(read.get("cta"), copy.cta)
     if min(head, cta) < 0.95:
         return min(head, cta) * 0.5
@@ -333,13 +374,18 @@ def text_score(read: dict, copy: AdCopy) -> float:
 
 
 def _best_attempt(
-    prompt: str, refs: Sequence[bytes], ratio: str, copy: AdCopy
+    prompt: str,
+    refs: Sequence[bytes],
+    ratio: str,
+    copy: AdCopy,
+    *,
+    logo_reserved: bool = False,
 ) -> Optional[tuple[bytes, float]]:
     best: Optional[tuple[bytes, float]] = None
     for attempt in range(1, AD_MAX_ATTEMPTS + 1):
         try:
             image = generate_ad_image(prompt, refs, ratio)
-            score = text_score(read_ad_text(image), copy)
+            score = text_score(read_ad_text(image), copy, logo_reserved=logo_reserved)
         except Exception as exc:
             logger.warning(
                 "Ad attempt %d/%d failed ratio=%s type=%s: %s",
@@ -391,8 +437,6 @@ def render_ad_variants(
     if not brand_hex.startswith("#"):
         brand_hex = f"#{brand_hex}"
     refs: list[bytes] = []
-    if logo_bytes:
-        refs.append(_png(logo_bytes))
     if screenshot_bytes:
         refs.append(_png(screenshot_bytes, 1600))
 
@@ -410,7 +454,7 @@ def render_ad_variants(
                 has_logo=bool(logo_bytes),
                 has_screenshot=bool(screenshot_bytes),
             )
-            best = _best_attempt(prompt, refs, ratio, copy)
+            best = _best_attempt(prompt, refs, ratio, copy, logo_reserved=bool(logo_bytes))
             by_ratio[ratio] = (best[0], best[1], prompt) if best else None
         hit = by_ratio[ratio]
         if hit is None:
@@ -424,6 +468,8 @@ def render_ad_variants(
         from app.social.ai.image_quality import validate_image_bytes
 
         fitted = fit_to(image, width, height)
+        if logo_bytes:
+            fitted = paste_logo(fitted, logo_bytes)
         validate_image_bytes(fitted, stage="export")
         results[platform] = AdResult(fitted, width, height, copy, prompt, scene_key, score)
     return results

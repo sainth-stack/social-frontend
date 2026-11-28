@@ -334,21 +334,24 @@ def _composition_hint(spec: CreativeSpec) -> str:
     return f"{_orientation(spec)[1]} composition, {_placement(spec)}"
 
 
-def _banner_scene_prompt(concept: VisualConcept, brand: Optional[dict] = None) -> str:
-    """Photographic scene for the right panel of a split campaign banner (compositor adds copy)."""
+def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Optional[dict] = None) -> str:
+    """Photographic scene for a split campaign banner (compositor overlays the copy panel)."""
     parts = [p for p in [concept.subject, concept.setting, concept.mood] if p]
     scene = ". ".join(compact_context(p, 200) for p in parts[:3])
     accent = describe_color((brand or {}).get("primary_color") or (brand or {}).get("accent_color"))
     composition = compact_context(concept.composition, 160) if concept.composition else ""
+    placement = _placement(spec)
     return (
         f"{scene}. "
         f"Photorealistic commercial photograph, 35-50mm lens, soft natural window light, "
         f"shallow depth of field, premium ad quality. "
         f"{(composition + '. ') if composition else ''}"
-        "Main subject in the right 55% of the frame; the left 40% is calm, soft and low-detail. "
+        f"Composition: {placement}. "
         "Any screen shows only a soft glow with abstract blurred blocks. "
         f"{f'{accent} appears subtly on one prop. ' if accent else ''}"
-        "No people, no faces. No readable text, logos, numbers or UI labels anywhere in the image."
+        "No people, no faces. No readable text, logos, numbers or UI labels anywhere in the image. "
+        "Scene must be bright and inviting: natural daylight or warm ambient light. "
+        "Absolutely no dark dramatic lighting, no stage spotlights, no event venues, no podiums."
     )
 
 
@@ -722,6 +725,16 @@ def art_direct(
     primary_brief = spec.slide_prompt.strip() or topic.strip() or clean_caption
     skill: Optional[VisualSkill] = select_visual_skill(primary_brief, "", _clean(brand.get("industry"), 120), spec.format)
 
+    # For digital / SaaS brands the visual concept subject (which becomes the topic here)
+    # may contain words like "conference", "stage", "spotlight" that originate from the
+    # LLM concept, not from the user's intent.  Those words incorrectly trigger event_invite
+    # and produce a dark podium image.  Suppress non-SaaS skills for digital brands so the
+    # archetype drives the scene instead.
+    _SaaS_SKILLS_ALLOWED = frozenset({"how_to_guide", "data_insight", "thought_leadership",
+                                       "product_launch", "founder_story", "inspiration_quote"})
+    if skill and _digital_brand_context(topic, policy_brand) and skill.name not in _SaaS_SKILLS_ALLOWED:
+        skill = None
+
     brief_primary = (
         "The original campaign brief is the primary visual source for mandatory subject and action. "
         "The approved caption adds context but must not override explicit brief instructions. "
@@ -773,7 +786,8 @@ def art_direct(
         system_prompt += (
             f"REQUIRED SCENE ARCHETYPE: build the concept on this scene and adapt its details to the brief: "
             f"{_ARCHETYPES[archetype_key]}. "
-            "For campaign ads keep the focal subject in the right 55% of the frame and the left 40% calm and low-detail. "
+            "Do NOT use a dark stage, conference podium, spotlight, auditorium, or any event venue. "
+            "The scene must be bright, modern and inviting — premium workspace or editorial still life only. "
         )
     if spec.product_scene:
         system_prompt += (
@@ -1312,7 +1326,7 @@ def render_creative_variants(
             # For Gemini banners: generate only the photographic scene.
             # The white left panel + text are composited by the split_banner layout below.
             image_prompt = (
-                _banner_scene_prompt(concept, brand if spec.use_brand else {})
+                _banner_scene_prompt(concept, spec, brand if spec.use_brand else {})
                 if campaign_ad and concept is not None
                 else prompt
             )

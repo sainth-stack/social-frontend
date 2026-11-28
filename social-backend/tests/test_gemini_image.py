@@ -11,7 +11,7 @@ from app.providers.llm import gemini_image
 from app.providers.llm.bedrock_image import ImageProviderError
 from app.providers.llm.model_selection import ModelSelection, selected_models
 from app.social.ai import image_generator
-from app.social.ai.creative import OverlayCopy, VisualConcept, _banner_scene_prompt
+from app.social.ai.creative import CreativeSpec, OverlayCopy, VisualConcept, _banner_scene_prompt
 from app.social.ai.compositor import _compose_split_banner
 
 
@@ -26,7 +26,8 @@ def _png(size=(64, 64), color=(20, 80, 160)) -> bytes:
 def test_banner_scene_prompt_describes_photo_only():
     """The scene prompt sent to Gemini should describe only the photographic scene."""
     concept = VisualConcept(subject="A founder at a sunlit desk using a laptop", setting="modern office", mood="professional")
-    prompt = _banner_scene_prompt(concept)
+    spec = CreativeSpec(visual_treatment="campaign_hero", text_overlay=True)
+    prompt = _banner_scene_prompt(concept, spec)
     # Should describe the scene
     assert "founder" in prompt.lower() or "sunlit" in prompt.lower()
     assert "photorealistic" in prompt.lower()

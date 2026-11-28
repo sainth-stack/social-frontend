@@ -112,11 +112,8 @@ def test_selected_gemini_does_not_fall_back_to_bedrock(monkeypatch):
     bedrock.assert_not_called()
 
 
-def test_vertex_express_key_uses_vertex_client():
-    assert gemini_image._client_kwargs("AQ.express-mode-key") == {
-        "vertexai": True,
-        "api_key": "AQ.express-mode-key",
-    }
+def test_gemini_key_uses_gemini_api_not_vertex():
+    assert gemini_image._client_kwargs("AQ.express-mode-key") == {"api_key": "AQ.express-mode-key"}
     assert gemini_image._client_kwargs("AIzaSyDeveloperKey") == {"api_key": "AIzaSyDeveloperKey"}
 
 

@@ -88,11 +88,8 @@ def _aspect_ratio(width: int, height: int) -> str:
 
 
 def _client_kwargs(api_key: str) -> dict[str, Any]:
-    """Vertex Express keys (`AQ.…`) must hit Vertex, not the Gemini Developer API."""
-    key = (api_key or "").strip()
-    if key.startswith("AQ."):
-        return {"vertexai": True, "api_key": key}
-    return {"api_key": key}
+    """Call the Gemini API. An AQ. key restricted to Gemini API must not be sent to Vertex."""
+    return {"api_key": (api_key or "").strip()}
 
 
 def _make_client():

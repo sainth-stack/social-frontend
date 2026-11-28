@@ -217,14 +217,24 @@ def generate_post_image(
             detail={"code": getattr(exc, "code", "IMAGE_PROVIDER_FAILED"), "stage": "provider", "message": "Image provider could not return usable artwork; upload an image or explicitly request new artwork"},
         ) from exc
     except Exception as exc:
-        logger.warning("Image generation failed model=%s type=%s", model_id, type(exc).__name__)
+        logger.warning(
+            "Image generation failed model=%s type=%s error=%s",
+            model_id, type(exc).__name__, exc,
+        )
         action = "refinement" if mode == "edit" else "generation"
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "IMAGE_PROVIDER_FAILED", "stage": "provider", "message": (
+        if is_gemini_image_model(model_id):
+            detail = (
+                f"Gemini image {action} failed (model={model_id}, error={type(exc).__name__}). "
+                "Check GEMINI_API_KEY and GEMINI_IMAGE_MODEL_ID, then restart the API."
+            )
+        else:
+            detail = (
                 f"Image {action} failed (model={model_id}). Enable the model in Bedrock "
                 f"({image_region(model_id)}) or upload an image instead."
-            )},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "IMAGE_PROVIDER_FAILED", "stage": "provider", "message": detail},
         ) from exc
 
 

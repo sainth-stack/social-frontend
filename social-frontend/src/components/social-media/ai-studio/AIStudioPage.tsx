@@ -1078,42 +1078,44 @@ function GenerateTab({
     }
   };
 
+  const conceptCaption = approvedCaptionContext(approvedPlatforms);
   useEffect(() => {
     if (!orgId || stage !== "visuals" || imagePromptEdited.current) return;
-    const caption = approvedCaptionContext(approvedPlatforms);
+    const caption = conceptCaption;
     const brief = prompt.trim();
     if (brief.length < 5 && caption.length < 20) return;
-    const key = `${fingerprint}-${selectedImageType.id}-${brief.slice(0, 80)}-${caption.slice(0, 80)}`;
+    const key = `${selectedImageType.id}-${resolvedVisualFormat}-${brief}-${caption}`;
     if (llmConceptKey.current === key) return;
     llmConceptKey.current = key;
     let cancelled = false;
+    const imageType = selectedImageType;
+    const kit = brandKit;
     setLlmConceptLoading(true);
     void (async () => {
       try {
-        const topic = [brief, caption].filter(Boolean).join("\n\n");
         const concepts = await socialMediaApi.generateImageConcepts(orgId, {
-          topic,
+          topic: brief || caption,
           caption,
           brief,
           format: resolvedVisualFormat,
           useBrand: true,
         });
-        const digital = isDigitalOffering(`${brandKit?.industry ?? ""} ${caption} ${brief}`);
+        const digital = isDigitalOffering(`${kit?.industry ?? ""} ${caption} ${brief}`);
         const picked = pickImageConcept(concepts, digital);
         if (cancelled || !picked?.subject?.trim()) return;
         const subject = sanitizeScenePrompt(picked.subject.trim(), digital);
         setLlmConcept({ ...picked, subject });
         if (!imagePromptEdited.current) setArtDirection(subject);
       } catch {
-        if (!cancelled && !imagePromptEdited.current && !artDirection.trim()) {
-          setArtDirection(defaultImagePrompt(selectedImageType, brief, caption, brandKit ?? undefined));
+        if (!cancelled && !imagePromptEdited.current) {
+          setArtDirection((current) => current.trim() ? current : defaultImagePrompt(imageType, brief, caption, kit ?? undefined));
         }
       } finally {
         if (!cancelled) setLlmConceptLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [orgId, stage, fingerprint, selectedImageType.id, prompt, approvedPlatforms, resolvedVisualFormat, brandKit, artDirection, selectedImageType]);
+  }, [orgId, stage, conceptCaption, prompt, selectedImageType, resolvedVisualFormat, brandKit]);
 
   const addReferenceFiles = async (files: File[]) => {
     if (!orgId || !canEdit || loading || imageLoading || slidesLoading || saving) return;

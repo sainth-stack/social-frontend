@@ -96,6 +96,30 @@ def test_generate_post_image_falls_back_to_bedrock(monkeypatch):
     assert result["imageB64"] == image
 
 
+def test_selected_gemini_does_not_fall_back_to_bedrock(monkeypatch):
+    gemini = Mock(side_effect=ImageProviderError("IMAGE_PROVIDER_FAILED", "down"))
+    bedrock = Mock(side_effect=AssertionError("Bedrock must not run when Gemini is selected"))
+    monkeypatch.setattr(gemini_image, "configured", lambda: True)
+    monkeypatch.setattr(gemini_image, "generate_text_to_image", gemini)
+    monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: True)
+    monkeypatch.setattr(image_generator, "generate_text_to_image", bedrock)
+    monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
+    with selected_models(ModelSelection(image="gemini-2.5-flash-image")):
+        with pytest.raises(Exception) as exc:
+            image_generator.generate_post_image(topic="Founder at a desk", prompt_override="Founder at a sunlit desk")
+    assert exc.value.status_code == 502
+    assert exc.value.detail["code"] == "IMAGE_PROVIDER_FAILED"
+    bedrock.assert_not_called()
+
+
+def test_vertex_express_key_uses_vertex_client():
+    assert gemini_image._client_kwargs("AQ.express-mode-key") == {
+        "vertexai": True,
+        "api_key": "AQ.express-mode-key",
+    }
+    assert gemini_image._client_kwargs("AIzaSyDeveloperKey") == {"api_key": "AIzaSyDeveloperKey"}
+
+
 def test_gemini_extracts_inline_image_bytes():
     png = _png()
     response = SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(data=png), as_image=None)])

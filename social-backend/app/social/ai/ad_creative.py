@@ -41,7 +41,8 @@ COPY_SYSTEM = (
     "headline: 3-6 words, Title Case, benefit-led, built from coreMessage. Never a sentence copied from the caption. No end punctuation.\n"
     "subtext: optional, 8-14 words max, one short supporting line distilled from coreMessage — never paste or paraphrase a full caption paragraph, tagline, or sentence longer than 14 words. No numbers or statistics.\n"
     'cta: 1-3 words, from the brief or the brand CTA phrases, otherwise "Learn More".\n'
-    "Never invent customers, results, prices or product capabilities."
+    "Never invent customers, results, prices or product capabilities.\n"
+    "Do not use an em dash (—), an en dash (–), or a double hyphen (--). Use a comma or a single hyphen."
 )
 
 AD_SCENES = {

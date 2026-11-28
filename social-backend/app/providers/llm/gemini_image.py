@@ -87,13 +87,21 @@ def _aspect_ratio(width: int, height: int) -> str:
     )
 
 
+def _client_kwargs(api_key: str) -> dict[str, Any]:
+    """Vertex Express keys (`AQ.…`) must hit Vertex, not the Gemini Developer API."""
+    key = (api_key or "").strip()
+    if key.startswith("AQ."):
+        return {"vertexai": True, "api_key": key}
+    return {"api_key": key}
+
+
 def _make_client():
     """Return a new genai.Client.  Always use inside ``with _make_client() as client:``."""
     try:
         from google import genai
     except ImportError as exc:
         raise ImageProviderError("IMAGE_PROVIDER_FAILED", "google-genai is not installed") from exc
-    return genai.Client(api_key=settings.gemini_api_key.strip())
+    return genai.Client(**_client_kwargs(settings.gemini_api_key))
 
 
 def _image_config(width: int, height: int):

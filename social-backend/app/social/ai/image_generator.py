@@ -47,8 +47,14 @@ def _generate_with_fallback(
     from app.providers.llm.bedrock_image import _requested_bedrock_model
 
     selected = _selected_image_model()
-    force_bedrock = bool(selected) and not is_gemini_image_model(selected)
+    gemini_requested = is_gemini_image_model(selected)
+    force_bedrock = bool(selected) and not gemini_requested
     gemini_error: Optional[Exception] = None
+    if gemini_requested and not gemini_image.configured():
+        raise ImageProviderError(
+            "IMAGE_NOT_CONFIGURED",
+            "GEMINI_API_KEY is not loaded in this process. Restart the API after updating .env.",
+        )
     if not force_bedrock and gemini_image.configured():
         try:
             gemini_model = gemini_image._model_id()
@@ -61,9 +67,18 @@ def _generate_with_fallback(
             ), "gemini", gemini_model
         except Exception as exc:
             gemini_error = exc
+            if gemini_requested:
+                logger.warning(
+                    "Gemini image %s failed (%s); not falling back to Bedrock because Gemini was selected",
+                    mode,
+                    type(exc).__name__,
+                )
+                raise
             logger.warning("Gemini image %s failed (%s); falling back to Bedrock", mode, type(exc).__name__)
             if not bedrock_image_generation_configured():
                 raise
+    elif not force_bedrock:
+        logger.warning("Gemini image skipped: GEMINI_API_KEY not loaded in this process; using Bedrock")
     bedrock_model = _requested_bedrock_model()
     if mode == "edit":
         return generate_image_variation(
@@ -185,7 +200,7 @@ def generate_post_image(
                 detail={"code": exc.code, "stage": "provider", "message": str(exc)},
             ) from exc
         # Filtered / empty responses: use a safe canned message so raw provider output never leaks
-        logger.warning("Bedrock image provider error model=%s code=%s", model_id, exc.code)
+        logger.warning("Image provider error model=%s code=%s", model_id, exc.code)
         _SAFE_MESSAGES = {
             "IMAGE_PROVIDER_FILTERED": "Image generation was blocked by the content filter. Revise the prompt and try again.",
             "IMAGE_PROVIDER_EMPTY": "Image provider returned no images. Try a different prompt or upload an image instead.",
@@ -196,7 +211,7 @@ def generate_post_image(
             detail={"code": exc.code, "stage": "provider", "message": safe_message},
         ) from exc
     except RuntimeError as exc:
-        logger.warning("Bedrock image generation failed model=%s code=%s", model_id, getattr(exc, "code", "IMAGE_PROVIDER_FAILED"))
+        logger.warning("Image generation failed model=%s code=%s", model_id, getattr(exc, "code", "IMAGE_PROVIDER_FAILED"))
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"code": getattr(exc, "code", "IMAGE_PROVIDER_FAILED"), "stage": "provider", "message": "Image provider could not return usable artwork; upload an image or explicitly request new artwork"},

@@ -2048,7 +2048,8 @@ class SocialMediaService:
             text_overlay=False,
             product_scene=payload.productPhoto,
         )
-        topic = "\n\n".join(dict.fromkeys(v.strip() for v in (payload.topic, payload.brief or "") if v and v.strip()))
+        brief = (payload.brief or "").strip()
+        topic = brief or (payload.topic or "").strip()
         concepts = explore_concepts(
             topic, spec, self._brand_voice_dict(ws_id), style, recent_subjects=self._recent_visual_subjects(ws_id),
         )

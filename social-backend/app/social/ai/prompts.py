@@ -240,6 +240,7 @@ Be respectful and relevant, without manipulative urgency, engagement bait, or st
 Hashtag counts are maxima, not quotas; use fewer or none when they do not add relevance.
 Never ignore a detailed brief in favor of generic brand marketing.
 Every generated string is plain text: no Markdown headings, emphasis, code fences, or decorative separators.
+Do not use an em dash (—), an en dash (–), or a double hyphen (--). Use a comma, a colon, or a single hyphen instead.
 Preserve meaningful punctuation, technical names, provided URLs, and the requested language.
 For image prompts, choose relevant diagrams, illustration, editorial graphics, or photography to serve the brief; never force cinematic photorealism.
 """
@@ -324,7 +325,8 @@ def build_system_prompt(
         "Plain text only — no markdown headings, no ## or ** formatting.\n"
         "Return ONLY valid JSON: "
         '{"caption":"...","hashtags":["tag"],"first_comment":"","imagePrompt":"..."}\n'
-        "imagePrompt: 15-40 words — one specific visual that expresses THIS brief's core message. "
+        "imagePrompt: 15-40 words, one specific visual that expresses THIS brief's core message. "
+        "Do not use an em dash, an en dash, or a double hyphen in imagePrompt. "
         "Name concrete objects, setting and camera angle. Do not default to a desk, laptop, mug, notebook or plant scene, "
         "and do not show a person working. Use people only when the brief is about hiring, a team, customers or an event. "
         "No text, logos or UI in the image.\n"

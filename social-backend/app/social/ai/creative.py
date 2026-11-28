@@ -757,6 +757,7 @@ def art_direct(
         "Photographs keep natural true-to-life colour; use brand colours as the palette only for illustrations, abstract or quote backgrounds, "
         "and otherwise at most as one subtle accent. "
         "The image carries no written words; any headline and logo are added after generation. "
+        "Do not use an em dash (—), an en dash (–), or a double hyphen (--) in any field. Use a comma or a single hyphen. "
         "A caption that addresses the reader as 'you' does not by itself call for a person; show what the post is about. "
         f"Framing: {_frame(spec)}. Channel mood: {_CHANNEL_MOOD.get(effective_platform, 'premium, specific and purposeful')}. "
     )
@@ -909,7 +910,7 @@ def explore_concepts(
     topic = clean_request(topic)
     brand = brand if spec.use_brand else {}
     style = (style or "").strip() or _clean(brand.get("visual_style"), 400) or None
-    clean_caption = strip_platform_labels(spec.caption) if spec.caption else ""
+    clean_caption = compact_context(re.sub(r"#\S+", "", strip_platform_labels(spec.caption or "")), 700)
     skill = select_visual_skill(spec.slide_prompt.strip() or topic.strip() or clean_caption, "", _clean(brand.get("industry"), 120), spec.format)
     directions = _PRODUCT_DIRECTIONS if spec.product_scene else _CONCEPT_DIRECTIONS
     system_prompt = (
@@ -918,8 +919,10 @@ def explore_concepts(
         '"composition":"...","lighting":"...","palette":"...","mood":"...","avoid":["..."]}]}. '
         + " ".join(f"Concept {i}: {d}." for i, d in enumerate(directions, 1))
         + f" conceptType: one of {', '.join(CONCEPT_TYPES)}. "
-        "subject: 15-40 words with concrete, industry-specific nouns a photographer or illustrator could depict. "
+        "subject: 12-24 words with concrete nouns a photographer could depict. "
+        "Every other field is one short phrase. "
         "Write every field as a positive description of what IS in the frame; put exclusions only in avoid. "
+        "Do not use an em dash (—), an en dash (–), or a double hyphen (--) in any field. Use a comma or a single hyphen. "
         "The original campaign brief is the primary visual source for subject and action; the approved caption adds context only. "
         "Use the caption as the primary source only when no brief is supplied. "
         "The image must clearly belong to this business and post. "
@@ -945,11 +948,11 @@ def explore_concepts(
         )
     user_lines = []
     if topic.strip():
-        user_lines.append(f"Campaign brief (primary): {compact_context(topic, 1600)}")
+        user_lines.append(f"Campaign brief (primary): {compact_context(topic, 500)}")
         if clean_caption:
-            user_lines.append(f"Approved caption (context): {compact_context(clean_caption, 1200)}")
+            user_lines.append(f"Approved caption (context): {clean_caption}")
     else:
-        user_lines.append(f"Approved caption (primary; no brief supplied): {compact_context(clean_caption, 2200)}")
+        user_lines.append(f"Approved caption (primary; no brief supplied): {clean_caption}")
     if style:
         user_lines.append(f"Visual style: {compact_context(style, 700)}")
     user_lines.extend(_brand_lines(brand))
@@ -966,7 +969,8 @@ def explore_concepts(
             client,
             model=model,
             messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": "\n".join(user_lines)}],
-            max_completion_tokens=1800,
+            max_completion_tokens=800,
+            reasoning_effort=None,
         )
         data = _parse_json_content(_message_text(response.choices[0].message))
         raw = data.get("concepts") if isinstance(data, dict) else None

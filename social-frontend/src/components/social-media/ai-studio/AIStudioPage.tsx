@@ -1079,43 +1079,44 @@ function GenerateTab({
   };
 
   const conceptCaption = approvedCaptionContext(approvedPlatforms);
-  useEffect(() => {
-    if (!orgId || stage !== "visuals" || imagePromptEdited.current) return;
+
+  /**
+   * Fetch an AI image concept on demand (called at generate-click time, not in background).
+   * Returns the picked concept subject, or null when already populated / edited by user.
+   */
+  const fetchImageConcept = async (signal: AbortSignal): Promise<ImageConcept | null> => {
+    if (!orgId || imagePromptEdited.current) return null;
     const caption = conceptCaption;
     const brief = prompt.trim();
-    if (brief.length < 5 && caption.length < 20) return;
+    if (brief.length < 5 && caption.length < 20) return null;
     const key = `${selectedImageType.id}-${resolvedVisualFormat}-${brief}-${caption}`;
-    if (llmConceptKey.current === key) return;
+    // Already have a fresh concept for this exact brief — reuse it
+    if (llmConceptKey.current === key && llmConcept) return llmConcept;
     llmConceptKey.current = key;
-    let cancelled = false;
-    const imageType = selectedImageType;
-    const kit = brandKit;
     setLlmConceptLoading(true);
-    void (async () => {
-      try {
-        const concepts = await socialMediaApi.generateImageConcepts(orgId, {
-          topic: brief || caption,
-          caption,
-          brief,
-          format: resolvedVisualFormat,
-          useBrand: true,
-        });
-        const digital = isDigitalOffering(`${kit?.industry ?? ""} ${caption} ${brief}`);
-        const picked = pickImageConcept(concepts, digital);
-        if (cancelled || !picked?.subject?.trim()) return;
-        const subject = sanitizeScenePrompt(picked.subject.trim(), digital);
-        setLlmConcept({ ...picked, subject });
-        if (!imagePromptEdited.current) setArtDirection(subject);
-      } catch {
-        if (!cancelled && !imagePromptEdited.current) {
-          setArtDirection((current) => current.trim() ? current : defaultImagePrompt(imageType, brief, caption, kit ?? undefined));
-        }
-      } finally {
-        if (!cancelled) setLlmConceptLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [orgId, stage, conceptCaption, prompt, selectedImageType, resolvedVisualFormat, brandKit]);
+    try {
+      const concepts = await socialMediaApi.generateImageConcepts(orgId, {
+        topic: brief || caption,
+        caption,
+        brief,
+        format: resolvedVisualFormat,
+        useBrand: true,
+      });
+      if (signal.aborted) return null;
+      const digital = isDigitalOffering(`${brandKit?.industry ?? ""} ${caption} ${brief}`);
+      const picked = pickImageConcept(concepts, digital);
+      if (!picked?.subject?.trim()) return null;
+      const subject = sanitizeScenePrompt(picked.subject.trim(), digital);
+      const result = { ...picked, subject };
+      setLlmConcept(result);
+      if (!imagePromptEdited.current) setArtDirection(subject);
+      return result;
+    } catch {
+      return null;
+    } finally {
+      if (!signal.aborted) setLlmConceptLoading(false);
+    }
+  };
 
   const addReferenceFiles = async (files: File[]) => {
     if (!orgId || !canEdit || loading || imageLoading || slidesLoading || saving) return;
@@ -1170,6 +1171,14 @@ function GenerateTab({
     const controller = new AbortController();
     creativeAbort.current = controller;
     const current = () => mounted.current && !controller.signal.aborted && operation.current === token && currentFingerprint.current === approvedFingerprint && session === getStoredAccessToken();
+
+    // Fetch image concept on-click (not in background) so the user never loses it.
+    // Skip if the user already typed their own art direction.
+    if (!retry && !statusOnly && !imagePromptEdited.current) {
+      await fetchImageConcept(controller.signal);
+      if (!current()) return;
+    }
+
     const captionContext = approvedCaptionContext(approvedPlatforms);
     const digitalSaaS = isDigitalOffering(`${brandKit?.industry ?? ""} ${captionContext} ${prompt}`);
     const fallbackPrompt = defaultImagePrompt(selectedImageType, prompt, captionContext, brandKit ?? undefined);

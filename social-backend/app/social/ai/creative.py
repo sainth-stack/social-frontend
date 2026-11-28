@@ -155,12 +155,19 @@ _ARCHETYPES = {
     "environment": (
         "an empty sunlit workspace with a desk, chair and large window view, soft depth, nobody present"
     ),
+    # Campaign-hero archetype for SaaS brands with attract/B2B framing
+    "people_collab": (
+        "two professionals — a man and a woman — sitting at a modern conference table, reviewing documents "
+        "and a laptop together, smiling, warm natural window light, modern office with glass partitions, "
+        "energetic and approachable"
+    ),
 }
 _ARCH_HINTS = {
     "hero_device": r"laptop|monitor|screen|three-quarter",
     "flat_lay": r"top-down|flat lay|overhead",
     "symbol_still_life": r"microphone|single object|symbol",
     "environment": r"empty|window view|sunlit workspace",
+    "people_collab": r"professionals|conference table|colleagues|man and a woman",
 }
 
 
@@ -191,7 +198,23 @@ def pick_archetype(recent: Sequence[str]) -> str:
 def _brief_allows_people(topic: str, concept: VisualConcept) -> bool:
     hay = f"{topic} {concept.subject} {concept.setting}".lower()
     return bool(
-        re.search(r"\b(hiring|team|customer|client|testimonial|event|founder story|meet the team)\b", hay)
+        re.search(
+            r"\b(hiring|team|customer|client|testimonial|event|founder story|meet the team|"
+            r"attract|partners?|collaboration|collab|business growth|right audience|right business|"
+            r"professionals?|colleagues?|workspace meeting)\b",
+            hay,
+        )
+    )
+
+
+def _is_attract_campaign(topic: str, brand: dict) -> bool:
+    """True when the brief is a SaaS brand-promo post aimed at attracting clients / growing business."""
+    return _digital_brand_context(topic, brand) and bool(
+        re.search(
+            r"\b(attract|grow|pipeline|audience|right business|right clients?|partners?|"
+            r"leads?|inbound|b2b|expertise|authority|credibility|thought leader)\b",
+            (topic or "").lower(),
+        )
     )
 
 
@@ -349,7 +372,7 @@ def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Op
         f"Composition: {placement}. "
         "Any screen shows only a soft glow with abstract blurred blocks. "
         f"{f'{accent} appears subtly on one prop. ' if accent else ''}"
-        "No people, no faces. No readable text, logos, numbers or UI labels anywhere in the image. "
+        "No readable text, logos, numbers or UI labels anywhere in the image. "
         "Scene must be bright and inviting: natural daylight or warm ambient light. "
         "Absolutely no dark dramatic lighting, no stage spotlights, no event venues, no podiums."
     )
@@ -694,7 +717,12 @@ def art_direct(
     wants_copy = _requests_copy(spec)
     archetype_key: Optional[str] = None
     if _digital_brand_context(topic, policy_brand) and spec.format == "post" and not spec.product_scene:
-        archetype_key = pick_archetype(recent_subjects)
+        # For campaign-hero attract/B2B briefs show two professionals collaborating;
+        # for all other SaaS posts use the standard product/workspace archetypes.
+        if _is_campaign_hero(spec) and _is_attract_campaign(topic, policy_brand):
+            archetype_key = "people_collab"
+        else:
+            archetype_key = pick_archetype(recent_subjects)
     headline_rule = (
         "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
         if is_quote
@@ -856,10 +884,13 @@ def art_direct(
     data: dict[str, Any] = _parse_json_content(_message_text(response.choices[0].message))
     concept = positive_concept(_concept_from_data(data, topic))
     concept = _fix_product_concept_type(concept)
+    # Strip people from SaaS concepts unless the brief explicitly allows them.
+    # Exception: campaign-hero attract briefs are designed to show professionals collaborating.
     if (
         _digital_brand_context(topic, policy_brand)
         and concept.concept_type == "people"
         and not _brief_allows_people(topic, concept)
+        and not (_is_campaign_hero(spec) and _is_attract_campaign(topic, policy_brand))
     ):
         concept = replace(concept, concept_type="place")
 

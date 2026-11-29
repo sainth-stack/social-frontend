@@ -44,7 +44,6 @@ import {
   isAttractCampaign,
   isDigitalOffering,
   isWeakImagePrompt,
-  pickImageConcept,
   sanitizeScenePrompt,
   studioImageType,
   suggestImageTypes,
@@ -568,8 +567,6 @@ function GenerateTab({
   const [alsoGenerateImage, setAlsoGenerateImage] = useState(true);
   const [artDirection, setArtDirection] = useState("");
   const [llmConcept, setLlmConcept] = useState<ImageConcept | null>(null);
-  const [llmConceptLoading, setLlmConceptLoading] = useState(false);
-  const llmConceptKey = useRef("");
   const [imageTypeId, setImageTypeId] = useState<StudioImageTypeId>("photo");
   const [imageTypeLocked, setImageTypeLocked] = useState(false);
   const [imageModels, setImageModels] = useState<AIModelOption[]>([]);
@@ -1074,51 +1071,11 @@ function GenerateTab({
     if (!imageTypeLocked) setImageTypeId(nextType.id);
     if (!imagePromptEdited.current) {
       setLlmConcept(null);
-      llmConceptKey.current = "";
       setArtDirection(defaultImagePrompt(nextType, brief, caption, brandKit ?? undefined));
     }
   };
 
   const conceptCaption = approvedCaptionContext(approvedPlatforms);
-
-  /**
-   * Fetch an AI image concept on demand (called at generate-click time, not in background).
-   * Returns the picked concept subject, or null when already populated / edited by user.
-   */
-  const fetchImageConcept = async (signal: AbortSignal): Promise<ImageConcept | null> => {
-    if (!orgId || imagePromptEdited.current) return null;
-    const caption = conceptCaption;
-    const brief = prompt.trim();
-    if (brief.length < 5 && caption.length < 20) return null;
-    const key = `${selectedImageType.id}-${resolvedVisualFormat}-${brief}-${caption}`;
-    // Already have a fresh concept for this exact brief — reuse it
-    if (llmConceptKey.current === key && llmConcept) return llmConcept;
-    llmConceptKey.current = key;
-    setLlmConceptLoading(true);
-    try {
-      const concepts = await socialMediaApi.generateImageConcepts(orgId, {
-        topic: brief || caption,
-        caption,
-        brief,
-        format: resolvedVisualFormat,
-        useBrand: true,
-      });
-      if (signal.aborted) return null;
-      const digital = isDigitalOffering(`${brandKit?.industry ?? ""} ${caption} ${brief}`);
-      const allowPeople = isAttractCampaign(`${brief} ${caption}`);
-      const picked = pickImageConcept(concepts, digital, allowPeople);
-      if (!picked?.subject?.trim()) return null;
-      const subject = sanitizeScenePrompt(picked.subject.trim(), digital, allowPeople);
-      const result = { ...picked, subject };
-      setLlmConcept(result);
-      if (!imagePromptEdited.current) setArtDirection(subject);
-      return result;
-    } catch {
-      return null;
-    } finally {
-      if (!signal.aborted) setLlmConceptLoading(false);
-    }
-  };
 
   const addReferenceFiles = async (files: File[]) => {
     if (!orgId || !canEdit || loading || imageLoading || slidesLoading || saving) return;
@@ -1173,13 +1130,6 @@ function GenerateTab({
     const controller = new AbortController();
     creativeAbort.current = controller;
     const current = () => mounted.current && !controller.signal.aborted && operation.current === token && currentFingerprint.current === approvedFingerprint && session === getStoredAccessToken();
-
-    // Fetch image concept on-click (not in background) so the user never loses it.
-    // Skip if the user already typed their own art direction.
-    if (!retry && !statusOnly && !imagePromptEdited.current) {
-      await fetchImageConcept(controller.signal);
-      if (!current()) return;
-    }
 
     const captionContext = approvedCaptionContext(approvedPlatforms);
     const digitalSaaS = isDigitalOffering(`${brandKit?.industry ?? ""} ${captionContext} ${prompt}`);
@@ -1404,7 +1354,6 @@ function GenerateTab({
       if (generatedImagePrompt && !imagePromptEdited.current) {
         setArtDirection(sanitizeScenePrompt(generatedImagePrompt, isDigitalOffering(`${brandKit?.industry ?? ""} ${prompt}`)));
         setLlmConcept(null);
-        llmConceptKey.current = "";
       }
       moveToStage("text");
       const recIdx = results.findIndex((v) => v.recommended);
@@ -2073,7 +2022,6 @@ function GenerateTab({
                           setImageTypeId(item.id);
                           if (!imagePromptEdited.current) {
                             setLlmConcept(null);
-                            llmConceptKey.current = "";
                             setArtDirection(defaultImagePrompt(item, prompt, approvedCaptionContext(approvedPlatforms), brandKit ?? undefined));
                           }
                         }}
@@ -2117,7 +2065,7 @@ function GenerateTab({
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="studio-art-direction">Image prompt</Label>
                   <span className="text-[10px] text-muted-foreground">
-                    {llmConceptLoading ? "Drafting from your caption…" : `${artDirection.length}/2000`}
+                    {`${artDirection.length}/2000`}
                   </span>
                 </div>
                 <Textarea

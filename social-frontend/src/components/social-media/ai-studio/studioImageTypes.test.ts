@@ -41,8 +41,8 @@ describe("studio image types", () => {
     expect(concept.conceptType).toBe("place");
     expect(concept.subject).toContain("founder writing");
     expect(concept.setting).toBe("from the post copy");
-    expect(concept.avoid).toEqual(expect.arrayContaining(["ink bottle", "chess pieces"]));
-    expect(concept.avoid.length).toBeLessThanOrEqual(8);
+    expect(concept.avoid ?? []).toEqual(expect.arrayContaining(["ink bottle", "chess pieces"]));
+    expect((concept.avoid ?? []).length).toBeLessThanOrEqual(8);
     expect(conceptFromImageType(type, "Fresh sourdough loaves on a bakery counter").conceptType).toBe("food");
   });
 
@@ -73,7 +73,7 @@ describe("studio image types", () => {
 
   it("keeps every image-type avoid list within the API limit of 8", () => {
     for (const type of STUDIO_IMAGE_TYPES) {
-      expect(conceptFromImageType(type, "A specific scene from the post").avoid.length).toBeLessThanOrEqual(8);
+      expect((conceptFromImageType(type, "A specific scene from the post").avoid ?? []).length).toBeLessThanOrEqual(8);
     }
   });
 

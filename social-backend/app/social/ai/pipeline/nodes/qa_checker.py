@@ -107,8 +107,11 @@ def qa_checker_node(state: "CreativePipelineState") -> dict:
     base_image = state.get("base_image")
     iteration = state.get("iteration", 0)
 
+    if state.get("base_image_in") is not None:
+        # Pre-supplied base was already quality-checked when originally generated.
+        return {"qa_passed": True, "qa_feedback": [], "iteration": iteration + 1}
+
     if base_image is None:
-        # No image to check (recipe path, pre-supplied base) — always pass
         return {"qa_passed": True, "qa_feedback": [], "iteration": iteration + 1}
 
     issues = _vision_check(

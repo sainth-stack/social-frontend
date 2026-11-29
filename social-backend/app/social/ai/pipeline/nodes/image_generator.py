@@ -46,6 +46,17 @@ def image_generator_node(state: "CreativePipelineState") -> dict:
     width, height = target_size(spec.format, spec.platform)
     gen_size = generation_size(width, height)
 
+    base_image_in = state.get("base_image_in")
+    if base_image_in is not None:
+        # Pre-supplied base image (recipe re-render with existing base, or re-compose).
+        # Skip generation entirely and use the caller-supplied bytes.
+        logger.info("ImageGenerator: using pre-supplied base_image, skipping generation")
+        return {
+            "base_image": base_image_in,
+            "provider": "bedrock",
+            "model_id": "",
+        }
+
     report_image_stage("generate")
 
     provider_map: dict[int, str] = {}

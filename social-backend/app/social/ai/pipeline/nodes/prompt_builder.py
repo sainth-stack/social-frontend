@@ -34,9 +34,16 @@ def prompt_builder_node(state: "CreativePipelineState") -> dict:
     style = state["style"]
     clean_topic = state["clean_topic"]
 
+    if spec.render_recipe:
+        # Recipe re-render: use the prompts saved from the original generation.
+        recipe = spec.render_recipe
+        return {
+            "image_prompt": "",
+            "negative_prompt": recipe.get("negativePrompt") or None,
+            "generation_prompt": recipe["prompt"],
+        }
+
     if concept is None:
-        # Recipe re-render path: prompt comes from the saved recipe in run.py
-        # (PromptBuilder is skipped for recipes — this is a safety fallback)
         return {
             "image_prompt": "",
             "negative_prompt": None,

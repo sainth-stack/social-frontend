@@ -1,7 +1,11 @@
 """run_pipeline — entry point for IMAGE_PIPELINE_VERSION=v2.
 
-Handles all pre-graph paths (ad_mode / recipe / pre-supplied base_image)
-then delegates to the LangGraph StateGraph for the standard pipeline.
+All paths (standard, recipe re-render, pre-supplied base_image) run through the
+LangGraph StateGraph. Nodes inspect spec.render_recipe and state["base_image_in"]
+to skip the steps that are not needed for each path.
+
+The ad one-pass path (Gemini campaign banners) is a provider-level optimisation
+that returns early when successful; if unavailable the graph runs normally.
 """
 from __future__ import annotations
 
@@ -135,54 +139,20 @@ def run_pipeline(
         except Exception as exc:
             logger.warning("v2 pipeline: ad one-pass failed (%s); continuing to graph", exc)
 
-    # ── Path 2: Recipe re-render (no new generation needed) ───────────────────
-    if spec.render_recipe:
-        from app.social.ai.creative import (
-            _fallback_copy,
-            _sanitize_copy,
-            render_creative_variants as _legacy,
-        )
-        # Delegate recipe re-renders to the legacy path; it handles recipe copy
-        # loading and no concept/prompt building is needed.
-        logger.info("v2 pipeline: recipe path → delegating to legacy render")
-        return _legacy(
-            topic=topic,
-            style=style,
-            spec=spec,
-            platforms=platforms_list,
-            brand=brand,
-            logo_bytes=logo_bytes,
-            base_image=base_image,
-            on_base_ready=on_base_ready,
-            recent_subjects=recent_subjects,
-            product_image=product_image,
-            user_prompt=user_prompt,
-            screenshot_bytes=screenshot_bytes,
-        )
+    # ── Path 2 & 3: Recipe re-render or pre-supplied base → graph handles both
+    # (base_image_in in state tells ImageGenerator to skip generation;
+    #  spec.render_recipe tells ArtDirector/PromptBuilder to use saved prompts)
 
-    # ── Path 3: Pre-supplied base_image (re-compose only) ────────────────────
-    if base_image is not None:
-        from app.social.ai.creative import render_creative_variants as _legacy
-        logger.info("v2 pipeline: pre-supplied base_image → delegating to legacy render")
-        return _legacy(
-            topic=topic,
-            style=style,
-            spec=spec,
-            platforms=platforms_list,
-            brand=brand,
-            logo_bytes=logo_bytes,
-            base_image=base_image,
-            on_base_ready=on_base_ready,
-            recent_subjects=recent_subjects,
-            product_image=product_image,
-            user_prompt=user_prompt,
-            screenshot_bytes=screenshot_bytes,
-        )
-
-    # ── Path 4: Standard pipeline via LangGraph StateGraph ───────────────────
+    # ── Path 4: LangGraph StateGraph (all paths) ─────────────────────────────
     from app.social.ai.pipeline.graph import get_compiled_graph
 
     clean_topic = clean_request(topic)
+
+    initial_copy = (
+        OverlayCopy(**spec.render_recipe["copy"])
+        if spec.render_recipe
+        else OverlayCopy()
+    )
 
     initial_state: dict = {
         # Inputs
@@ -197,7 +167,7 @@ def run_pipeline(
         "screenshot_bytes": screenshot_bytes,
         "user_prompt": user_prompt,
         "platforms": platforms_list,
-        "base_image_in": None,
+        "base_image_in": base_image,
         "on_base_ready": on_base_ready,
         # Pre-fill with defaults (nodes overwrite)
         "clean_topic": clean_topic,
@@ -205,7 +175,7 @@ def run_pipeline(
         "allow_people": False,
         "is_saas": False,
         "concept": None,
-        "copy": OverlayCopy(),
+        "copy": initial_copy,
         "image_prompt": "",
         "negative_prompt": None,
         "generation_prompt": "",
@@ -219,32 +189,10 @@ def run_pipeline(
         "warnings": [],
     }
 
-    try:
-        pipeline = get_compiled_graph()
-        final_state = pipeline.invoke(initial_state)
-        results = final_state.get("results") or {}
-        if not results:
-            raise RuntimeError("Pipeline produced no results")
-        logger.info("v2 pipeline completed platforms=%s", list(results))
-        return results
-    except Exception as exc:
-        logger.warning(
-            "v2 pipeline failed (%s: %s); falling back to legacy path",
-            type(exc).__name__, exc,
-        )
-        # Fall back to the legacy monolithic path so we always serve something
-        from app.social.ai.creative import render_creative_variants as _legacy
-        return _legacy(
-            topic=topic,
-            style=style,
-            spec=spec,
-            platforms=platforms_list,
-            brand=brand,
-            logo_bytes=logo_bytes,
-            base_image=base_image,
-            on_base_ready=on_base_ready,
-            recent_subjects=recent_subjects,
-            product_image=product_image,
-            user_prompt=user_prompt,
-            screenshot_bytes=screenshot_bytes,
-        )
+    pipeline = get_compiled_graph()
+    final_state = pipeline.invoke(initial_state)
+    results = final_state.get("results") or {}
+    if not results:
+        raise RuntimeError("Pipeline produced no results")
+    logger.info("v2 pipeline completed platforms=%s", list(results))
+    return results

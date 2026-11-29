@@ -24,15 +24,7 @@ def art_director_node(state: "CreativePipelineState") -> dict:
                                    image; art_direct() receives them as additional
                                    avoid instructions so the LLM can course-correct.
     """
-    from app.social.ai.creative import (
-        FALLBACK_WARNING,
-        art_direct,
-        fallback_concept,
-        _requests_copy,
-        _fallback_copy,
-        _sanitize_copy,
-    )
-    from app.social.ai.compositor import OverlayCopy
+    from app.social.ai.creative import art_direct
     from app.social.ai.image_progress import report_image_stage
 
     spec = state["spec"]
@@ -44,6 +36,12 @@ def art_director_node(state: "CreativePipelineState") -> dict:
     qa_feedback = state.get("qa_feedback") or []
     iteration = state.get("iteration", 0)
     warnings = list(state.get("warnings") or [])
+
+    if spec.render_recipe:
+        # Recipe re-render: copy was loaded from the saved recipe in the initial state.
+        # Art direction is not needed; return the existing copy unchanged.
+        logger.info("ArtDirector: recipe re-render — skipping art direction")
+        return {"concept": None, "copy": state["copy"], "warnings": warnings}
 
     report_image_stage("concept")
 
@@ -68,12 +66,4 @@ def art_director_node(state: "CreativePipelineState") -> dict:
                 _attempt + 1, type(exc).__name__, exc,
             )
 
-    # Both attempts failed — use fallback concept
-    logger.warning("ArtDirector failed after 2 attempts; using fallback concept")
-    warnings.append(FALLBACK_WARNING)
-    fallback = fallback_concept(clean_topic, spec, brand)
-    fallback_copy = OverlayCopy()
-    if _requests_copy(spec):
-        fallback_copy = _fallback_copy(clean_topic, spec, brand if spec.use_brand else {})
-        fallback_copy = _sanitize_copy(fallback_copy, spec, brand)
-    return {"concept": fallback, "copy": fallback_copy, "warnings": warnings}
+    raise RuntimeError("ArtDirector failed after 2 attempts; no visual concept produced")

@@ -98,18 +98,5 @@ def brief_analyzer_node(state: "CreativePipelineState") -> dict:
         }
 
     except Exception as exc:
-        # Graceful degradation: fall back to regex classifiers if LLM unavailable.
-        logger.warning("BriefAnalyzer LLM failed (%s); using regex fallback", exc)
-        from app.social.ai.creative import (
-            _allow_people_for_creative,
-            _digital_brand_context,
-        )
-        spec = state["spec"]
-        is_saas_fallback = _digital_brand_context(topic, policy_brand)
-        allow_people_fallback = _allow_people_for_creative(topic, policy_brand, spec)
-        return {
-            "clean_topic": clean,
-            "campaign_intent": "general",
-            "is_saas": is_saas_fallback,
-            "allow_people": allow_people_fallback,
-        }
+        logger.error("BriefAnalyzer LLM failed (%s: %s)", type(exc).__name__, exc)
+        raise

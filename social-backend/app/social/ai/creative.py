@@ -1259,10 +1259,11 @@ def render_creative_variants(
     product_image: Optional[bytes] = None,
     user_prompt: str = "",
     screenshot_bytes: Optional[bytes] = None,
+    _force_v1: bool = False,            # internal: bypass v2 flag to prevent recursion
 ) -> dict[str, CreativeResult]:
     # ── Feature flag: route to LangGraph pipeline v2 ─────────────────────────
     from app.core.config import settings
-    if settings.image_pipeline_version == "v2":
+    if not _force_v1 and settings.image_pipeline_version == "v2":
         from app.social.ai.pipeline.run import run_pipeline
         return run_pipeline(
             topic=topic,

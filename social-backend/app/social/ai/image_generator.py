@@ -68,15 +68,23 @@ def _generate_with_fallback(
         except Exception as exc:
             gemini_error = exc
             if gemini_requested:
-                logger.warning(
-                    "Gemini image %s failed (%s); not falling back to Bedrock because Gemini was selected",
-                    mode,
-                    type(exc).__name__,
-                )
-                raise
-            logger.warning("Gemini image %s failed (%s); falling back to Bedrock", mode, type(exc).__name__)
-            if not bedrock_image_generation_configured():
-                raise
+                if bedrock_image_generation_configured():
+                    logger.warning(
+                        "Gemini image %s failed (%s: %s); Gemini was selected but falling back to "
+                        "Bedrock so the generation can still complete. Check GEMINI_API_KEY.",
+                        mode, type(exc).__name__, exc,
+                    )
+                    # fall through to Bedrock — do NOT raise here
+                else:
+                    logger.warning(
+                        "Gemini image %s failed (%s) and Bedrock is not configured; raising.",
+                        mode, type(exc).__name__,
+                    )
+                    raise
+            else:
+                logger.warning("Gemini image %s failed (%s); falling back to Bedrock", mode, type(exc).__name__)
+                if not bedrock_image_generation_configured():
+                    raise
     elif not force_bedrock:
         logger.warning("Gemini image skipped: GEMINI_API_KEY not loaded in this process; using Bedrock")
     bedrock_model = _requested_bedrock_model()

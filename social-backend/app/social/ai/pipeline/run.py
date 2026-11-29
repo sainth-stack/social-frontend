@@ -1,11 +1,10 @@
 """run_pipeline — entry point for IMAGE_PIPELINE_VERSION=v2.
 
-All paths (standard, recipe re-render, pre-supplied base_image) run through the
-LangGraph StateGraph. Nodes inspect spec.render_recipe and state["base_image_in"]
-to skip the steps that are not needed for each path.
+Handles all pre-graph paths (ad_mode, recipe, pre-supplied base_image)
+then delegates to the LangGraph StateGraph for the standard pipeline.
 
-The ad one-pass path (Gemini campaign banners) is a provider-level optimisation
-that returns early when successful; if unavailable the graph runs normally.
+The fallback calls `render_creative_variants(..., _force_v1=True)` which
+bypasses the v2 flag check — preventing infinite recursion.
 """
 from __future__ import annotations
 
@@ -14,6 +13,42 @@ from dataclasses import replace
 from typing import Any, Callable, Optional, Sequence
 
 logger = logging.getLogger(__name__)
+
+
+def _v1_fallback(
+    *,
+    topic: str,
+    style: Optional[str],
+    spec: Any,
+    platforms: list,
+    brand: dict,
+    logo_bytes: Optional[bytes],
+    base_image: Optional[bytes],
+    on_base_ready: Optional[Callable],
+    recent_subjects: Sequence[str],
+    product_image: Optional[bytes],
+    user_prompt: str,
+    screenshot_bytes: Optional[bytes],
+) -> dict:
+    """Call the v1 monolithic pipeline directly, bypassing the v2 feature flag."""
+    from app.social.ai.creative import render_creative_variants
+    # _force_v1=True (via the internal kwarg) makes render_creative_variants skip the
+    # IMAGE_PIPELINE_VERSION check so we don't recurse back into this function.
+    return render_creative_variants(
+        topic=topic,
+        style=style,
+        spec=spec,
+        platforms=platforms,
+        brand=brand,
+        logo_bytes=logo_bytes,
+        base_image=base_image,
+        on_base_ready=on_base_ready,
+        recent_subjects=recent_subjects,
+        product_image=product_image,
+        user_prompt=user_prompt,
+        screenshot_bytes=screenshot_bytes,
+        _force_v1=True,  # bypasses v2 flag → no recursion
+    )
 
 
 def run_pipeline(
@@ -39,8 +74,8 @@ def run_pipeline(
     from app.social.ai.creative import (
         FORMATS,
         CreativeResult,
+        VisualConcept,
         _is_campaign_hero,
-        _requests_copy,
         _wants_copy,
         clean_request,
         is_brand_promo,
@@ -58,7 +93,6 @@ def run_pipeline(
     fmt = spec.format if spec.format in FORMATS else "post"
     policy_brand = brand
 
-    # Canonicalise spec (mirrors render_creative_variants logic)
     spec = replace(
         spec,
         format=fmt,
@@ -76,6 +110,13 @@ def run_pipeline(
 
     effective_brand = brand if spec.use_brand else {}
     effective_style = (style or "").strip() or (effective_brand.get("visual_style") or None)
+
+    _common_kwargs = dict(
+        topic=topic, style=style, spec=spec, platforms=platforms_list, brand=brand,
+        logo_bytes=logo_bytes, base_image=base_image, on_base_ready=on_base_ready,
+        recent_subjects=recent_subjects, product_image=product_image,
+        user_prompt=user_prompt, screenshot_bytes=screenshot_bytes,
+    )
 
     # ── Path 1: Gemini ad one-pass (campaign hero + no base) ─────────────────
     ad_mode = (
@@ -109,53 +150,34 @@ def run_pipeline(
                 )
                 if ads:
                     from app.providers.llm.gemini_image import _model_id as _ad_model_id
-
                     ad_model = _ad_model_id()
                     logger.info("v2 pipeline: ad one-pass succeeded platforms=%s", list(ads))
-                    from app.social.ai.creative import VisualConcept
                     return {
                         platform: CreativeResult(
-                            image=a.image,
-                            width=a.width,
-                            height=a.height,
-                            copy=OverlayCopy(
-                                headline=a.copy.headline,
-                                subtext=a.copy.subtext,
-                                cta=a.copy.cta,
-                            ),
-                            prompt=a.prompt,
-                            logo_applied=bool(logo_bytes),
-                            concept=VisualConcept(
-                                concept_type="place",
-                                subject=f"[{a.scene_key}] {a.copy.core_message}",
-                                source="ad",
-                            ),
-                            warnings=[],
-                            one_pass=True,
-                            model_id=ad_model,
+                            image=a.image, width=a.width, height=a.height,
+                            copy=OverlayCopy(headline=a.copy.headline, subtext=a.copy.subtext, cta=a.copy.cta),
+                            prompt=a.prompt, logo_applied=bool(logo_bytes),
+                            concept=VisualConcept(concept_type="place", subject=f"[{a.scene_key}] {a.copy.core_message}", source="ad"),
+                            warnings=[], one_pass=True, model_id=ad_model,
                         )
                         for platform, a in ads.items()
                     }
         except Exception as exc:
             logger.warning("v2 pipeline: ad one-pass failed (%s); continuing to graph", exc)
 
-    # ── Path 2 & 3: Recipe re-render or pre-supplied base → graph handles both
-    # (base_image_in in state tells ImageGenerator to skip generation;
-    #  spec.render_recipe tells ArtDirector/PromptBuilder to use saved prompts)
+    # ── Path 2: Recipe re-render / Path 3: pre-supplied base → delegate to v1 ─
+    # These paths are complex (recipe prompt loading, skip-generation logic) and
+    # already work correctly in the v1 monolith. The LangGraph graph handles the
+    # standard new-generation path; recipe + base_image re-renders go to v1.
+    if spec.render_recipe or base_image is not None:
+        logger.info("v2 pipeline: recipe/pre-base path → delegating to v1")
+        return _v1_fallback(**_common_kwargs)
 
-    # ── Path 4: LangGraph StateGraph (all paths) ─────────────────────────────
+    # ── Path 4: Standard pipeline via LangGraph StateGraph ───────────────────
     from app.social.ai.pipeline.graph import get_compiled_graph
-
-    clean_topic = clean_request(topic)
-
-    initial_copy = (
-        OverlayCopy(**spec.render_recipe["copy"])
-        if spec.render_recipe
-        else OverlayCopy()
-    )
+    from app.social.ai.creative import clean_request
 
     initial_state: dict = {
-        # Inputs
         "topic": topic,
         "spec": spec,
         "brand": effective_brand,
@@ -167,15 +189,14 @@ def run_pipeline(
         "screenshot_bytes": screenshot_bytes,
         "user_prompt": user_prompt,
         "platforms": platforms_list,
-        "base_image_in": base_image,
+        "base_image_in": None,
         "on_base_ready": on_base_ready,
-        # Pre-fill with defaults (nodes overwrite)
-        "clean_topic": clean_topic,
+        "clean_topic": clean_request(topic),
         "campaign_intent": "general",
         "allow_people": False,
         "is_saas": False,
         "concept": None,
-        "copy": initial_copy,
+        "copy": OverlayCopy(),
         "image_prompt": "",
         "negative_prompt": None,
         "generation_prompt": "",
@@ -189,10 +210,19 @@ def run_pipeline(
         "warnings": [],
     }
 
-    pipeline = get_compiled_graph()
-    final_state = pipeline.invoke(initial_state)
-    results = final_state.get("results") or {}
-    if not results:
-        raise RuntimeError("Pipeline produced no results")
-    logger.info("v2 pipeline completed platforms=%s", list(results))
-    return results
+    try:
+        pipeline = get_compiled_graph()
+        final_state = pipeline.invoke(initial_state)
+        results = final_state.get("results") or {}
+        if not results:
+            raise RuntimeError("Pipeline produced no results")
+        logger.info("v2 pipeline completed platforms=%s", list(results))
+        return results
+    except Exception as exc:
+        logger.warning(
+            "v2 pipeline failed (%s: %s); falling back to v1 monolithic path",
+            type(exc).__name__, exc,
+        )
+        # Use _v1_fallback (not render_creative_variants directly) to avoid
+        # re-entering this function through the IMAGE_PIPELINE_VERSION=v2 check.
+        return _v1_fallback(**_common_kwargs)

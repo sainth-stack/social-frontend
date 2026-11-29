@@ -97,20 +97,41 @@ def test_generate_post_image_falls_back_to_bedrock(monkeypatch):
     assert result["imageB64"] == image
 
 
-def test_selected_gemini_does_not_fall_back_to_bedrock(monkeypatch):
+def test_selected_gemini_falls_back_to_bedrock_when_configured(monkeypatch):
+    """When the user selects Gemini and it fails, Bedrock fallback should still run
+    so the generation succeeds rather than returning IMAGE_PROVIDER_FAILED."""
+    image = _png()
     gemini = Mock(side_effect=ImageProviderError("IMAGE_PROVIDER_FAILED", "down"))
-    bedrock = Mock(side_effect=AssertionError("Bedrock must not run when Gemini is selected"))
+    bedrock = Mock(return_value=image)
     monkeypatch.setattr(gemini_image, "configured", lambda: True)
     monkeypatch.setattr(gemini_image, "generate_text_to_image", gemini)
     monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: True)
     monkeypatch.setattr(image_generator, "generate_text_to_image", bedrock)
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
     with selected_models(ModelSelection(image="gemini-2.5-flash-image")):
+        result = image_generator.generate_post_image(
+            topic="Founder at a desk", prompt_override="Founder at a sunlit desk"
+        )
+    assert result["provider"] == "bedrock"
+    assert result["imageB64"] == image
+    bedrock.assert_called_once()
+
+
+def test_selected_gemini_raises_when_bedrock_not_configured(monkeypatch):
+    """When the user selects Gemini, it fails, AND Bedrock is not configured,
+    we have no option — raise so the caller gets IMAGE_PROVIDER_FAILED."""
+    gemini = Mock(side_effect=ImageProviderError("IMAGE_PROVIDER_FAILED", "down"))
+    monkeypatch.setattr(gemini_image, "configured", lambda: True)
+    monkeypatch.setattr(gemini_image, "generate_text_to_image", gemini)
+    monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: False)
+    monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
+    with selected_models(ModelSelection(image="gemini-2.5-flash-image")):
         with pytest.raises(Exception) as exc:
-            image_generator.generate_post_image(topic="Founder at a desk", prompt_override="Founder at a sunlit desk")
+            image_generator.generate_post_image(
+                topic="Founder at a desk", prompt_override="Founder at a sunlit desk"
+            )
     assert exc.value.status_code == 502
     assert exc.value.detail["code"] == "IMAGE_PROVIDER_FAILED"
-    bedrock.assert_not_called()
 
 
 def test_gemini_key_uses_gemini_api_not_vertex():

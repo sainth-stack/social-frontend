@@ -164,9 +164,7 @@ _ARCHETYPES = {
     ),
     # Campaign-hero archetype for SaaS brands with attract/B2B framing
     "people_collab": (
-        "two professionals — a man and a woman — sitting at a modern conference table, reviewing documents "
-        "and a laptop together, smiling, warm natural window light, modern office with glass partitions, "
-        "energetic and approachable"
+        "professionals collaborating in a modern office setting, natural window light, approachable and energetic"
     ),
 }
 _ARCH_HINTS = {
@@ -175,7 +173,7 @@ _ARCH_HINTS = {
     "flat_lay": r"top-down|flat lay|overhead",
     "symbol_still_life": r"microphone|single object|symbol",
     "environment": r"empty|window view|sunlit workspace",
-    "people_collab": r"professionals|conference table|colleagues|man and a woman",
+    "people_collab": r"professionals|conference table|colleagues|collaborating",
 }
 
 
@@ -838,35 +836,27 @@ def art_direct(
         if skill.avoid_extra:
             system_prompt += f"Typical items for avoid: {', '.join(skill.avoid_extra)}. "
     if use_archetype_menu:
-        if allow_people:
-            # Attract / B2B campaign: lock directly to people_collab.
-            # The LLM must adapt this archetype — not choose something else.
-            arch_desc = _ARCHETYPES["people_collab"]
-            system_prompt += (
-                f"SCENE ARCHETYPE (required): {arch_desc}. "
-                "Adapt this scene with specific details that reflect this brand's value proposition "
-                "and the audience described in the brief. "
-                "Use only real-world descriptive words — no option numbers or key names. "
-                "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
-                "Scene must be bright, modern and professional. "
-            )
-        else:
-            # Regular SaaS: show menu, LLM picks the best fit.
-            # people_collab is excluded (not an attract campaign).
-            archetype_options = {k: v for k, v in _ARCHETYPES.items() if k != "people_collab"}
-            # Format as numbered list so the LLM selects a description, not a key name.
-            # This prevents key names from leaking into setting fields.
-            numbered = "\n".join(f"  {i}. {v}" for i, v in enumerate(archetype_options.values(), 1))
-            system_prompt += (
-                "SCENE ARCHETYPE — choose the numbered option whose description best fits this brief's "
-                "core value proposition and use it as the basis for subject and setting:\n"
-                f"{numbered}\n"
-                "Adapt the chosen scene with details specific to this brand and brief. "
-                "Use only real-world descriptive words in subject and setting — never use option numbers or labels. "
-                "Do NOT invent generic icons, floating app logos, or abstract circles. "
-                "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
-                "Scene must be bright, modern and inviting. "
-            )
+        # Build the archetype menu. For attract/B2B campaigns include people_collab so the
+        # LLM can naturally choose a people-based scene; for other SaaS briefs exclude it.
+        archetype_options = _ARCHETYPES if allow_people else {
+            k: v for k, v in _ARCHETYPES.items() if k != "people_collab"
+        }
+        numbered = "\n".join(f"  {i}. {v}" for i, v in enumerate(archetype_options.values(), 1))
+        people_hint = (
+            "This campaign targets attracting new clients or partners — prefer a scene that includes people. "
+            if allow_people else ""
+        )
+        system_prompt += (
+            f"{people_hint}"
+            "SCENE ARCHETYPE — choose the numbered option whose description best fits this brief's "
+            "core value proposition and use it as the basis for subject and setting:\n"
+            f"{numbered}\n"
+            "Adapt the chosen scene with details specific to this brand and brief. "
+            "Use only real-world descriptive words in subject and setting — never use option numbers or labels. "
+            "Do NOT invent generic icons, floating app logos, or abstract circles. "
+            "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
+            "Scene must be bright, modern and inviting. "
+        )
     if spec.product_scene:
         system_prompt += (
             "The customer's real product photo will be placed in the lower centre of the frame. "

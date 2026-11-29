@@ -586,11 +586,11 @@ def fallback_concept(topic: str, spec: CreativeSpec, brand: dict) -> VisualConce
     ))
 
 
-def _coerce_concept(value: Any) -> VisualConcept:
+def _coerce_concept(value: Any, brand: Optional[dict] = None) -> VisualConcept:
     if isinstance(value, VisualConcept):
         if not value.subject.strip():
             raise ValueError("Art direction returned no visual subject")
-        return _fix_product_concept_type(value)
+        return _fix_product_concept_type(value, brand)
     subject = compact_context(clean_generated_text(str(value or ""), include_emojis=False), 600)
     if not subject:
         raise ValueError("Art direction returned no visual subject")
@@ -920,10 +920,11 @@ def art_direct(
             {"role": "user", "content": "\n".join(user_lines)},
         ],
         max_completion_tokens=2000,
+        reasoning_effort=None,
     )
     data: dict[str, Any] = _parse_json_content(_message_text(response.choices[0].message))
     concept = positive_concept(_concept_from_data(data, topic))
-    concept = _fix_product_concept_type(concept)
+    concept = _fix_product_concept_type(concept, policy_brand)
     # Strip people from SaaS concepts unless the central policy allows them.
     if (
         _digital_brand_context(topic, policy_brand)
@@ -947,8 +948,7 @@ def art_direct(
         ).strip(", ").strip()
         if _comp_clean != concept.composition:
             logger.debug("Stripped left-panel layout from composition: %r → %r", concept.composition, _comp_clean)
-        import dataclasses as _dc
-        concept = _dc.replace(concept, composition=_comp_clean or concept.composition)
+        concept = replace(concept, composition=_comp_clean or concept.composition)
 
     logger.info("Art direction concept type=%s subject=%s", concept.concept_type, concept.subject[:160])
     if not wants_copy:
@@ -1078,7 +1078,7 @@ def explore_concepts(
                 concept = positive_concept(_concept_from_data(item, topic))
             except ValueError:
                 continue
-            concept = _fix_product_concept_type(concept)
+            concept = _fix_product_concept_type(concept, brand)
             if digital and not _brief_allows_people(topic, concept):
                 if concept.concept_type == "people" or _is_person_heavy_subject(concept.subject):
                     arch = pick_archetype(recent_subjects)
@@ -1167,15 +1167,23 @@ def _select_base_image(candidates: Sequence[bytes], *, spec: CreativeSpec, topic
     return candidates[index]
 
 
-def _fix_product_concept_type(concept: VisualConcept) -> VisualConcept:
-    """Reclassify mis-tagged product concepts for digital / SaaS (place, not people)."""
+def _fix_product_concept_type(concept: VisualConcept, brand: Optional[dict] = None) -> VisualConcept:
+    """Reclassify mis-tagged concepts — SaaS brands only (not gyms, coaches, food brands).
+
+    Fixes:
+    - Only runs for SaaS/digital brands (guard added)
+    - Scans only subject + setting, not medium (medium often contains "natural window light")
+    - Proper word boundaries on every keyword
+    """
+    if not _digital_brand_context("", brand or {}):
+        return concept  # non-SaaS: leave concept_type as the LLM decided
     if concept.concept_type not in ("product", "people"):
         return concept
-    subject_low = f"{concept.subject} {concept.setting} {concept.medium}".lower()
+    subject_low = f"{concept.subject} {concept.setting}".lower()  # medium excluded
     if re.search(r"\b(hiring|team|customer|client|testimonial|event|founder story)\b", subject_low):
         return replace(concept, concept_type="people")
     if re.search(
-        r"\bdesk|office|workspace|room|sunlit|laptop|computer|screen|window|dashboard\b", subject_low
+        r"\b(desk|office|workspace|room|sunlit|laptop|computer|screen|window|dashboard)\b", subject_low
     ):
         return replace(concept, concept_type="place")
     if concept.concept_type == "people" and not re.search(
@@ -1212,9 +1220,9 @@ def _digital_brand_context(topic: str, brand: dict) -> bool:
     return bool(re.search(r"\bsaas\b|software|platform|b2b|martech|content platform", hay))
 
 
-def _concept_from_override(value: dict, topic: str) -> VisualConcept:
+def _concept_from_override(value: dict, topic: str, brand: Optional[dict] = None) -> VisualConcept:
     concept = positive_concept(_concept_from_data(value, topic))
-    concept = _fix_product_concept_type(concept)
+    concept = _fix_product_concept_type(concept, brand)
     concept.source = "user"
     return concept
 
@@ -1327,7 +1335,7 @@ def render_creative_variants(
     if spec.render_recipe:
         copy = OverlayCopy(**spec.render_recipe["copy"])
     elif base_image is None and spec.concept_override:
-        concept = _concept_from_override(spec.concept_override, topic)
+        concept = _concept_from_override(spec.concept_override, topic, policy_brand)
         # Reject generic stock concepts. For people concepts: only reject for SaaS brands
         # unless the creative policy explicitly allows people (attract/B2B campaign).
         people_allowed = _allow_people_for_creative(topic, policy_brand, spec)
@@ -1353,7 +1361,7 @@ def render_creative_variants(
                 raw_concept, directed = art_direct(
                     topic, spec, policy_brand, style, hint_platform=hint_platform, recent_subjects=recent_subjects,
                 )
-                concept = _coerce_concept(raw_concept)
+                concept = _coerce_concept(raw_concept, policy_brand)
                 if _requests_copy(spec):
                     copy = directed
                 _last_art_exc = None
@@ -1447,7 +1455,10 @@ def render_creative_variants(
         candidates = _generate_candidates(make, candidate_count(spec))
         base_image = _select_base_image(candidates, spec=spec, topic=topic, prompt=prompt)
         if recipe_callback is not None:
-            recipe = {"copy": {key: getattr(copy, key) for key in ("headline", "subtext", "cta")}, "prompt": prompt}
+            # Save generation_prompt (the actual prompt sent to the image provider).
+            # For campaign banners this is _banner_scene_prompt(); for all others it equals prompt.
+            # Using prompt here caused different images on replay (compile_image_prompt ≠ banner scene).
+            recipe = {"copy": {key: getattr(copy, key) for key in ("headline", "subtext", "cta")}, "prompt": generation_prompt or prompt}
             if negative_prompt:
                 recipe["negativePrompt"] = negative_prompt
             if concept is not None:

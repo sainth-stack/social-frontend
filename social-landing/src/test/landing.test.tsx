@@ -13,7 +13,7 @@ describe("Landing page structure and search content", () => {
   it("renders one useful H1, all section destinations and four INR plans", () => {
     const { container } = render(<HomePage />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Build the reputation");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your ideas.");
     expect(screen.queryByText("AI-powered social media. Human-led.")).not.toBeInTheDocument();
     for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
       expect(container.querySelector(link.getAttribute("href")!)).not.toBeNull();
@@ -44,7 +44,7 @@ describe("Landing page structure and search content", () => {
     expect(container.querySelector("table caption")?.textContent).toContain("monthly plan comparison");
   });
 
-  it("shows all platform logos without availability badges in the social strip", () => {
+  it("shows all channels in the strip and orbit without status badges", () => {
     expect(platforms).toHaveLength(8);
     expect(platforms.filter(platform => platform.status === "available").map(platform => platform.name)).toEqual(["Instagram", "Facebook", "LinkedIn"]);
     expect(platforms.filter(platform => platform.status === "coming-soon").map(platform => platform.name)).toEqual(["X", "Threads", "YouTube", "Pinterest", "Bluesky"]);
@@ -55,9 +55,9 @@ describe("Landing page structure and search content", () => {
       expect(item.querySelector("a, button")).toBeNull();
     }
     expect(within(integrationSection).getAllByRole("listitem")).toHaveLength(8);
-    expect(within(integrationSection).queryByText("Available now")).toBeNull();
-    expect(within(integrationSection).queryByText("Coming soon")).toBeNull();
-    expect(within(integrationSection).queryByText("More integrations on the way.")).toBeNull();
+    const orbit = screen.getByRole("list", { name: "Social channels" });
+    expect(orbit).not.toHaveTextContent(/available now|coming soon/i);
+    expect(integrationSection).not.toHaveTextContent(/available now|coming soon/i);
     const answer = faqs.find(faq => faq.q === "Which platforms can I use?")!.a;
     expect(answer).toContain("Instagram, Facebook and LinkedIn are available now");
     expect(answer).toContain("X, Threads, YouTube, Pinterest and Bluesky are coming soon and cannot be connected yet");
@@ -99,24 +99,23 @@ describe("Landing page structure and search content", () => {
     expect(faqs.find(faq => faq.q === "How many social accounts can I connect?")!.a).toContain("Every plan includes unlimited social accounts, including Free and Scale");
   });
 
-  it("renders original professional workspace previews without lifestyle imagery", () => {
+  it("renders an original social orbit without lifestyle imagery", () => {
     render(<HomePage />);
-    expect(screen.getByLabelText("Illustrative EarnedVoice campaign workspace")).toBeInTheDocument();
-    expect(screen.getByText("A good week starts with a plan.")).toBeInTheDocument();
+    expect(screen.getByLabelText("EarnedVoice social channels")).toBeInTheDocument();
+    expect(screen.getByText("Plan. Create. Publish.")).toBeInTheDocument();
     expect(document.querySelector('img[src*="coffee"], img[src*="brand-interior"]')).toBeNull();
     expect(document.body.textContent).not.toMatch(/Corner Café|Form & Field/);
     expect(screen.getAllByRole("link", { name: "EarnedVoice home" })).toHaveLength(2);
   });
 
-  it("uses readable product-first hero markup and simplified journey artwork", () => {
+  it("uses a concise hero and compact four-step journey", () => {
     const { container } = render(<HomePage />);
     const hero = container.querySelector("#top")! as HTMLElement;
-    expect(within(hero).getByText("Content Studio")).toBeInTheDocument();
-    expect(within(hero).getByText("Ready to review")).toBeInTheDocument();
-    expect(within(hero).getByRole("link", { name: /Get started free/ })).toHaveAttribute("href", SIGNUP_URL);
+    expect(within(hero).getByText("Plan. Create. Publish.")).toBeInTheDocument();
+    expect(within(hero).getByRole("link", { name: /Start free/ })).toHaveAttribute("href", SIGNUP_URL);
     expect(hero.querySelector(".hero-social-post svg[role=img]:not(.earnedvoice-symbol)")).toBeNull();
-    expect(container.querySelectorAll('#how-it-works .journey-visual')).toHaveLength(4);
-    expect(container.querySelectorAll('.feature-art [data-scene]')).toHaveLength(5);
+    expect(container.querySelectorAll('#how-it-works .journey-item')).toHaveLength(4);
+    expect(container.querySelectorAll('.feature-art [data-scene]')).toHaveLength(0);
     expect(container.querySelectorAll('.feature-art svg text')).toHaveLength(0);
     const content = container.cloneNode(true) as HTMLElement;
     content.querySelectorAll("script, style").forEach(node => node.remove());
@@ -141,25 +140,23 @@ describe("Landing page structure and search content", () => {
     expect(within(legal).getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", TERMS_URL);
   });
 
-  it("keeps the hero focused on a compact brief-to-draft workspace", () => {
+  it("keeps the hero focused on the social orbit and links to the workflow", () => {
     const { container } = render(<HomePage />);
     const hero = container.querySelector("#top")! as HTMLElement;
-    expect(hero.querySelectorAll(".hero-brief-inline")).toHaveLength(1);
-    expect(hero.querySelectorAll(".hero-social-post")).toHaveLength(1);
+    expect(hero.querySelectorAll(".social-orbit")).toHaveLength(1);
+    expect(hero.querySelectorAll(".orbit-channel")).toHaveLength(8);
     expect(hero.querySelector(".hero-editorial-art, .hero-week-summary, .hero-source-note")).toBeNull();
-    expect(within(hero).getByText("Brand-guided draft")).toBeInTheDocument();
-    expect(within(hero).getByText("Draft → Review → Schedule")).toBeInTheDocument();
-    expect(hero.querySelector("figcaption")).toHaveTextContent("Illustrative workflow");
-    expect(within(hero).getByRole("link", { name: /See how it works/ })).toHaveAttribute("href", "#weekly-planner");
+    expect(hero.querySelector("figcaption")).toHaveTextContent("Your voice, across your channels.");
+    expect(within(hero).getByRole("link", { name: /See how it works/ })).toHaveAttribute("href", "#how-it-works");
   });
 
-  it("explains the reputation-led workflow without inventing a PR service or automated safeguards", () => {
+  it("keeps responsibility clear without repeating a full safeguards section", () => {
     const { container } = render(<HomePage />);
-    expect(container.querySelector("#why")).toHaveTextContent("Good work should not");
+    expect(container.querySelector("#why")).toHaveTextContent("From a rough idea to a ready draft.");
     const trust = container.querySelector("#trust")!;
     expect(trust).toHaveTextContent("Generating a plan does not publish it");
-    expect(trust).toHaveTextContent("Pro, Growth and Scale");
-    expect(trust).toHaveTextContent("does not provide automated fact-checking or confidentiality screening");
+    expect(trust).toHaveTextContent("You check the facts");
+    expect(trust).toHaveTextContent("Keep confidential information out of prompts");
     expect(faqs.find(faq => faq.q === "Is this a reputation management or PR agency service?")?.a).toContain("does not guarantee");
     expect(document.body.textContent).not.toMatch(/Proof Vault|founder pilot|limited seats|guaranteed leads/i);
   });
@@ -186,15 +183,15 @@ describe("Landing page structure and search content", () => {
     expect(screen.getByText("Built around the handoff.")).toBeInTheDocument();
   });
 
-  it("connects the original illustrated journey to dedicated feature sections", () => {
+  it("preserves feature anchors within one concise overview", () => {
     const { container } = render(<HomePage />);
     const journey = container.querySelector("#how-it-works")! as HTMLElement;
     expect(within(journey).getAllByRole("listitem")).toHaveLength(4);
     for (const id of ["ai-content-studio", "publishing-calendar", "weekly-planner", "brand-voice", "analytics", "teams-approvals"]) {
-      expect(container.querySelector(`section#${id}`)).not.toBeNull();
+      expect(container.querySelector(`#${id}`)).not.toBeNull();
     }
-    expect(screen.getByRole("heading", { name: "See the response. Find your next direction." })).toBeInTheDocument();
-    expect(screen.getByText("Export a CSV report to review or share.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "See what connects" })).toBeInTheDocument();
+    expect(screen.getByText(/Compare available post metrics and export a CSV report/)).toBeInTheDocument();
     expect(container.querySelectorAll('img[src*="gethyvo"], image[href^="http"]')).toHaveLength(0);
   });
 });

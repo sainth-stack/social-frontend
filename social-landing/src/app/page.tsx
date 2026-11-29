@@ -2,12 +2,12 @@ import { SiteHeader } from "@/components/landing/SiteHeader";
 import { Hero } from "@/components/landing/Hero";
 import { WeeklyPlannerDemo } from "@/components/landing/WeeklyPlannerDemo";
 import { PlatformGrid } from "@/components/landing/Sections";
-import { AnalyticsFeature, BrandFeature, CreationFeature, ProductJourney, PublishingFeature, ReviewFeature } from "@/components/landing/ExperienceSections";
+import { ProductJourney } from "@/components/landing/ExperienceSections";
+import { ProductOverview } from "@/components/landing/ProductOverview";
 import { FAQ, FinalCTA, Pricing, SiteFooter } from "@/components/landing/Closing";
 import { brand, SITE_URL, seo } from "@/content/site";
 import { ContactForm } from "@/components/landing/ContactForm";
 import { MarketingAnalytics } from "@/components/landing/MarketingAnalytics";
-import { PublishingTrust, WhyEarnedVoice } from "@/components/landing/PositioningSections";
 
 export default function HomePage() {
   const structuredData = {
@@ -24,11 +24,9 @@ export default function HomePage() {
     <a href="#main" className="skip-link">Skip to content</a>
     <MarketingAnalytics />
     <SiteHeader />
-    <main id="main" tabIndex={-1}>
-      <Hero /><PlatformGrid /><WhyEarnedVoice /><ProductJourney />
-      <CreationFeature /><PublishingFeature /><WeeklyPlannerDemo />
-      <BrandFeature /><AnalyticsFeature /><ReviewFeature />
-      <PublishingTrust /><Pricing /><FAQ /><ContactForm /><FinalCTA />
+    <main id="main" tabIndex={-1} className="landing-simple">
+      <Hero /><PlatformGrid /><ProductJourney /><ProductOverview />
+      <WeeklyPlannerDemo compact /><Pricing /><FAQ /><ContactForm /><FinalCTA />
     </main>
     <SiteFooter />
   </>;

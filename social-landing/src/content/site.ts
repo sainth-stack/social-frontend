@@ -7,13 +7,13 @@ export const LOGIN_URL = `${APP_URL}/login`;
 export const CONTACT_SALES_URL = "#contact";
 
 export const seo = {
-  title: "EarnedVoice: Give Your Expertise a Voice",
-  description: "Turn your expertise into on-brand content and a clear weekly plan. Publish on Instagram, Facebook and LinkedIn. More integrations coming soon. Start free with EarnedVoice.",
+  title: "EarnedVoice: Plan, Create and Publish Social Content",
+  description: "Plan posts, create brand-guided AI drafts and publish to Instagram, Facebook and LinkedIn. More integrations coming soon. Start free with EarnedVoice.",
 };
 
 export const brand = {
   name: "EarnedVoice",
-  tagline: "Turn the work you know into content people understand. Planning, brand-guided drafts and publishing for founders, consultants and teams.",
+  tagline: "Plan, create and publish social content. Your voice. Your final say.",
 };
 
 export const companySocialLinks = [
@@ -44,7 +44,6 @@ export const featureLinks = [
 ];
 
 export const navLinks = [
-  { label: "Why EarnedVoice", href: "#why" },
   { label: "How it works", href: "#how-it-works" },
   { label: "Pricing", href: "#pricing" },
   { label: "Contact", href: CONTACT_SALES_URL },

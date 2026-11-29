@@ -1,6 +1,7 @@
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { legalLinks } from "@/content/legal";
-import { brand, companySocialLinks, CONTACT_SALES_URL, faqs, featureLinks, formatINR, LOGIN_URL, plans, platforms, SIGNUP_URL } from "@/content/site";
+import { brand, companySocialLinks, CONTACT_SALES_URL, faqs, featureLinks, formatINR, LOGIN_URL, plans, SIGNUP_URL } from "@/content/site";
 import { BrandLockup, PlatformIcon } from "./Brand";
 
 const comparisonRows = [
@@ -32,11 +33,12 @@ export function Pricing() {
 }
 
 export function FAQ() {
-  return <section id="faq" className="section-y"><div className="container-page faq-layout"><div><p className="eyebrow">Frequently asked questions</p><h2 className="section-heading mt-4">Before you get started.</h2><p className="section-intro mt-5">What to know about planning, publishing and choosing a plan.</p><a href={SIGNUP_URL} className="mt-7 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">Create a free account <ArrowRight className="size-4" /></a></div><div>{faqs.map(faq => <details key={faq.q} name="landing-faq" className="faq-item"><summary>{faq.q}<ChevronDown className="size-4 shrink-0 text-muted-foreground" /></summary><p>{faq.a}</p></details>)}</div></div></section>;
+  const questions = ["Is there a free plan?", "Which platforms can I use?", "Do I need to connect a social account to start?", "Does the planner publish posts automatically?", "How do AI allowances work?", "Can my team review posts?"];
+  return <section id="faq" className="section-y"><div className="container-page faq-layout"><div><p className="eyebrow">Frequently asked questions</p><h2 className="section-heading mt-4">A few useful answers.</h2><p className="section-intro mt-5">The essentials before you start.</p></div><div>{faqs.filter(faq => questions.includes(faq.q)).map(faq => <details key={faq.q} name="landing-faq" className="faq-item"><summary>{faq.q}<ChevronDown className="size-4 shrink-0 text-muted-foreground" /></summary><p>{faq.a}</p></details>)}</div></div></section>;
 }
 
 export function FinalCTA() {
-  return <section className="closing-section"><div className="container-page"><div className="closing-panel"><p className="eyebrow">Make your experience count</p><h2>Your work has a story.<br />Give it a voice.</h2><p>Start with one useful idea. Make it sound like you.<br />Build a content rhythm you can keep.</p><div className="closing-platforms" aria-label="Supported platforms">{platforms.filter(platform => platform.status === "available").map(platform => <span key={platform.id}><PlatformIcon name={platform.name} color="var(--ink-foreground)" size={34} /><span className="sr-only">{platform.name}</span></span>)}</div><div className="mt-7 flex flex-wrap justify-center gap-3"><a href={SIGNUP_URL} className="btn btn-primary">Start for free <ArrowRight className="size-4" aria-hidden="true" /></a><a href="#pricing" className="btn btn-ink-outline">View plans</a></div><span className="mt-5 block text-sm text-ink-muted">Free plan available. No credit card required.</span></div></div></section>;
+  return <section className="closing-section"><div className="container-page"><div className="closing-panel"><h2>Make your next post happen.</h2><p>Start with an idea. Keep the final say.</p><a href={SIGNUP_URL} className="btn btn-primary mt-7">Start free <ArrowRight className="size-4" aria-hidden="true" /></a><span className="mt-5 block text-sm text-ink-muted">No credit card required.</span></div></div></section>;
 }
 
 export function SiteFooter() {
@@ -45,9 +47,9 @@ export function SiteFooter() {
       <div className="container-page">
         <div className="footer-grid">
           <div>
-            <a href="/" aria-label={`${brand.name} home`}>
+            <Link href="/" aria-label={`${brand.name} home`}>
               <BrandLockup />
-            </a>
+            </Link>
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-muted-foreground">{brand.tagline}</p>
             <p className="footer-publisher">From OpsBrain AI</p>
             <nav className="footer-social-links" aria-label="OpsBrain AI social profiles">
@@ -65,7 +67,7 @@ export function SiteFooter() {
             <ul>
               {featureLinks.map((link) => (
                 <li key={link.href}>
-                  <a href={`/${link.href}`}>{link.label}</a>
+                  <Link href={`/${link.href}`}>{link.label}</Link>
                 </li>
               ))}
             </ul>
@@ -73,12 +75,12 @@ export function SiteFooter() {
           <div>
             <h2 className="text-sm font-semibold">Explore</h2>
             <ul>
-              <li><a href="/#why">Why EarnedVoice</a></li>
-              <li><a href="/#how-it-works">How it works</a></li>
-              <li><a href="/#platforms">Social platforms</a></li>
-              <li><a href="/#trust">Publishing responsibly</a></li>
-              <li><a href="/#pricing">Pricing</a></li>
-              <li><a href="/#faq">Questions & answers</a></li>
+              <li><Link href="/#why">Why EarnedVoice</Link></li>
+              <li><Link href="/#how-it-works">How it works</Link></li>
+              <li><Link href="/#platforms">Social platforms</Link></li>
+              <li><Link href="/#trust">Publishing responsibly</Link></li>
+              <li><Link href="/#pricing">Pricing</Link></li>
+              <li><Link href="/#faq">Questions & answers</Link></li>
               <li><a href={CONTACT_SALES_URL.startsWith("#") ? `/${CONTACT_SALES_URL}` : CONTACT_SALES_URL}>Contact</a></li>
             </ul>
           </div>

@@ -31,7 +31,7 @@ export function PlatformGrid() {
   return (
     <section id="platforms" aria-labelledby="platforms-heading" className="border-y bg-background py-10 md:py-12">
       <div className="container-page">
-        <h2 id="platforms-heading" className="text-center text-sm font-medium text-muted-foreground">Your social world. One bigger picture.</h2>
+        <h2 id="platforms-heading" className="text-center text-sm font-medium text-muted-foreground">Publish to your favourite channels.</h2>
         <ul className="platform-ribbon mt-8">
           {platforms.map((platform) => (
             <li key={platform.id} className="platform-ribbon-item">

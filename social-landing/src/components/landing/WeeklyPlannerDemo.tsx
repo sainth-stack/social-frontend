@@ -21,7 +21,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
   );
 }
 
-export function WeeklyPlannerDemo() {
+export function WeeklyPlannerDemo({ compact = false }: { compact?: boolean }) {
   const id = useId();
   const [business, setBusiness] = useState<Business>("software");
   const [goal, setGoal] = useState<Goal>("awareness");
@@ -71,11 +71,13 @@ export function WeeklyPlannerDemo() {
       <div className="container-page">
         <div className="mx-auto max-w-2xl text-center">
           <p className="eyebrow">Weekly content planning</p>
-          <h2 id={`${id}-heading`} className="section-heading mt-4">Your next seven days.<br />One clear content plan.</h2>
-          <p className="section-intro mt-4">Choose your business, set a goal and explore a sample week. Pick a day to make the caption and timing your own.</p>
+          <h2 id={`${id}-heading`} className="section-heading mt-4">See a week take shape.</h2>
+          <p className="section-intro mt-4">Explore a sample plan. Edit a draft. Nothing will be published.</p>
         </div>
 
         <p className="sr-only" role="status">{announcement}</p>
+        <details className="planner-disclosure" open={compact ? undefined : true}>
+        <summary className="btn btn-outline mx-auto mt-7 w-fit">Explore the sample planner <ChevronRight className="size-4" aria-hidden="true" /></summary>
         <div className="planner-shell mt-10">
           <div className="planner-topbar">
             <div className="flex items-center gap-3"><span className="planner-app-icon"><CalendarDays className="size-5" aria-hidden="true" /></span><div><h3 className="text-sm font-semibold">Your content week</h3><p className="text-xs text-muted-foreground">A little structure. Room for your voice.</p></div></div>
@@ -156,6 +158,7 @@ export function WeeklyPlannerDemo() {
           </div>
           <div className="planner-conversion"><div><p className="text-sm font-semibold">Make next week your own.</p><p className="mt-1 text-xs text-muted-foreground">Sign up to generate a plan for your business. This demo is not live AI.</p></div><a href={SIGNUP_URL} className="btn btn-primary">Create my own plan <ArrowRight className="size-4" aria-hidden="true" /></a></div>
         </div>
+        </details>
       </div>
     </section>
   );

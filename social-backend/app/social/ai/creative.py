@@ -839,12 +839,15 @@ def art_direct(
             k: v for k, v in _ARCHETYPES.items()
             if k != "people_collab" or allow_people
         }
-        menu = " | ".join(f"{k}: {v}" for k, v in archetype_options.items())
+        # Format as numbered list so the LLM selects a description, not a key name.
+        # This prevents key names like "analytics_workspace" from leaking into setting fields.
+        numbered = "\n".join(f"  {i}. {v}" for i, v in enumerate(archetype_options.values(), 1))
         system_prompt += (
-            "SCENE ARCHETYPE — choose the option that best fits this brief's core value proposition "
-            "and use it as the basis for subject and setting. Options: "
-            f"{menu}. "
-            "Adapt the chosen archetype with details specific to this brand and brief. "
+            "SCENE ARCHETYPE — choose the numbered option whose description best fits this brief's "
+            "core value proposition and use it as the basis for subject and setting:\n"
+            f"{numbered}\n"
+            "Adapt the chosen scene with details specific to this brand and brief. "
+            "Use only real-world descriptive words in subject and setting — never use option numbers or labels. "
             "Do NOT invent generic icons, floating app logos, or abstract circles. "
             "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
             "Scene must be bright, modern and inviting. "
@@ -1015,12 +1018,18 @@ def explore_concepts(
     if skill and not (digital and skill.name == "thought_leadership"):
         system_prompt += f"Hint for concept 1: {skill.subject_guide} "
     elif digital:
-        # Provide all SaaS archetypes; the LLM picks the most fitting one per concept.
-        menu = " | ".join(f"{k}: {v}" for k, v in _ARCHETYPES.items() if k != "people_collab")
+        # Provide all SaaS archetypes as a numbered list; the LLM picks per concept.
+        # Key names are intentionally hidden to prevent them leaking into subject/setting fields.
+        numbered = " | ".join(
+            f"{i}. {v}" for i, v in enumerate(
+                (v for k, v in _ARCHETYPES.items() if k != "people_collab"), 1
+            )
+        )
         system_prompt += (
-            "SCENE ARCHETYPE MENU — for each concept pick the option that best fits this specific brief; "
-            "adapt it with details from the brand and post. Options: "
-            f"{menu}. "
+            "SCENE ARCHETYPE MENU — for each concept pick the numbered option that best fits this brief; "
+            "adapt it with details specific to this brand. Options: "
+            f"{numbered}. "
+            "Use only real-world descriptive words in subject and setting — never write option numbers or labels. "
             "Do NOT invent generic icons, floating logos, or abstract circles. "
         )
     if spec.product_scene:

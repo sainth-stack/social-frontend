@@ -196,18 +196,11 @@ def is_brand_promo(topic: str, brand: dict) -> bool:
     return False
 
 
-def pick_archetype(recent: Sequence[str], prefer: Optional[str] = None) -> str:
-    """Pick an archetype that hasn't been used recently.
-
-    prefer: if supplied and not in recent, return it immediately.
-    Falls back to random selection from unused archetypes.
-    """
+def pick_archetype(recent: Sequence[str]) -> str:
+    """Pick an archetype not used recently. people_collab excluded from random rotation."""
     used = " ".join(recent).lower()
-    if prefer and prefer in _ARCHETYPES and not re.search(_ARCH_HINTS.get(prefer, r"(?!x)x"), used):
-        return prefer
-    free = [key for key, pattern in _ARCH_HINTS.items() if not re.search(pattern, used)]
-    # Exclude people_collab from random rotation (it's used only for attract campaigns)
-    free = [k for k in free if k != "people_collab"]
+    free = [key for key, pattern in _ARCH_HINTS.items()
+            if key != "people_collab" and not re.search(pattern, used)]
     choices = free or [k for k in _ARCHETYPES if k != "people_collab"]
     return choices[0] if not recent else random.choice(choices)
 
@@ -234,20 +227,6 @@ def _is_attract_campaign(topic: str, brand: dict) -> bool:
         )
     )
 
-
-_OPS_ANALYTICS_RE = re.compile(
-    r"\b(analytics?|dashboard|automat\w*|workflow|operat\w*|integrat\w*|centraliz\w*|"
-    r"platform management|tool\w* sync|switching tabs?|coordination|command center)\b",
-    re.I,
-)
-
-
-def _is_ops_analytics_brand(topic: str, brand: dict) -> bool:
-    """True for operations, automation, analytics and workflow SaaS tools."""
-    if not _digital_brand_context(topic, brand):
-        return False
-    hay = f"{topic} {brand.get('industry') or ''} {brand.get('brand_name') or ''}"
-    return bool(_OPS_ANALYTICS_RE.search(hay))
 
 
 def _allow_people_for_creative(topic: str, brand: dict, spec: "CreativeSpec") -> bool:
@@ -765,16 +744,7 @@ def art_direct(
     is_quote = spec.format == "quote"
     wants_copy = _requests_copy(spec)
     allow_people = _allow_people_for_creative(topic, policy_brand, spec)
-    archetype_key: Optional[str] = None
-    if _digital_brand_context(topic, policy_brand) and spec.format == "post" and not spec.product_scene:
-        if allow_people:
-            archetype_key = "people_collab"
-        elif _is_ops_analytics_brand(topic, policy_brand):
-            # Analytics/ops SaaS: always show a laptop with an abstract dashboard glow —
-            # never a flat-lay that the LLM turns into generic "platform icons".
-            archetype_key = pick_archetype(recent_subjects, prefer="analytics_workspace")
-        else:
-            archetype_key = pick_archetype(recent_subjects)
+    use_archetype_menu = _digital_brand_context(topic, policy_brand) and spec.format == "post" and not spec.product_scene
     headline_rule = (
         "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
         if is_quote
@@ -862,12 +832,22 @@ def art_direct(
         )
         if skill.avoid_extra:
             system_prompt += f"Typical items for avoid: {', '.join(skill.avoid_extra)}. "
-    if archetype_key:
+    if use_archetype_menu:
+        # Build archetype menu: LLM picks the most fitting option based on the actual brief.
+        # people_collab is only offered when the creative policy allows people.
+        archetype_options = {
+            k: v for k, v in _ARCHETYPES.items()
+            if k != "people_collab" or allow_people
+        }
+        menu = " | ".join(f"{k}: {v}" for k, v in archetype_options.items())
         system_prompt += (
-            f"REQUIRED SCENE ARCHETYPE: build the concept on this scene and adapt its details to the brief: "
-            f"{_ARCHETYPES[archetype_key]}. "
-            "Do NOT use a dark stage, conference podium, spotlight, auditorium, or any event venue. "
-            "The scene must be bright, modern and inviting — premium workspace or editorial still life only. "
+            "SCENE ARCHETYPE — choose the option that best fits this brief's core value proposition "
+            "and use it as the basis for subject and setting. Options: "
+            f"{menu}. "
+            "Adapt the chosen archetype with details specific to this brand and brief. "
+            "Do NOT invent generic icons, floating app logos, or abstract circles. "
+            "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
+            "Scene must be bright, modern and inviting. "
         )
     if spec.product_scene:
         system_prompt += (
@@ -1035,10 +1015,13 @@ def explore_concepts(
     if skill and not (digital and skill.name == "thought_leadership"):
         system_prompt += f"Hint for concept 1: {skill.subject_guide} "
     elif digital:
-        prefer_arch = "analytics_workspace" if _is_ops_analytics_brand(topic, brand) else None
-        arch = pick_archetype(recent_subjects, prefer=prefer_arch)
+        # Provide all SaaS archetypes; the LLM picks the most fitting one per concept.
+        menu = " | ".join(f"{k}: {v}" for k, v in _ARCHETYPES.items() if k != "people_collab")
         system_prompt += (
-            f"Hint for concept 1: build on this people-free scene and adapt to the brief: {_ARCHETYPES[arch]}. "
+            "SCENE ARCHETYPE MENU — for each concept pick the option that best fits this specific brief; "
+            "adapt it with details from the brand and post. Options: "
+            f"{menu}. "
+            "Do NOT invent generic icons, floating logos, or abstract circles. "
         )
     if spec.product_scene:
         system_prompt += (

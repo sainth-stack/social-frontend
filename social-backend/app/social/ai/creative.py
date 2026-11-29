@@ -724,12 +724,21 @@ def art_direct(
     *,
     hint_platform: Optional[str] = None,
     recent_subjects: Sequence[str] = (),
+    qa_feedback: Sequence[str] = (),
+    allow_people_override: Optional[bool] = None,
 ) -> tuple[VisualConcept, OverlayCopy]:
     """Generate a VisualConcept via LLM art direction.
 
     ``hint_platform`` is used when ``spec.platform`` is None (multi-platform
     generation) to still pick the correct channel mood and framing context.
     It must NOT affect image generation dimensions — only the concept/prompt.
+
+    ``qa_feedback`` — list of issues from QAChecker (pipeline v2 retry path).
+    When non-empty these are appended to the system prompt so the LLM avoids
+    the same failure on the second attempt.
+
+    ``allow_people_override`` — when set by BriefAnalyzer (pipeline v2), skips
+    the internal _allow_people_for_creative() regex call.
     """
     from app.social.ai.generator import _chat_completion, _get_llm, _message_text, _parse_json_content
 
@@ -741,7 +750,8 @@ def art_direct(
     language = brand.get("primary_language") or "en"
     is_quote = spec.format == "quote"
     wants_copy = _requests_copy(spec)
-    allow_people = _allow_people_for_creative(topic, policy_brand, spec)
+    # allow_people_override comes from BriefAnalyzer (pipeline v2); fall back to regex for v1.
+    allow_people = allow_people_override if allow_people_override is not None else _allow_people_for_creative(topic, policy_brand, spec)
     # For archetype/skill decisions, prefer the slide_prompt when it describes non-digital
     # content (e.g., food slide on a software brand's carousel).  Prevents the SaaS filter
     # from suppressing a food_drink skill when the actual visual is food.
@@ -910,6 +920,14 @@ def art_direct(
     recent = [compact_context(s, 160) for s in recent_subjects if s and s.strip()][:8]
     if recent:
         user_lines.append("Recent images for this brand (choose a clearly different subject and setting): " + " | ".join(recent))
+
+    # QA feedback from previous attempt (pipeline v2 retry path only)
+    if qa_feedback:
+        issues_text = "; ".join(str(i) for i in qa_feedback if i)
+        system_prompt += (
+            f"\nPREVIOUS ATTEMPT FAILED QA — fix these issues in the new concept: {issues_text}. "
+            "Change scene type, lighting, and composition to avoid the same problems."
+        )
 
     client, model = _get_llm()
     response = _chat_completion(
@@ -1242,6 +1260,25 @@ def render_creative_variants(
     user_prompt: str = "",
     screenshot_bytes: Optional[bytes] = None,
 ) -> dict[str, CreativeResult]:
+    # ── Feature flag: route to LangGraph pipeline v2 ─────────────────────────
+    from app.core.config import settings
+    if settings.image_pipeline_version == "v2":
+        from app.social.ai.pipeline.run import run_pipeline
+        return run_pipeline(
+            topic=topic,
+            style=style,
+            spec=spec,
+            platforms=platforms,
+            brand=brand,
+            logo_bytes=logo_bytes,
+            base_image=base_image,
+            on_base_ready=on_base_ready,
+            recent_subjects=recent_subjects,
+            product_image=product_image,
+            user_prompt=user_prompt,
+            screenshot_bytes=screenshot_bytes,
+        )
+    # ── v1 monolithic path (default) ─────────────────────────────────────────
     platforms = list(dict.fromkeys(platforms))
     if not platforms:
         raise ValueError("At least one export platform is required")

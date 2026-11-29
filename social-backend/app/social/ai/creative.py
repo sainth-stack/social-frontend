@@ -145,6 +145,13 @@ _ARCHETYPES = {
         "an open laptop at a three-quarter angle on a warm wooden desk, screen softly glowing with "
         "abstract blurred blocks, ceramic mug and closed notebook beside it, subject on the right"
     ),
+    # Analytics/ops/automation SaaS: laptop showing abstract dashboard glow with multiple
+    # implied integrations — never literal icons or charts.
+    "analytics_workspace": (
+        "a modern laptop open at a three-quarter angle showing a soft abstract dashboard glow — "
+        "blurred data shapes and muted colour bands — on a clean contemporary desk, "
+        "minimal props: a ceramic mug and a small succulent, soft natural window light from the left"
+    ),
     "flat_lay": (
         "top-down flat lay of a closed notebook, pen, ceramic mug and small plant on a light wooden desk, "
         "one purple accent object"
@@ -164,6 +171,7 @@ _ARCHETYPES = {
 }
 _ARCH_HINTS = {
     "hero_device": r"laptop|monitor|screen|three-quarter",
+    "analytics_workspace": r"dashboard|analytics|blurred data|integrations|workspace glow",
     "flat_lay": r"top-down|flat lay|overhead",
     "symbol_still_life": r"microphone|single object|symbol",
     "environment": r"empty|window view|sunlit workspace",
@@ -188,10 +196,19 @@ def is_brand_promo(topic: str, brand: dict) -> bool:
     return False
 
 
-def pick_archetype(recent: Sequence[str]) -> str:
+def pick_archetype(recent: Sequence[str], prefer: Optional[str] = None) -> str:
+    """Pick an archetype that hasn't been used recently.
+
+    prefer: if supplied and not in recent, return it immediately.
+    Falls back to random selection from unused archetypes.
+    """
     used = " ".join(recent).lower()
+    if prefer and prefer in _ARCHETYPES and not re.search(_ARCH_HINTS.get(prefer, r"(?!x)x"), used):
+        return prefer
     free = [key for key, pattern in _ARCH_HINTS.items() if not re.search(pattern, used)]
-    choices = free or list(_ARCHETYPES)
+    # Exclude people_collab from random rotation (it's used only for attract campaigns)
+    free = [k for k in free if k != "people_collab"]
+    choices = free or [k for k in _ARCHETYPES if k != "people_collab"]
     return choices[0] if not recent else random.choice(choices)
 
 
@@ -216,6 +233,21 @@ def _is_attract_campaign(topic: str, brand: dict) -> bool:
             (topic or "").lower(),
         )
     )
+
+
+_OPS_ANALYTICS_RE = re.compile(
+    r"\b(analytics?|dashboard|automat\w*|workflow|operat\w*|integrat\w*|centraliz\w*|"
+    r"platform management|tool\w* sync|switching tabs?|coordination|command center)\b",
+    re.I,
+)
+
+
+def _is_ops_analytics_brand(topic: str, brand: dict) -> bool:
+    """True for operations, automation, analytics and workflow SaaS tools."""
+    if not _digital_brand_context(topic, brand):
+        return False
+    hay = f"{topic} {brand.get('industry') or ''} {brand.get('brand_name') or ''}"
+    return bool(_OPS_ANALYTICS_RE.search(hay))
 
 
 def _allow_people_for_creative(topic: str, brand: dict, spec: "CreativeSpec") -> bool:
@@ -735,7 +767,14 @@ def art_direct(
     allow_people = _allow_people_for_creative(topic, policy_brand, spec)
     archetype_key: Optional[str] = None
     if _digital_brand_context(topic, policy_brand) and spec.format == "post" and not spec.product_scene:
-        archetype_key = "people_collab" if allow_people else pick_archetype(recent_subjects)
+        if allow_people:
+            archetype_key = "people_collab"
+        elif _is_ops_analytics_brand(topic, policy_brand):
+            # Analytics/ops SaaS: always show a laptop with an abstract dashboard glow —
+            # never a flat-lay that the LLM turns into generic "platform icons".
+            archetype_key = pick_archetype(recent_subjects, prefer="analytics_workspace")
+        else:
+            archetype_key = pick_archetype(recent_subjects)
     headline_rule = (
         "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
         if is_quote
@@ -984,8 +1023,10 @@ def explore_concepts(
         "Use the caption as the primary source only when no brief is supplied. "
         "The image must clearly belong to this business and post. "
         "Do not invent product interfaces, statistics, charts, customer identities, testimonials, awards, offers or logos. "
-        "For B2B SaaS / software: concepts must differ in scene type (device at an angle, top-down flat lay, "
-        "one symbolic object, empty environment); never show a person unless the brief names hiring, team or customers. "
+        "For B2B SaaS / software: concepts must differ in scene type (device at an angle, "
+        "one symbolic object, editorial close-up of a workspace detail, empty environment); "
+        "never use a top-down flat lay of generic icons or abstract shapes — that looks like clip art. "
+        "Never show a person unless the brief names hiring, team or customers. "
         "The image carries no written words. "
         "Photographs keep natural true-to-life colour; brand colours are the palette only for illustrations or abstract scenes. "
         f"Framing: {_frame(spec)}. "
@@ -994,7 +1035,8 @@ def explore_concepts(
     if skill and not (digital and skill.name == "thought_leadership"):
         system_prompt += f"Hint for concept 1: {skill.subject_guide} "
     elif digital:
-        arch = pick_archetype(recent_subjects)
+        prefer_arch = "analytics_workspace" if _is_ops_analytics_brand(topic, brand) else None
+        arch = pick_archetype(recent_subjects, prefer=prefer_arch)
         system_prompt += (
             f"Hint for concept 1: build on this people-free scene and adapt to the brief: {_ARCHETYPES[arch]}. "
         )

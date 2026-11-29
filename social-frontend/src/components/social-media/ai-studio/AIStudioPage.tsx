@@ -41,6 +41,7 @@ import {
   clipboardImageFiles,
   conceptFromImageType,
   defaultImagePrompt,
+  isAttractCampaign,
   isDigitalOffering,
   isWeakImagePrompt,
   pickImageConcept,
@@ -1104,9 +1105,10 @@ function GenerateTab({
       });
       if (signal.aborted) return null;
       const digital = isDigitalOffering(`${brandKit?.industry ?? ""} ${caption} ${brief}`);
-      const picked = pickImageConcept(concepts, digital);
+      const allowPeople = isAttractCampaign(`${brief} ${caption}`);
+      const picked = pickImageConcept(concepts, digital, allowPeople);
       if (!picked?.subject?.trim()) return null;
-      const subject = sanitizeScenePrompt(picked.subject.trim(), digital);
+      const subject = sanitizeScenePrompt(picked.subject.trim(), digital, allowPeople);
       const result = { ...picked, subject };
       setLlmConcept(result);
       if (!imagePromptEdited.current) setArtDirection(subject);
@@ -1181,10 +1183,11 @@ function GenerateTab({
 
     const captionContext = approvedCaptionContext(approvedPlatforms);
     const digitalSaaS = isDigitalOffering(`${brandKit?.industry ?? ""} ${captionContext} ${prompt}`);
+    const allowPeople = isAttractCampaign(`${prompt} ${captionContext}`);
     const fallbackPrompt = defaultImagePrompt(selectedImageType, prompt, captionContext, brandKit ?? undefined);
     const typedPrompt = artDirection.trim();
     const rawPrompt = typedPrompt || llmConcept?.subject?.trim() || fallbackPrompt;
-    const imagePrompt = sanitizeScenePrompt(rawPrompt, digitalSaaS);
+    const imagePrompt = sanitizeScenePrompt(rawPrompt, digitalSaaS, allowPeople);
     if (!typedPrompt && imagePrompt && !imagePromptEdited.current) setArtDirection(imagePrompt);
     const quoteCard = selectedImageType.id === "quote" && !list?.length;
     const campaignCard = selectedImageType.id === "campaign" && !list?.length;

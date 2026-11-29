@@ -38,22 +38,53 @@ export function isWeakImagePrompt(prompt: string): boolean {
   return ABSTRACT_PROMPT_RE.test(prompt) || prompt.trim().length < 24;
 }
 
-const PERSON_SCENE_RE = /\b(founder|person|people|male|female|\bman\b|\bwoman\b|speaking into a microphone|mid-30s)\b/i;
+/** Matches generic stock-photo clichés to avoid for SaaS brands (founder selfies, etc.). */
+const GENERIC_STOCK_RE = /\b(founder|speaking into a microphone|mid-30s|man in (a )?suit|businessm[ae]n|stock photo)\b/i;
 
-/** Prefer non-people concepts; for digital/SaaS never pick people or founder scenes. */
-export function pickImageConcept(concepts: ImageConcept[], digitalSaaS = false): ImageConcept | null {
-  const pool = digitalSaaS
-    ? concepts.filter((c) => c.conceptType !== "people" && !PERSON_SCENE_RE.test(c.subject))
+/**
+ * Pick the best concept from an AI response.
+ * - For SaaS/digital brands: avoid generic stock clichés (founder, man-in-suit, etc.)
+ *   but ALLOW professional collaboration scenes (men + women at a table is fine for campaign ads).
+ * - allowPeople: when the brief is about attracting/growing business, people are the right choice.
+ */
+export function pickImageConcept(
+  concepts: ImageConcept[],
+  digitalSaaS = false,
+  allowPeople = false,
+): ImageConcept | null {
+  if (!concepts.length) return null;
+
+  // For SaaS without explicit people permission: skip obvious generic stock clichés
+  const pool = digitalSaaS && !allowPeople
+    ? concepts.filter((c) => !GENERIC_STOCK_RE.test(c.subject))
     : concepts;
-  if (!pool.length) return null;
-  const place = pool.find((c) => c.conceptType === "place" && !PERSON_SCENE_RE.test(c.subject));
-  const product = pool.find((c) => c.conceptType === "product" && !PERSON_SCENE_RE.test(c.subject));
-  const any = pool.find((c) => c.conceptType !== "people" && !PERSON_SCENE_RE.test(c.subject));
+
+  if (!pool.length) return concepts[0]; // fall back to anything
+
+  // Prefer a collaboration/people concept when explicitly allowed
+  if (allowPeople) {
+    const people = pool.find((c) => c.conceptType === "people");
+    if (people) return people;
+  }
+
+  // Otherwise prefer place → product → anything
+  const place = pool.find((c) => c.conceptType === "place" && !GENERIC_STOCK_RE.test(c.subject));
+  const product = pool.find((c) => c.conceptType === "product" && !GENERIC_STOCK_RE.test(c.subject));
+  const any = pool.find((c) => !GENERIC_STOCK_RE.test(c.subject));
   return any || place || product || pool[0];
 }
 
-export function sanitizeScenePrompt(prompt: string, digitalSaaS: boolean): string {
-  if (!digitalSaaS || !PERSON_SCENE_RE.test(prompt)) return prompt;
+/** Pattern that detects attract/B2B campaign framing (same logic as backend _is_attract_campaign). */
+const ATTRACT_CAMPAIGN_RE = /\b(attract|grow|pipeline|audience|right business|right clients?|partners?|leads?|inbound|b2b|expertise|authority|credibility|thought leader)\b/i;
+
+export function isAttractCampaign(text: string): boolean {
+  return ATTRACT_CAMPAIGN_RE.test(text);
+}
+
+export function sanitizeScenePrompt(prompt: string, digitalSaaS: boolean, allowPeople = false): string {
+  // Don't sanitize if people are explicitly allowed (attract/B2B campaign context)
+  if (!digitalSaaS || allowPeople) return prompt;
+  if (!GENERIC_STOCK_RE.test(prompt) && !/\bfounder\b|\bperson\b/i.test(prompt)) return prompt;
   return prompt
     .replace(/\bA founder\b/gi, "A sunlit workspace with an open laptop")
     .replace(/\bfounder\b/gi, "workspace")

@@ -145,8 +145,9 @@ def test_gemini_extracts_inline_image_bytes():
     assert gemini_image._extract_image_bytes(response) == png
 
 
-def test_campaign_gemini_uses_split_banner_layout(monkeypatch):
-    """For Gemini campaign banners the compositor receives split_banner layout + full copy."""
+def test_campaign_gemini_uses_full_bleed_layout(monkeypatch):
+    """Campaign hero posts use full-bleed post layout regardless of image provider.
+    The photo fills the whole frame; copy is overlaid on top — no white panel."""
     from app.social.ai import creative
 
     captured: dict = {}
@@ -161,7 +162,7 @@ def test_campaign_gemini_uses_split_banner_layout(monkeypatch):
         creative,
         "art_direct",
         Mock(return_value=(
-            creative.VisualConcept(concept_type="place", subject="Laptop on the right of a sunlit desk"),
+            creative.VisualConcept(concept_type="place", subject="Laptop on a sunlit desk"),
             OverlayCopy(headline="Turn your expertise into influence", subtext="Create credible content", cta="Book Demo"),
         )),
     )
@@ -171,8 +172,8 @@ def test_campaign_gemini_uses_split_banner_layout(monkeypatch):
         spec=creative.CreativeSpec(text_overlay=True, visual_treatment="campaign_hero", auto_copy=True, platform="linkedin"),
         brand={"brand_name": "EarnedVoice", "primary_color": "#1e1b4b", "accent_color": "#7c3aed"},
     )
-    # Gemini banners use split_banner so compositor renders the white left panel
-    assert captured.get("layout") == "split_banner"
-    # Copy is passed to compositor (it renders headline/subtext/CTA on the white panel)
+    # Full-bleed: layout must be "post" (not "split_banner" — no white panel)
+    assert captured.get("layout") == "post"
+    # Copy is still passed so compositor overlays it on the photo
     assert captured.get("copy") is not None
     assert captured["copy"].headline == "Turn your expertise into influence"

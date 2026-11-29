@@ -37,7 +37,9 @@ def _png(size=(1024, 1024), color=(40, 90, 160), mode="RGB") -> bytes:
     return out.getvalue()
 
 
-def test_campaign_hero_post_uses_light_left_overlay(monkeypatch):
+def test_campaign_hero_post_uses_full_bleed_overlay(monkeypatch):
+    """campaign_hero posts use full-bleed layout: photo fills the whole frame,
+    logo + copy are composited on top via dark gradient scrim (no white panel)."""
     from app.social.ai import creative
 
     captured: dict = {}
@@ -52,7 +54,7 @@ def test_campaign_hero_post_uses_light_left_overlay(monkeypatch):
         creative,
         "art_direct",
         Mock(return_value=(
-            VisualConcept(concept_type="place", subject="Laptop on the right of a sunlit desk"),
+            VisualConcept(concept_type="place", subject="Laptop on a sunlit desk"),
             OverlayCopy(headline="Turn your expertise into influence", subtext="Create credible content", cta="Book Demo"),
         )),
     )
@@ -62,7 +64,9 @@ def test_campaign_hero_post_uses_light_left_overlay(monkeypatch):
         spec=CreativeSpec(text_overlay=True, visual_treatment="campaign_hero", auto_copy=True, platform="linkedin"),
         brand={"brand_name": "EarnedVoice", "primary_color": "#1e1b4b", "accent_color": "#7c3aed"},
     )
-    assert captured["layout"] == "split_banner"
+    # Full-bleed: layout must be "post" (not split_banner — no white panel)
+    assert captured["layout"] == "post"
+    # Copy is still passed so compositor overlays it on the photo
     assert captured["copy"].cta == "Book Demo"
     assert captured["copy"].headline.lower().startswith("turn your expertise")
 
@@ -191,8 +195,11 @@ def test_visual_prompt_composition_matches_target_without_overlay(platform, fmt,
 
 
 def test_visual_prompt_reserves_overlay_space_only_when_enabled():
+    # campaign_hero with text_overlay: lower third is calm for text overlay
     campaign = build_visual_prompt("Garden volunteers", CreativeSpec(text_overlay=True), {}, None)
-    assert "right 55%" in campaign
+    assert "lower third" in campaign
+    assert "upper two-thirds" in campaign
+    # non-campaign_hero minimal treatment: different placement (open lower third)
     minimal = build_visual_prompt(
         "Garden volunteers", CreativeSpec(text_overlay=True, visual_treatment="minimal"), {}, None
     )

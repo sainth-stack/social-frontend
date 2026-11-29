@@ -37,7 +37,7 @@ def compositor_node(state: "CreativePipelineState") -> dict:
 
     wants_copy = _wants_copy(spec)
     campaign_ad = wants_copy and _is_campaign_hero(spec) and spec.format == "post"
-    compose_layout = "split_banner" if campaign_ad else spec.format
+    compose_layout = spec.format  # full-bleed: text overlaid on photo, no white panel
 
     logo_ok = bool(
         spec.include_logo

@@ -366,7 +366,7 @@ def _orientation(spec: CreativeSpec) -> tuple[str, str]:
 
 def _placement(spec: CreativeSpec) -> str:
     if _wants_copy(spec) and _is_campaign_hero(spec) and spec.format == "post":
-        return "main subject in the right 55% of the frame, left 40% calm, soft and low-detail"
+        return "main subject centered, upper two-thirds active and visually rich, lower third with clean breathing room for text overlay"
     if _wants_copy(spec):
         return "focal subject in the upper two-thirds with calm open space in the lower third"
     if spec.platform is None:
@@ -384,7 +384,7 @@ def _composition_hint(spec: CreativeSpec) -> str:
 
 
 def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Optional[dict] = None) -> str:
-    """Photographic scene for a split campaign banner (compositor overlays the copy panel)."""
+    """Photographic scene for a campaign hero post (compositor overlays logo + copy on top)."""
     parts = [p for p in [concept.subject, concept.setting, concept.mood] if p]
     scene = ". ".join(compact_context(p, 200) for p in parts[:3])
     accent = describe_color((brand or {}).get("primary_color") or (brand or {}).get("accent_color"))
@@ -1520,8 +1520,9 @@ def render_creative_variants(
     logo_ok = bool(spec.include_logo and logo_bytes and load_logo(logo_bytes, 64, 64) is not None)
     use_lockup = spec.brand_lockup and _is_campaign_hero(spec) and spec.use_brand and bool(brand.get("brand_name")) and not wants_copy
     # Layout is driven by visual treatment, not by which image provider ran.
-    # campaign_hero always uses split_banner (white left panel + photo right panel).
-    compose_layout = "split_banner" if campaign_ad else fmt
+    # campaign_hero uses full-bleed post layout: photo fills the whole square,
+    # text + logo are composited on top with a dark gradient scrim.
+    compose_layout = fmt
     results: dict[str, CreativeResult] = {}
     report_image_stage("format")
     for platform in platforms:

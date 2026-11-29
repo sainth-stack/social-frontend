@@ -15,6 +15,7 @@ import type {
   ContentPlanJobStartResponse,
   ContentPlanJobStatus,
   CreateSocialPostPayload,
+  AIImageActivityReport,
   GeneratedContent,
   GeneratedSlide,
   GeneratedTweet,
@@ -775,6 +776,14 @@ export const socialMediaApi = {
 
   async getUsage(orgId: string): Promise<SocialDashboardStats["usage"]> {
     const { data } = await apiClient.get<SocialDashboardStats["usage"]>(`${base(orgId)}/usage`);
+    return data;
+  },
+
+  async getAIImageActivity(
+    orgId: string,
+    params: { days?: number; page?: number; pageSize?: number; operation?: string } = {},
+  ): Promise<AIImageActivityReport> {
+    const { data } = await apiClient.get<AIImageActivityReport>(`${base(orgId)}/ai-image-activity`, { params });
     return data;
   },
 

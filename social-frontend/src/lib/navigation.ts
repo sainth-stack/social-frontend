@@ -8,6 +8,7 @@ const LABELS: Record<string, string> = {
   drafts: "Drafts",
   templates: "Templates",
   "brand-voice": "Brand Voice",
+  "ai-image-activity": "Image AI activity",
   calendar: "Calendar",
   posts: "Posts",
   scheduled: "Scheduled",

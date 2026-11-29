@@ -25,6 +25,7 @@ from pymongo.database import Database
 
 from app.auth.deps import get_current_user
 from app.core.database import get_db
+from app.core.logging_config import get_correlation_id
 from app.providers.llm.metering import metering_scope
 from app.providers.llm.model_selection import (
     ModelSelection,
@@ -771,7 +772,9 @@ def generate_creative_set(
     user: dict = Depends(get_current_user),
     models: ModelSelection = Depends(validate_model_selection),
 ) -> GenerateCreativeSetResponse:
-    with selected_models(models), metering_scope(db, workspace["id"], user["id"], "creative-set"):
+    with selected_models(models), metering_scope(
+        db, workspace["id"], user["id"], "creative-set", get_correlation_id(),
+    ):
         return SocialMediaService(db).generate_creative_set(workspace, user, payload)
 
 
@@ -1208,6 +1211,23 @@ def usage(
     from app.social.polish import SocialPolishService
 
     return SocialPolishService(db).usage(workspace)
+
+
+@router.get("/ai-image-activity")
+def ai_image_activity(
+    workspace: dict = Depends(require_workspace_access),
+    db: Database = Depends(get_db),
+    _: dict = Depends(get_current_user),
+    days: int = Query(default=30),
+    page: int = Query(default=1, ge=1, le=10_000),
+    pageSize: int = Query(default=20, ge=1, le=50),
+    operation: str | None = Query(default=None, max_length=64),
+):
+    from app.social.ai_image_activity import workspace_image_activity
+
+    return workspace_image_activity(
+        db, workspace, days=days, page=page, page_size=pageSize, operation=operation,
+    )
 
 
 @router.get("/activity")

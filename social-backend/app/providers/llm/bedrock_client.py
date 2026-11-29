@@ -9,7 +9,12 @@ from typing import Any
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
-from app.providers.llm.metering import provider_request_id_from_exc, record_provider_usage
+from app.providers.llm.metering import (
+    format_chat_messages,
+    provider_request_id_from_exc,
+    record_provider_usage,
+    set_provider_io_metadata,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +105,14 @@ class _ChatCompletions:
         region = getattr(getattr(self._runtime, "meta", None), "region_name", None)
         if not isinstance(region, str):
             region = settings.resolved_bedrock_region
+        input_log = format_chat_messages(messages)
         try:
             response = self._runtime.converse(**request)
         except Exception as exc:
+            err_out = exc.__class__.__name__
+            if isinstance(exc, ClientError):
+                err_out = str((exc.response or {}).get("Error", {}).get("Code") or err_out)
+            set_provider_io_metadata(input_text=input_log, output_text=err_out)
             record_provider_usage(
                 kind="text", model_id=model_id, region=region,
                 status="error", provider_request_id=provider_request_id_from_exc(exc),
@@ -112,19 +122,25 @@ class _ChatCompletions:
             logger.warning("Bedrock converse failed model=%s: %s", model_id, exc)
             raise RuntimeError(f"Bedrock request failed: {exc}") from exc
 
+        output_raw = response.get("output")
+        output = output_raw if isinstance(output_raw, dict) else {}
+        message = output.get("message") if isinstance(output.get("message"), dict) else {}
+        parts: list[str] = []
+        for block in message.get("content") or []:
+            if isinstance(block, dict) and block.get("text"):
+                parts.append(str(block["text"]))
+        text = "".join(parts).strip()
+
+        set_provider_io_metadata(
+            input_text=input_log,
+            output_text=text[:12000] if text else f"(empty response, stopReason={response.get('stopReason')})",
+        )
         record_provider_usage(
             kind="text", model_id=model_id, region=region,
             status="filtered" if response.get("stopReason") in ("guardrail_intervened", "content_filtered") else "success",
             usage=response.get("usage"),
             provider_request_id=(response.get("ResponseMetadata") or {}).get("RequestId"),
         )
-        output = response.get("output") or {}
-        message = output.get("message") or {}
-        parts: list[str] = []
-        for block in message.get("content") or []:
-            if isinstance(block, dict) and block.get("text"):
-                parts.append(str(block["text"]))
-        text = "".join(parts).strip()
 
         stop_reason = str(response.get("stopReason") or "end_turn")
         finish_reason = "length" if stop_reason == "max_tokens" else "stop"

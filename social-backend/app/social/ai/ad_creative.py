@@ -146,13 +146,17 @@ def build_ad_copy(
         f"Words to prefer: {', '.join((brand.get('words_to_use') or [])[:8])}",
         f"Approved caption: {_clean_caption(caption)[:1200]}",
     ]
+    from app.providers.llm.metering import metering_metadata
+
+    user_content = "\n".join(lines)
     client, model = _get_llm()
-    response = _chat_completion(
-        client,
-        model=model,
-        messages=[{"role": "system", "content": COPY_SYSTEM}, {"role": "user", "content": "\n".join(lines)}],
-        max_completion_tokens=1500,
-    )
+    with metering_metadata(stage="ad-copy", input_text=f"[system]\n{COPY_SYSTEM}\n\n[user]\n{user_content}"):
+        response = _chat_completion(
+            client,
+            model=model,
+            messages=[{"role": "system", "content": COPY_SYSTEM}, {"role": "user", "content": user_content}],
+            max_completion_tokens=1500,
+        )
     data = _parse_json_content(_message_text(response.choices[0].message))
     subtext = _short_subtext(manual_subtext or data.get("subtext") or "")
     copy = AdCopy(
@@ -306,6 +310,8 @@ def generate_ad_image(prompt: str, refs: Sequence[bytes], ratio: str) -> bytes:
     from google.genai import types
 
     from app.providers.llm import gemini_image
+    from app.providers.llm.gemini_image import GEMINI_IMAGE_REGION
+    from app.providers.llm.metering import metering_metadata, record_provider_usage, set_provider_io_metadata
 
     if not gemini_image.configured():
         raise RuntimeError("Gemini is not configured")
@@ -313,17 +319,43 @@ def generate_ad_image(prompt: str, refs: Sequence[bytes], ratio: str) -> bytes:
     model_id = gemini_image._model_id()
     contents: list = [prompt]
     contents.extend(types.Part.from_bytes(data=r, mime_type="image/png") for r in refs)
-    with gemini_image._make_client() as client:
-        response = client.models.generate_content(
-            model=model_id,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-                image_config=types.ImageConfig(aspect_ratio=ratio),
-            ),
+    ref_note = f"\n\n[{len(refs)} reference image(s) attached]" if refs else ""
+    full_input = f"{prompt}{ref_note}"[:12000]
+
+    with metering_metadata(stage="ad-one-pass-image", input_text=full_input, ratio=ratio):
+        set_provider_io_metadata(input_text=full_input)
+        try:
+            with gemini_image._make_client() as client:
+                response = client.models.generate_content(
+                    model=model_id,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        response_modalities=["IMAGE"],
+                        image_config=types.ImageConfig(aspect_ratio=ratio),
+                    ),
+                )
+        except Exception as exc:
+            set_provider_io_metadata(output_text=exc.__class__.__name__)
+            record_provider_usage(
+                kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="error",
+                quantity=0, provider="gemini",
+            )
+            raise
+        try:
+            image = gemini_image._extract_image_bytes(response)
+        except Exception as exc:
+            set_provider_io_metadata(output_text=str(exc)[:12000])
+            record_provider_usage(
+                kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="error",
+                quantity=0, provider="gemini",
+            )
+            raise
+        set_provider_io_metadata(output_text=f"Image generated ({len(image)} bytes)")
+        record_provider_usage(
+            kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="success",
+            quantity=1, provider="gemini",
         )
-    image = gemini_image._extract_image_bytes(response)
-    return gemini_image._downscale_to_target(image)
+        return gemini_image._downscale_to_target(image)
 
 
 def read_ad_text(image: bytes) -> dict:
@@ -332,22 +364,31 @@ def read_ad_text(image: bytes) -> dict:
     from app.social.ai.generator import _message_text, _parse_json_content
     from app.social.ai.image_judge import _thumbnail, _vision_model
 
+    from app.providers.llm.metering import metering_metadata, set_provider_io_metadata
+
     model = _vision_model()
     jpeg = _thumbnail(_jpeg(image), 768)
     client = _get_llm_client(model, settings.resolved_bedrock_region)
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"text": _VERIFY_PROMPT},
-                    {"image": {"format": "jpeg", "source": {"bytes": jpeg}}},
-                ],
-            }
-        ],
-        max_completion_tokens=900,
-    )
+    with metering_metadata(
+        stage="ad-text-verify",
+        input_text=f"[user]\n{_VERIFY_PROMPT}\n\n[image attachment: {len(jpeg)} bytes]",
+    ):
+        set_provider_io_metadata(
+            input_text=f"[user]\n{_VERIFY_PROMPT}\n\n[image attachment: {len(jpeg)} bytes]",
+        )
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"text": _VERIFY_PROMPT},
+                        {"image": {"format": "jpeg", "source": {"bytes": jpeg}}},
+                    ],
+                }
+            ],
+            max_completion_tokens=900,
+        )
     data = _parse_json_content(_message_text(response.choices[0].message))
     return data if isinstance(data, dict) else {}
 

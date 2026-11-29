@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Calendar,
@@ -3640,11 +3641,19 @@ export default function AIStudioPage({
   return (
     <TooltipProvider key={orgId} delayDuration={200}>
       <div className="mx-auto max-w-7xl space-y-6">
-        <PageHeader
-          icon={ProductAIStudioIcon}
-          title="AI Studio"
-          description="From your first idea to a ready-to-publish post. Your voice, every time."
-        />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <PageHeader
+            icon={ProductAIStudioIcon}
+            title="AI Studio"
+            description="From your first idea to a ready-to-publish post. Your voice, every time."
+          />
+          <Link
+            href="/dashboard/content-studio/ai-image-activity"
+            className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card px-4 text-sm font-medium shadow-sm hover:bg-muted/50"
+          >
+            Image AI usage & prompts
+          </Link>
+        </div>
 
         {!orgId && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">

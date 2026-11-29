@@ -229,6 +229,10 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
     worker = Thread(target=heartbeat, daemon=True)
     worker.start()
 
+    from app.providers.llm.metering import set_metering_metadata
+
+    set_metering_metadata(creative_set_id=row["id"], client_request_id=payload.requestId)
+
     try:
         persist()
         for saved_slide in row["bases"]:
@@ -332,6 +336,7 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     if name != "save" or stage not in ("base_upload", "export_upload"):
                         stage = name
 
+                set_metering_metadata(slide_id=slide_id, platform=",".join(missing))
                 with image_progress(track_stage, art_direction=True):
                     variants = service.render_brand_creative_variants(
                         workspace, topic, row["style"], spec, missing,

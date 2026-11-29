@@ -222,6 +222,9 @@ def _chat_completion(
         attempts.append({**base, "reasoning_effort": reasoning_effort})
     attempts.append(base)
 
+    from app.providers.llm.metering import format_chat_messages, set_provider_io_metadata
+
+    set_provider_io_metadata(input_text=format_chat_messages(messages))
     last_exc: Exception | None = None
     for kwargs in attempts:
         try:

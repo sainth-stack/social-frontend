@@ -929,17 +929,22 @@ def art_direct(
             "Change scene type, lighting, and composition to avoid the same problems."
         )
 
+    from app.providers.llm.metering import metering_metadata
+
     client, model = _get_llm()
-    response = _chat_completion(
-        client,
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": "\n".join(user_lines)},
-        ],
-        max_completion_tokens=2000,
-        reasoning_effort=None,
-    )
+    user_content = "\n".join(user_lines)
+    io_preview = f"[system]\n{system_prompt[:4000]}\n\n[user]\n{user_content}"[:12000]
+    with metering_metadata(stage="art-direction", topic=topic, input_text=io_preview):
+        response = _chat_completion(
+            client,
+            model=model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content},
+            ],
+            max_completion_tokens=2000,
+            reasoning_effort=None,
+        )
     data: dict[str, Any] = _parse_json_content(_message_text(response.choices[0].message))
     concept = positive_concept(_concept_from_data(data, topic))
     concept = _fix_product_concept_type(concept, policy_brand)

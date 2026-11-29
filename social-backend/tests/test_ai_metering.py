@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from app.core.config import Settings, settings
 from app.providers.llm.bedrock_client import BedrockChatClient
 from app.providers.llm import bedrock_image
-from app.providers.llm.metering import metering_scope, pricing_configuration, record_provider_usage
+from app.providers.llm.metering import metering_metadata, metering_scope, pricing_configuration, record_provider_usage
 
 
 MODEL = "metered-model"
@@ -167,8 +167,8 @@ def test_records_before_text_parse_failure(db):
     fake = runtime({"usage": USAGE, "output": {"message": {"content": ["bad"]}}})
     fake.converse.return_value["output"] = "invalid"
     with metering_scope(db, "w", "u", "generate"):
-        with pytest.raises(AttributeError):
-            call(fake)
+        response = call(fake)
+    assert response.choices[0].message.content == ""
     assert db.ai_provider_usage.find_one()["pricing_status"] == "priced"
 
 
@@ -291,6 +291,31 @@ def test_generator_copies_context_for_each_future(db, monkeypatch):
             audience=None, cta=None, include_hashtags=False, include_comment=False, brand_voice=None)
     assert len(result) == 3
     assert db.ai_provider_usage.count_documents({"workspace_id": "thread-workspace"}) == 3
+
+
+def test_metering_metadata_persisted_on_provider_event(db):
+    with metering_scope(db, "w", "u", "creative-set", "req-1"):
+        with metering_metadata(stage="image-generate", input_text="A bright office scene", mode="create"):
+            record_provider_usage(
+                kind="image", model_id="gemini-2.5-flash-image", region="global",
+                status="success", quantity=1, provider="gemini",
+            )
+    event = db.ai_provider_usage.find_one()
+    assert event["metadata"]["stage"] == "image-generate"
+    assert event["metadata"]["input_text"] == "A bright office scene"
+    assert event["request_id"] == "req-1"
+
+
+def test_bedrock_chat_io_logged_for_creative_set_not_generic_generate(db):
+    with metering_scope(db, "w", "u", "creative-set", "req-io"):
+        call(runtime())
+    creative = db.ai_provider_usage.find_one()
+    assert creative["metadata"]["input_text"] == "[user]\nprivate prompt"
+    assert creative["metadata"]["output_text"] == "private response"
+    with metering_scope(db, "w", "u", "generate", "req-private"):
+        call(runtime())
+    generic = db.ai_provider_usage.find_one({"request_id": "req-private"})
+    assert generic.get("metadata") is None
 
 
 def test_planner_scope_covers_sync_and_background_entry(db, monkeypatch):

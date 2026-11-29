@@ -68,17 +68,20 @@ def brief_analyzer_node(state: "CreativePipelineState") -> dict:
     )
 
     try:
+        from app.providers.llm.metering import metering_metadata
+
         client, model = _get_llm()
-        response = _chat_completion(
-            client,
-            model=model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            max_completion_tokens=300,
-            reasoning_effort=None,
-        )
+        with metering_metadata(stage="brief-analyzer", input_text=f"[system]\n{system}\n\n[user]\n{user}"):
+            response = _chat_completion(
+                client,
+                model=model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                max_completion_tokens=300,
+                reasoning_effort=None,
+            )
         data = _parse_json_content(_message_text(response.choices[0].message))
 
         clean_topic = str(data.get("clean_topic") or clean)[:600]

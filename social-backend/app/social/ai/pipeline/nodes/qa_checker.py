@@ -75,16 +75,26 @@ def _vision_check(
             "If requirements are met, return pass=true with an empty issues array."
         )
 
+        thumb = _thumbnail(base_image)
         content: list[dict] = [
             {"text": check_prompt},
-            {"image": {"format": "jpeg", "source": {"bytes": _thumbnail(base_image)}}},
+            {"image": {"format": "jpeg", "source": {"bytes": thumb}}},
         ]
+        from app.providers.llm.metering import metering_metadata, set_provider_io_metadata
+
         client = _get_llm_client(model, settings.resolved_bedrock_region)
-        response = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": content}],
-            max_completion_tokens=_QA_MAX_TOKENS,
-        )
+        with metering_metadata(
+            stage="qa-check",
+            input_text=f"[user]\n{check_prompt}\n\n[image attachment: {len(thumb)} bytes]",
+        ):
+            set_provider_io_metadata(
+                input_text=f"[user]\n{check_prompt}\n\n[image attachment: {len(thumb)} bytes]",
+            )
+            response = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": content}],
+                max_completion_tokens=_QA_MAX_TOKENS,
+            )
         data = _parse_json_content(_message_text(response.choices[0].message))
 
         if isinstance(data, dict) and not data.get("pass", True):

@@ -19,6 +19,7 @@ from app.providers.llm.bedrock_image import (
 from app.providers.llm import gemini_image
 from app.providers.llm.model_selection import current_models, image_region, is_gemini_image_model
 from app.social.ai.image_quality import ImageReliabilityError, validate_image_bytes
+from app.providers.llm.metering import metering_metadata
 from app.social.ai.visual_prompt import compact_context
 
 logger = logging.getLogger(__name__)
@@ -173,26 +174,35 @@ def generate_post_image(
     try:
         if mode == "edit":
             prompt = _build_edit_prompt(topic, style)
-            image_bytes, provider, actual_model_id = _generate_with_fallback(
-                mode="edit",
-                prompt=prompt,
-                size=size,
-                quality=quality,
-                source_image_bytes=source_image_bytes,
-            )
+            with metering_metadata(stage="image-generate", mode=mode, input_text=prompt, size=size, topic=topic):
+                image_bytes, provider, actual_model_id = _generate_with_fallback(
+                    mode="edit",
+                    prompt=prompt,
+                    size=size,
+                    quality=quality,
+                    source_image_bytes=source_image_bytes,
+                )
         else:
             if not prompt_override:
                 logger.warning(
                     "generate_post_image create without prompt_override; use render_creative with a compiled prompt"
                 )
             prompt = prompt_override or _build_create_prompt(topic, style)
-            image_bytes, provider, actual_model_id = _generate_with_fallback(
-                mode="create",
-                prompt=prompt,
-                size=size,
-                quality=quality,
+            with metering_metadata(
+                stage="image-generate",
+                mode=mode,
+                input_text=prompt,
                 negative_prompt=negative_prompt,
-            )
+                size=size,
+                topic=topic,
+            ):
+                image_bytes, provider, actual_model_id = _generate_with_fallback(
+                    mode="create",
+                    prompt=prompt,
+                    size=size,
+                    quality=quality,
+                    negative_prompt=negative_prompt,
+                )
         validate_image_bytes(image_bytes, stage="base")
         return {"imageB64": image_bytes, "source": "ai_generated", "provider": provider, "modelId": actual_model_id}
 

@@ -686,6 +686,61 @@ export type SocialDashboardStats = {
   }>;
 };
 
+export type AIImageActivityEvent = {
+  id: string;
+  createdAt: string;
+  kind: "text" | "image";
+  operation: string;
+  provider: string;
+  modelId: string;
+  status: string;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  quantity: number;
+  estimatedCostUsd?: number | null;
+  pricingStatus?: string | null;
+  stage?: string | null;
+  inputText?: string | null;
+  outputText?: string | null;
+  prompt?: string | null;
+  negativePrompt?: string | null;
+  mode?: string | null;
+  size?: string | null;
+  slideId?: string | null;
+  platform?: string | null;
+};
+
+export type AIImageActivitySession = {
+  requestId: string;
+  operation: string;
+  startedAt: string;
+  creativeSetId?: string | null;
+  clientRequestId?: string | null;
+  imageCalls: number;
+  textCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  events: AIImageActivityEvent[];
+};
+
+export type AIImageActivityReport = {
+  days: number;
+  currency: "USD";
+  costBasis: "configured_estimate";
+  summary: {
+    sessions: number;
+    imageProviderCalls: number;
+    textProviderCalls: number;
+    estimatedCostUsd: number;
+  };
+  sessions: AIImageActivitySession[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
 export type SocialActivityItem = {
   id: string;
   action: string;

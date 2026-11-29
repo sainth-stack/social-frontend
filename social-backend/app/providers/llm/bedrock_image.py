@@ -10,7 +10,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
 from app.providers.llm.bedrock_client import get_bedrock_runtime_client
-from app.providers.llm.metering import provider_request_id_from_exc, record_provider_usage
+from app.providers.llm.metering import (
+    provider_request_id_from_exc,
+    record_provider_usage,
+    set_metering_metadata,
+    set_provider_io_metadata,
+)
 from app.providers.llm.model_selection import (
     SUPPORTED_IMAGE_MODEL_IDS,
     current_models,
@@ -119,9 +124,21 @@ def _friendly_invoke_error(exc: Exception, *, model: str, region: str) -> Runtim
     return RuntimeError(f"Bedrock image generation failed ({region}, {model}): {exc}")
 
 
+def _image_input_text(body: dict[str, Any]) -> str:
+    prompt = body.get("prompt") or body.get("text_prompts") or ""
+    if isinstance(prompt, list):
+        prompt = " ".join(str(chunk) for chunk in prompt)
+    negative = body.get("negative_prompt") or body.get("negative_text") or ""
+    text = str(prompt).strip()
+    if negative:
+        text = f"{text}\n\nNegative: {negative}".strip()
+    return text[:12000]
+
+
 def _invoke_raw(body: dict[str, Any], *, model_id: str, region: Optional[str] = None) -> list[str]:
     region = region or image_region(model_id)
     runtime = get_bedrock_runtime_client(region_name=region)
+    set_provider_io_metadata(input_text=_image_input_text(body))
     try:
         response = runtime.invoke_model(
             modelId=model_id,
@@ -130,6 +147,7 @@ def _invoke_raw(body: dict[str, Any], *, model_id: str, region: Optional[str] = 
             accept="application/json",
         )
     except Exception as exc:
+        set_provider_io_metadata(output_text=exc.__class__.__name__)
         record_provider_usage(
             kind="image", model_id=model_id, region=region, status="error", quantity=0,
             provider_request_id=provider_request_id_from_exc(exc),
@@ -150,13 +168,21 @@ def _invoke_raw(body: dict[str, Any], *, model_id: str, region: Optional[str] = 
             raise ValueError("Invalid image finish reasons")
         reasons = [reason for reason in raw_reasons if reason]
         returned_images = [image for image in images if isinstance(image, str) and image] if isinstance(images, list) else []
-    except Exception:
+    except Exception as exc:
+        set_provider_io_metadata(output_text=exc.__class__.__name__)
         record_provider_usage(kind="image", model_id=model_id, region=region,
                               status="error", quantity=0, provider_request_id=provider_request_id)
         raise
+    status = "filtered" if reasons else ("success" if returned_images and len(returned_images) == len(images) else "error")
+    if status == "success":
+        set_provider_io_metadata(output_text=f"{len(returned_images)} image(s) returned")
+    elif reasons:
+        set_provider_io_metadata(output_text="; ".join(map(str, reasons))[:12000])
+    else:
+        set_provider_io_metadata(output_text="no images returned")
     record_provider_usage(
         kind="image", model_id=model_id, region=region,
-        status="filtered" if reasons else ("success" if returned_images and len(returned_images) == len(images) else "error"),
+        status=status,
         quantity=len(returned_images), provider_request_id=provider_request_id,
     )
     if reasons or not images or not all(isinstance(img, str) and img for img in images):

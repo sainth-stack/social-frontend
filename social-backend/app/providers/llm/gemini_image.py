@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from app.core.config import settings
 from app.providers.llm.bedrock_image import ImageProviderError
-from app.providers.llm.metering import record_provider_usage
+from app.providers.llm.metering import record_provider_usage, set_metering_metadata
 from app.providers.llm.model_selection import (
     DEFAULT_GEMINI_IMAGE_MODEL_ID,
     GEMINI_IMAGE_MODEL_IDS,
@@ -159,11 +159,14 @@ def generate_text_to_image(
     model_id = _model_id()
     from google.genai import types
 
+    full_prompt = _prompt_with_negatives(prompt, negative_prompt)
+    set_metering_metadata(input_text=full_prompt)
+
     try:
         with _make_client() as client:
             response = client.models.generate_content(
                 model=model_id,
-                contents=_prompt_with_negatives(prompt, negative_prompt),
+                contents=full_prompt,
                 config=types.GenerateContentConfig(
                     response_modalities=["IMAGE"],
                     image_config=_image_config(width, height),
@@ -172,30 +175,43 @@ def generate_text_to_image(
     except ImageProviderError:
         raise
     except Exception as exc:
+        set_metering_metadata(output_text=str(exc)[:12000])
         record_provider_usage(
             kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="error",
             quantity=0, provider="gemini",
         )
         message = str(exc).lower()
         logger.warning("Gemini text-to-image failed model=%s error=%s: %s", model_id, type(exc).__name__, exc)
-        if "safety" in message or "blocked" in message or "filter" in message:
-            raise ImageProviderError("IMAGE_PROVIDER_FILTERED", "Gemini blocked this image prompt") from exc
+        if "api_key_service_blocked" in message or "generativelanguage.googleapis.com" in message and "blocked" in message:
+            raise ImageProviderError(
+                "IMAGE_PROVIDER_FAILED",
+                "Gemini API key cannot call Generative Language API — enable the API on your GCP project "
+                "and allow it on the key, or create a new key in AI Studio.",
+            ) from exc
+        if "outstanding balance" in message or ("403" in message and "permission_denied" in message):
+            raise ImageProviderError("IMAGE_PROVIDER_RATE_LIMITED",
+                "Gemini API key billing hold — the account has a pending balance. "
+                "Resolve at https://aistudio.google.com/billing or use a GCP project key (AIzaSy...) instead of an Express key (AQ.).") from exc
         if "402" in message or "prepayment" in message or "credits are depleted" in message:
             raise ImageProviderError("IMAGE_PROVIDER_RATE_LIMITED", "Gemini prepaid credits depleted. Add credits at https://aistudio.google.com/projects") from exc
         if "429" in message or "quota" in message or "resource_exhausted" in message:
             raise ImageProviderError("IMAGE_PROVIDER_RATE_LIMITED", f"Gemini quota exceeded for {model_id}. Add credits at https://aistudio.google.com/projects") from exc
         if "404" in message or "not found" in message or "not_found" in message:
             raise ImageProviderError("IMAGE_PROVIDER_FAILED", f"Gemini model '{model_id}' not found — check GEMINI_IMAGE_MODEL_ID in .env") from exc
+        if "safety" in message or "filter" in message or ("blocked" in message and "content" in message):
+            raise ImageProviderError("IMAGE_PROVIDER_FILTERED", "Gemini blocked this image prompt") from exc
         raise ImageProviderError("IMAGE_PROVIDER_FAILED", f"Gemini image generation failed: {exc}") from exc
 
     try:
         image = _extract_image_bytes(response)
     except ImageProviderError as exc:
+        set_metering_metadata(output_text=str(exc)[:12000])
         record_provider_usage(
             kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="filtered" if exc.code == "IMAGE_PROVIDER_FILTERED" else "error",
             quantity=0, provider="gemini",
         )
         raise
+    set_metering_metadata(output_text=f"Image generated ({len(image)} bytes)")
     record_provider_usage(
         kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="success",
         quantity=1, provider="gemini",
@@ -220,6 +236,10 @@ def generate_image_variation(
 
     mime = "image/png" if source_image_bytes[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
     image_part = types.Part.from_bytes(data=source_image_bytes, mime_type=mime)
+    set_metering_metadata(
+        input_text=f"[source image {len(source_image_bytes)} bytes]\n\n{prompt[:12000]}",
+        mode="edit",
+    )
     try:
         with _make_client() as client:
             response = client.models.generate_content(
@@ -233,12 +253,17 @@ def generate_image_variation(
     except ImageProviderError:
         raise
     except Exception as exc:
+        set_metering_metadata(output_text=str(exc)[:12000])
         record_provider_usage(
             kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="error",
             quantity=0, provider="gemini",
         )
         message = str(exc).lower()
         logger.warning("Gemini image-variation failed model=%s error=%s: %s", model_id, type(exc).__name__, exc)
+        if "outstanding balance" in message or ("403" in message and "permission_denied" in message):
+            raise ImageProviderError("IMAGE_PROVIDER_RATE_LIMITED",
+                "Gemini API key billing hold — the account has a pending balance. "
+                "Resolve at https://aistudio.google.com/billing or use a GCP project key.") from exc
         if "402" in message or "prepayment" in message or "credits are depleted" in message:
             raise ImageProviderError("IMAGE_PROVIDER_RATE_LIMITED", "Gemini prepaid credits depleted. Add credits at https://aistudio.google.com/projects") from exc
         if "429" in message or "quota" in message or "resource_exhausted" in message:
@@ -246,12 +271,14 @@ def generate_image_variation(
         raise ImageProviderError("IMAGE_PROVIDER_FAILED", f"Gemini image edit failed: {exc}") from exc
     try:
         image = _extract_image_bytes(response)
-    except ImageProviderError:
+    except ImageProviderError as exc:
+        set_metering_metadata(output_text=str(exc)[:12000])
         record_provider_usage(
             kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="error",
             quantity=0, provider="gemini",
         )
         raise
+    set_metering_metadata(output_text=f"Image generated ({len(image)} bytes)")
     record_provider_usage(
         kind="image", model_id=model_id, region=GEMINI_IMAGE_REGION, status="success",
         quantity=1, provider="gemini",

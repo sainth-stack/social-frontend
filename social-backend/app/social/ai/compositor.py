@@ -374,6 +374,8 @@ def compose_creative(
     lockup_logo: bool = False,
     theme: str = "dark",
 ) -> bytes:
+    if copy and sum(len(value) for value in (copy.headline, copy.subtext, copy.cta)) > 12000:
+        raise ValueError("Overlay copy cannot fit safely; provide no more than 12000 characters")
     if layout == "split_banner":
         return _compose_split_banner(
             image_bytes, width=width, height=height, copy=copy,
@@ -382,8 +384,6 @@ def compose_creative(
         )
     if not isinstance(width, int) or not isinstance(height, int) or min(width, height) < 64 or max(width, height) > 8192 or width * height > 32_000_000:
         raise ValueError("Output dimensions must be between 64 and 8192 pixels within 32 megapixels")
-    if copy and sum(len(value) for value in (copy.headline, copy.subtext, copy.cta)) > 12000:
-        raise ValueError("Overlay copy cannot fit safely; provide no more than 12000 characters")
     from app.social.ai.image_quality import validate_image_content, validate_image_bytes
 
     decoded = decode_image(image_bytes)

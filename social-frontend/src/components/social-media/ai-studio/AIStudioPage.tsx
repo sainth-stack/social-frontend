@@ -1187,7 +1187,9 @@ function GenerateTab({
       logoPosition: saasBanner ? "top-left" : logoPosition,
       useBrand: true,
       visualTreatment: quoteCard || saasBanner ? "campaign_hero" : "minimal",
-      ...(concept ? { concept } : {}),
+      // Only pass concept when the user explicitly typed their own art direction.
+      // Otherwise let the backend art_direct() LLM generate the proper scene.
+      ...(imagePromptEdited.current && concept ? { concept } : {}),
       productAssetId: !list?.length && selectedImageType.id === "product" ? readyReference?.assetId : undefined,
     };
     const sameRequest = request.requestId === creativeRequest?.requestId;

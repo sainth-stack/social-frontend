@@ -325,11 +325,14 @@ def build_system_prompt(
         "Plain text only — no markdown headings, no ## or ** formatting.\n"
         "Return ONLY valid JSON: "
         '{"caption":"...","hashtags":["tag"],"first_comment":"","imagePrompt":"..."}\n'
-        "imagePrompt: 15-40 words, one specific visual that expresses THIS brief's core message. "
-        "Do not use an em dash, an en dash, or a double hyphen in imagePrompt. "
-        "Name concrete objects, setting and camera angle. Do not default to a desk, laptop, mug, notebook or plant scene, "
-        "and do not show a person working. Use people only when the brief is about hiring, a team, customers or an event. "
-        "No text, logos or UI in the image.\n"
+        "imagePrompt: 30-60 words. Write a photorealistic scene description suitable for a LinkedIn/Facebook banner image. "
+        "Name the subject, the specific setting, the camera angle, and the lighting quality. "
+        "Do not use an em dash, an en dash, or a double hyphen. "
+        "For B2B or business topics: choose either (a) two professionals collaborating at a modern table with laptops and documents, "
+        "natural window light, or (b) a close-up editorial workspace scene — open laptop, ceramic mug, clean desk, soft daylight. "
+        "For product or brand topics: show the product or its core benefit as a physical scene. "
+        "Use people only when the brief is explicitly about attracting clients, hiring, team, or events. "
+        "Scene must be bright and inviting. No dark lighting, no stage, no podium. No text, logos or UI in the image.\n"
         "No markdown fences."
     )
 

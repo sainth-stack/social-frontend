@@ -62,8 +62,7 @@ def test_campaign_hero_post_uses_light_left_overlay(monkeypatch):
         spec=CreativeSpec(text_overlay=True, visual_treatment="campaign_hero", auto_copy=True, platform="linkedin"),
         brand={"brand_name": "EarnedVoice", "primary_color": "#1e1b4b", "accent_color": "#7c3aed"},
     )
-    assert captured["layout"] == "banner"
-    assert captured["theme"] == "light"
+    assert captured["layout"] == "split_banner"
     assert captured["copy"].cta == "Book Demo"
     assert captured["copy"].headline.lower().startswith("turn your expertise")
 

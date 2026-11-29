@@ -744,7 +744,12 @@ def art_direct(
     is_quote = spec.format == "quote"
     wants_copy = _requests_copy(spec)
     allow_people = _allow_people_for_creative(topic, policy_brand, spec)
-    use_archetype_menu = _digital_brand_context(topic, policy_brand) and spec.format == "post" and not spec.product_scene
+    # For archetype/skill decisions, prefer the slide_prompt when it describes non-digital
+    # content (e.g., food slide on a software brand's carousel).  Prevents the SaaS filter
+    # from suppressing a food_drink skill when the actual visual is food.
+    _visual_for_digital = spec.slide_prompt if spec.slide_prompt else topic
+    _visual_is_digital = _digital_brand_context(_visual_for_digital, policy_brand)
+    use_archetype_menu = _visual_is_digital and spec.format == "post" and not spec.product_scene
     headline_rule = (
         "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
         if is_quote
@@ -782,7 +787,7 @@ def art_direct(
     # archetype drives the scene instead.
     _SaaS_SKILLS_ALLOWED = frozenset({"how_to_guide", "data_insight", "thought_leadership",
                                        "product_launch", "founder_story", "inspiration_quote"})
-    if skill and _digital_brand_context(topic, policy_brand) and skill.name not in _SaaS_SKILLS_ALLOWED:
+    if skill and _visual_is_digital and skill.name not in _SaaS_SKILLS_ALLOWED:
         skill = None
 
     brief_primary = (

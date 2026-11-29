@@ -218,6 +218,23 @@ def _is_attract_campaign(topic: str, brand: dict) -> bool:
     )
 
 
+def _allow_people_for_creative(topic: str, brand: dict, spec: "CreativeSpec") -> bool:
+    """Single source of truth: should this creative allow people in the image?
+
+    True when:
+    - Campaign hero banner with attract/B2B framing  → professionals collaborating
+    - Brief explicitly names hiring, customers, team, etc.
+
+    False for all other SaaS/digital contexts (no generic stock people).
+    Non-digital brands always return False here (they handle people via visual skills).
+    """
+    if not _digital_brand_context(topic, brand):
+        return False  # non-SaaS: visual skill system decides
+    if _is_campaign_hero(spec) and _is_attract_campaign(topic, brand):
+        return True  # e.g. EarnedVoice "attract the right business"
+    return False
+
+
 @dataclass
 class CreativeSpec:
     format: str = "post"
@@ -715,14 +732,10 @@ def art_direct(
     language = brand.get("primary_language") or "en"
     is_quote = spec.format == "quote"
     wants_copy = _requests_copy(spec)
+    allow_people = _allow_people_for_creative(topic, policy_brand, spec)
     archetype_key: Optional[str] = None
     if _digital_brand_context(topic, policy_brand) and spec.format == "post" and not spec.product_scene:
-        # For campaign-hero attract/B2B briefs show two professionals collaborating;
-        # for all other SaaS posts use the standard product/workspace archetypes.
-        if _is_campaign_hero(spec) and _is_attract_campaign(topic, policy_brand):
-            archetype_key = "people_collab"
-        else:
-            archetype_key = pick_archetype(recent_subjects)
+        archetype_key = "people_collab" if allow_people else pick_archetype(recent_subjects)
     headline_rule = (
         "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
         if is_quote
@@ -884,13 +897,12 @@ def art_direct(
     data: dict[str, Any] = _parse_json_content(_message_text(response.choices[0].message))
     concept = positive_concept(_concept_from_data(data, topic))
     concept = _fix_product_concept_type(concept)
-    # Strip people from SaaS concepts unless the brief explicitly allows them.
-    # Exception: campaign-hero attract briefs are designed to show professionals collaborating.
+    # Strip people from SaaS concepts unless the central policy allows them.
     if (
         _digital_brand_context(topic, policy_brand)
         and concept.concept_type == "people"
         and not _brief_allows_people(topic, concept)
-        and not (_is_campaign_hero(spec) and _is_attract_campaign(topic, policy_brand))
+        and not allow_people
     ):
         concept = replace(concept, concept_type="place")
 
@@ -1277,8 +1289,13 @@ def render_creative_variants(
         copy = OverlayCopy(**spec.render_recipe["copy"])
     elif base_image is None and spec.concept_override:
         concept = _concept_from_override(spec.concept_override, topic)
+        # Reject generic stock concepts. For people concepts: only reject for SaaS brands
+        # unless the creative policy explicitly allows people (attract/B2B campaign).
+        people_allowed = _allow_people_for_creative(topic, policy_brand, spec)
         if _is_stock_visual_subject(concept.subject) or (
-            _is_person_heavy_subject(concept.subject) and _digital_brand_context(topic, policy_brand)
+            _is_person_heavy_subject(concept.subject)
+            and _digital_brand_context(topic, policy_brand)
+            and not people_allowed
         ):
             logger.info("Ignoring stock or person-heavy override; using art direction from brief")
             concept = None
@@ -1373,7 +1390,7 @@ def render_creative_variants(
                     negative_prompt=(
                         None if campaign_ad
                         else ", ".join(filter(None, [negative_prompt, "people, faces, human figures, founders"]))
-                        if _digital_brand_context(topic, brand)
+                        if _digital_brand_context(topic, brand) and not _allow_people_for_creative(topic, policy_brand, spec)
                         else negative_prompt
                     ),
                 )
@@ -1414,10 +1431,9 @@ def render_creative_variants(
 
     logo_ok = bool(spec.include_logo and logo_bytes and load_logo(logo_bytes, 64, 64) is not None)
     use_lockup = spec.brand_lockup and _is_campaign_hero(spec) and spec.use_brand and bool(brand.get("brand_name")) and not wants_copy
-    gemini_banner = campaign_ad and provider_by_image.get(id(base_image)) == "gemini"
-    # Gemini banners: compositor builds the white left panel + crisp text.
-    # Other campaign banners: light-theme gradient overlay on the full image.
-    compose_layout = "split_banner" if gemini_banner else ("banner" if campaign_ad else fmt)
+    # Layout is driven by visual treatment, not by which image provider ran.
+    # campaign_hero always uses split_banner (white left panel + photo right panel).
+    compose_layout = "split_banner" if campaign_ad else fmt
     results: dict[str, CreativeResult] = {}
     report_image_stage("format")
     for platform in platforms:
@@ -1437,7 +1453,7 @@ def render_creative_variants(
             brand_name=str(brand.get("brand_name") or "").strip() or None,
             brand_tagline=str(brand.get("tagline") or "").strip() or None,
             lockup_logo=logo_ok,
-            theme="light" if campaign_ad and not gemini_banner else "dark",
+            theme="dark",
         )
         validate_image_bytes(image, stage="export")
         results[platform] = CreativeResult(

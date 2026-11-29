@@ -1237,7 +1237,7 @@ function GenerateTab({
       logoPosition: saasBanner ? "top-left" : logoPosition,
       useBrand: true,
       visualTreatment: quoteCard || saasBanner ? "campaign_hero" : "minimal",
-      ...(saasBanner && !imagePromptEdited.current ? {} : concept ? { concept } : {}),
+      ...(concept ? { concept } : {}),
       productAssetId: !list?.length && selectedImageType.id === "product" ? readyReference?.assetId : undefined,
     };
     const sameRequest = request.requestId === creativeRequest?.requestId;

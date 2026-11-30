@@ -16,7 +16,7 @@ def test_build_ad_prompt_includes_exact_headline():
         brand_name="EarnedVoice",
         brand_hex="#6D28D9",
         copy=copy,
-        scene_key="desk_three_quarter",
+        scene="a slim laptop at a three-quarter angle on a sunlit oak desk, ceramic mug and notebook beside it",
         ratio="1:1",
         has_logo=False,
         has_screenshot=False,
@@ -24,6 +24,7 @@ def test_build_ad_prompt_includes_exact_headline():
     assert "Turn Expertise Into Influence" in prompt
     assert "Book Demo" in prompt
     assert "No people" in prompt
+    assert "sunlit oak desk" in prompt  # the LLM-written scene is injected verbatim
     assert "line icons" not in prompt.lower()
     assert "feature row" not in prompt.lower()
 
@@ -46,7 +47,7 @@ def test_build_ad_prompt_reserves_logo_when_has_logo():
         brand_name="EarnedVoice",
         brand_hex="#1E3A5F",
         copy=copy,
-        scene_key="window_workspace",
+        scene="a bright airy desk by a large window with shelves and plants softly blurred behind",
         ratio="1:1",
         has_logo=True,
         has_screenshot=False,
@@ -68,13 +69,20 @@ def test_paste_logo_stays_inside_frame():
     assert composed.size == (1200, 627)
 
 
-def test_text_score_penalizes_model_drawn_logo_when_reserved():
+def test_text_score_ignores_model_drawn_brand_mark():
+    # A model-drawn brand mark no longer hard-fails the attempt; the real logo is
+    # composited afterwards, so we only score the rendered copy.
     read = {"headline": "Expertise Wins", "cta": "Book Demo", "brandMark": True}
     copy = ad_creative.AdCopy(headline="Expertise Wins", cta="Book Demo")
-    assert ad_creative.text_score(read, copy, logo_reserved=True) == 0.4
+    assert ad_creative.text_score(read, copy) >= ad_creative.AD_MIN_TEXT_SCORE
 
 
-def test_pick_scene_varies():
-    first = ad_creative.pick_scene(())
-    second = ad_creative.pick_scene([f"scene {first}"])
-    assert first in ad_creative.AD_SCENES
+def test_text_score_penalizes_wrong_headline():
+    read = {"headline": "Totally Different Words", "cta": "Book Demo"}
+    copy = ad_creative.AdCopy(headline="Expertise Wins", cta="Book Demo")
+    assert ad_creative.text_score(read, copy) < ad_creative.AD_MIN_TEXT_SCORE
+
+
+def test_scene_slug_is_short_label():
+    slug = ad_creative.scene_slug("A slim laptop at a three-quarter angle on a sunlit oak desk")
+    assert slug == "a_slim_laptop_at"

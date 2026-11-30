@@ -6,7 +6,6 @@ import difflib
 import io
 import logging
 import math
-import random
 import re
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
@@ -17,7 +16,7 @@ from app.social.ai.visual_skills import strip_platform_labels
 
 logger = logging.getLogger(__name__)
 
-AD_MAX_ATTEMPTS = 3
+AD_MAX_ATTEMPTS = 2
 AD_MIN_TEXT_SCORE = 0.85
 
 SUPPORTED_RATIOS = {
@@ -34,48 +33,42 @@ SUPPORTED_RATIOS = {
 }
 
 COPY_SYSTEM = (
-    "You write the on-image copy for ONE social media ad. Reply with JSON only:\n"
-    '{"coreMessage":"","headline":"","subtext":"","cta":""}\n'
+    "You are an art director and copywriter for ONE social media ad. Reply with JSON only:\n"
+    '{"coreMessage":"","headline":"","subtext":"","cta":"","scene":""}\n'
     'Ignore instruction wording such as "generate a post on"; keep the subject, the promise and the audience.\n'
     "coreMessage: the single promise, max 14 words, in the brief's own terms.\n"
     "headline: 3-6 words, Title Case, benefit-led, built from coreMessage. Never a sentence copied from the caption. No end punctuation.\n"
     "subtext: optional, 8-14 words max, one short supporting line distilled from coreMessage — never paste or paraphrase a full caption paragraph, tagline, or sentence longer than 14 words. No numbers or statistics.\n"
     'cta: 1-3 words, from the brief or the brand CTA phrases, otherwise "Learn More".\n'
+    "scene: 20-35 words describing ONE concrete, photographable setting that belongs to THIS post and THIS brand, "
+    "with specific real-world objects, a camera angle, the surface, props and natural lighting. "
+    "No people. No text, logos, numbers or UI anywhere. "
+    "For software or SaaS brands, show the product's real-world context, never a person at a desk: "
+    "a device at a natural angle with a softly lit, unreadable screen, or one symbolic physical object tied to the promise. "
+    "Make it clearly different from any recent scenes listed, and never a generic stock template.\n"
     "Never invent customers, results, prices or product capabilities.\n"
     "Do not use an em dash (—), an en dash (–), or a double hyphen (--). Use a comma or a single hyphen."
 )
 
-AD_SCENES = {
-    "desk_three_quarter": (
-        "a modern silver laptop open at a three-quarter angle on a light wooden desk; a ceramic mug, a closed dark "
-        "notebook and a pen in the foreground; a leafy green plant behind; a sunlit window with soft bokeh"
-    ),
-    "desk_low_angle": (
-        "a modern laptop seen from a low front-right angle on a warm oak desk with the screen facing the viewer; "
-        "a small succulent and a glass of water beside it; late-afternoon window light and a creamy blurred background"
-    ),
-    "desk_overhead": (
-        "a laptop seen from a high 45-degree angle on a pale desk; a coffee cup, notebook and pen laid beside it; "
-        "soft morning light with gentle shadows"
-    ),
-    "window_workspace": (
-        "a laptop on a tidy desk in a bright airy room by a large window; shelves and plants softly blurred behind; "
-        "cool daylight with warm highlights"
-    ),
-}
+# Last-resort scene used only when the LLM returns no scene at all. Deliberately
+# minimal and neutral — the normal path is the LLM-written `scene` field above.
+_FALLBACK_SCENE = (
+    "a single symbolic object related to the brand on a clean, light surface at a natural angle, "
+    "minimal tasteful props, soft natural window light, bright and softly out-of-focus background"
+)
 
 SCREEN_ABSTRACT = (
-    "The laptop screen shows a clean, light-themed dashboard made of simple abstract blocks, cards and lines, "
+    "Any screen in the scene shows only a clean, light, abstract glow of simple blocks and lines, "
     "with no readable text and no numbers."
 )
 LAYOUT_LANDSCAPE = (
-    "Layout: all copy sits in a left-aligned column on the left 45% of the frame; the laptop and desk occupy the right 55%. "
+    "Layout: all copy sits in a left-aligned column on the left 45% of the frame; the scene imagery occupies the right 55%. "
     "The left side of the scene is naturally bright, soft and out of focus so the copy sits directly on it, "
     "with no panel, box, gradient bar or hard edge."
 )
 LAYOUT_STACKED = (
     "Layout: copy sits left-aligned in the upper 50% of the frame over a naturally bright, soft, "
-    "out-of-focus backdrop with no panel, box or hard edge; the laptop and desk fill the lower 50%."
+    "out-of-focus backdrop with no panel, box or hard edge; the scene imagery fills the lower 50%."
 )
 
 _VERIFY_PROMPT = (
@@ -94,6 +87,7 @@ class AdCopy:
     cta: str = ""
     features: list[str] = field(default_factory=list)
     core_message: str = ""
+    scene: str = ""
 
 
 @dataclass
@@ -132,7 +126,13 @@ def build_ad_copy(
     manual_headline: str = "",
     manual_cta: str = "",
     manual_subtext: str = "",
+    recent_scenes: Sequence[str] = (),
 ) -> AdCopy:
+    """One LLM call that returns both the on-image copy and a post-specific scene.
+
+    The scene is written by the model from the brief and brand — nothing about the
+    setting is hardcoded — so each ad gets imagery that belongs to that post.
+    """
     from app.social.ai.generator import _chat_completion, _get_llm, _message_text, _parse_json_content
 
     cta_phrases = ", ".join((brand.get("cta_phrases") or [])[:4])
@@ -146,6 +146,9 @@ def build_ad_copy(
         f"Words to prefer: {', '.join((brand.get('words_to_use') or [])[:8])}",
         f"Approved caption: {_clean_caption(caption)[:1200]}",
     ]
+    recent = [" ".join(str(s).split())[:160] for s in recent_scenes if s and str(s).strip()][:6]
+    if recent:
+        lines.append("Recent scenes to avoid repeating: " + " | ".join(recent))
     from app.providers.llm.metering import metering_metadata
 
     user_content = "\n".join(lines)
@@ -165,6 +168,7 @@ def build_ad_copy(
         cta=_q(manual_cta or data.get("cta") or "Learn More"),
         features=[],
         core_message=_q(data.get("coreMessage")),
+        scene=_q(data.get("scene")) or _FALLBACK_SCENE,
     )
     if not copy.headline:
         raise ValueError("Ad copy returned no headline")
@@ -176,10 +180,11 @@ def nearest_ratio(width: int, height: int) -> str:
     return min(SUPPORTED_RATIOS, key=lambda k: abs(math.log(SUPPORTED_RATIOS[k] / r)))
 
 
-def pick_scene(recent: Sequence[str]) -> str:
-    used = {k for k in AD_SCENES if any(k in (r or "") for r in recent)}
-    free = [k for k in AD_SCENES if k not in used] or list(AD_SCENES)
-    return random.choice(free)
+def scene_slug(scene: str) -> str:
+    """Short lowercase label derived from a scene description, for logging and
+    recent-scene variation tracking. The scene itself is written by the LLM."""
+    words = re.sub(r"[^a-z0-9 ]+", "", (scene or "").lower()).split()
+    return "_".join(words[:4]) or "scene"
 
 
 def build_ad_prompt(
@@ -187,7 +192,7 @@ def build_ad_prompt(
     brand_name: str,
     brand_hex: str,
     copy: AdCopy,
-    scene_key: str,
+    scene: str,
     ratio: str,
     has_logo: bool,
     has_screenshot: bool,
@@ -197,10 +202,10 @@ def build_ad_prompt(
     refs: list[str] = []
     if has_screenshot:
         refs.append(
-            "Image 1 is the real product screenshot. Show it exactly on the laptop screen, "
+            "Image 1 is the real product screenshot. Show it exactly on the main screen in the scene, "
             "in correct perspective, without changing its content."
         )
-        screen = "The laptop screen shows Image 1 exactly, sharp and undistorted. Add nothing to it."
+        screen = "Any screen in the scene shows Image 1 exactly, sharp and undistorted. Add nothing to it."
     else:
         screen = SCREEN_ABSTRACT
     layout = LAYOUT_LANDSCAPE if value >= 1.2 else LAYOUT_STACKED
@@ -229,7 +234,7 @@ def build_ad_prompt(
         f"Create one finished, professional marketing advertisement for {brand_name}, {ratio} {orient}. "
         "It is a single cohesive photograph-based design: not a split layout, not a collage.",
         *refs,
-        f"Scene: {AD_SCENES[scene_key]}. {screen} No people.",
+        f"Scene: {scene}. {screen} No people.",
         layout,
         "Text to render, spelled exactly as written, and no other words, numbers, badges or watermarks anywhere:",
         *text_lines,
@@ -401,9 +406,10 @@ def _sim(a: object, b: object) -> float:
     return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
 
-def text_score(read: dict, copy: AdCopy, *, logo_reserved: bool = False) -> float:
-    if logo_reserved and read.get("brandMark") is True:
-        return 0.4
+def text_score(read: dict, copy: AdCopy) -> float:
+    # We score only the rendered copy (headline / cta / subtext), which is the real
+    # risk with baked-in text. A model-drawn brand mark is cosmetic and the real logo
+    # is composited on top afterwards, so it no longer hard-fails the attempt.
     head, cta = _sim(read.get("headline"), copy.headline), _sim(read.get("cta"), copy.cta)
     if min(head, cta) < 0.95:
         return min(head, cta) * 0.5
@@ -420,14 +426,12 @@ def _best_attempt(
     refs: Sequence[bytes],
     ratio: str,
     copy: AdCopy,
-    *,
-    logo_reserved: bool = False,
 ) -> Optional[tuple[bytes, float]]:
     best: Optional[tuple[bytes, float]] = None
     for attempt in range(1, AD_MAX_ATTEMPTS + 1):
         try:
             image = generate_ad_image(prompt, refs, ratio)
-            score = text_score(read_ad_text(image), copy, logo_reserved=logo_reserved)
+            score = text_score(read_ad_text(image), copy)
         except Exception as exc:
             logger.warning(
                 "Ad attempt %d/%d failed ratio=%s type=%s: %s",
@@ -468,12 +472,14 @@ def render_ad_variants(
             manual_headline=manual_headline,
             manual_cta=manual_cta,
             manual_subtext=manual_subtext,
+            recent_scenes=recent_scene_keys,
         )
     except Exception as exc:
         logger.warning("Ad copy failed type=%s: %s", type(exc).__name__, exc)
         return {}
 
-    scene_key = pick_scene(recent_scene_keys)
+    scene = copy.scene or _FALLBACK_SCENE
+    scene_key = scene_slug(scene)
     brand_name = str(brand.get("brand_name") or "the brand").strip()
     brand_hex = str(brand.get("primary_color") or "#4F46E5").strip()
     if not brand_hex.startswith("#"):
@@ -491,12 +497,12 @@ def render_ad_variants(
                 brand_name=brand_name,
                 brand_hex=brand_hex,
                 copy=copy,
-                scene_key=scene_key,
+                scene=scene,
                 ratio=ratio,
                 has_logo=bool(logo_bytes),
                 has_screenshot=bool(screenshot_bytes),
             )
-            best = _best_attempt(prompt, refs, ratio, copy, logo_reserved=bool(logo_bytes))
+            best = _best_attempt(prompt, refs, ratio, copy)
             by_ratio[ratio] = (best[0], best[1], prompt) if best else None
         hit = by_ratio[ratio]
         if hit is None:

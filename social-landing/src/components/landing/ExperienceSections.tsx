@@ -4,6 +4,7 @@ import { SIGNUP_URL } from "@/content/site";
 import type { IllustrationKind } from "./ProductIllustration";
 import { WorkflowVisual } from "./WorkflowVisual";
 import { StudioDemo } from "./StudioDemo";
+import { Reveal } from "./Reveal";
 
 const journey = [
   { step: "01", label: "Plan", title: "Give the week a direction.", body: "Start with your business, audience and goal. Shape a seven-day plan you can make your own.", kind: "plan" },
@@ -13,17 +14,68 @@ const journey = [
 ] as const;
 
 export function ProductJourney() {
-  return <section id="how-it-works" className="section-y journey-section" aria-labelledby="journey-heading"><div className="container-page">
-    <div className="section-lead"><p className="eyebrow">How it works</p><h2 id="journey-heading" className="section-heading mt-4">One simple content workflow.</h2></div>
-    <ol className="journey-grid">{journey.map(item => <li key={item.step} className="journey-item"><div className="journey-step"><span>{item.step}</span>{item.label}</div><p>{item.step === "01" ? "Choose your audience, goal and content dates." : item.step === "02" ? "Create a draft with your brief and brand context." : item.step === "03" ? "Review each post and choose when it goes live." : "Use available post metrics to inform your next plan."}</p></li>)}</ol>
-  </div></section>;
+  return (
+    <section id="how-it-works" className="section-y journey-section" aria-labelledby="journey-heading">
+      <div className="container-page">
+        <Reveal className="section-lead">
+          <p className="eyebrow">How it works</p>
+          <h2 id="journey-heading" className="section-heading mt-4">One simple content workflow.</h2>
+        </Reveal>
+        <ol className="journey-grid">
+          {journey.map((item, i) => (
+            <Reveal
+              key={item.step}
+              as="li"
+              className="journey-item"
+              delay={(i * 100) as 0 | 100 | 200 | 300}
+            >
+              <div className="journey-step"><span>{item.step}</span>{item.label}</div>
+              <p>
+                {item.step === "01" ? "Choose your audience, goal and content dates."
+                  : item.step === "02" ? "Create a draft with your brief and brand context."
+                  : item.step === "03" ? "Review each post and choose when it goes live."
+                  : "Use available post metrics to inform your next plan."}
+              </p>
+            </Reveal>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
 }
 
 function Feature({ id, eyebrow, title, description, benefits, kind, reverse = false, tone = "brand", link, children, note }: { id: string; eyebrow: string; title: string; description: string; benefits: string[]; kind: IllustrationKind; reverse?: boolean; tone?: string; link?: { href: string; label: string }; children?: ReactNode; note?: string }) {
-  return <section id={id} className="section-y feature-section" aria-labelledby={`${id}-heading`}><div className={`container-page feature-layout ${reverse ? "feature-reverse" : ""}`}>
-    <div className="feature-copy"><p className="eyebrow">{eyebrow}</p><h2 id={`${id}-heading`} className="section-heading mt-4">{title}</h2><p className="section-intro mt-5">{description}</p><ul className="feature-benefits">{benefits.map(benefit => <li key={benefit}><Check className="size-4" aria-hidden="true" /><span>{benefit}</span></li>)}</ul>{link && <a href={link.href} className="feature-link">{link.label}<ArrowRight className="size-4" aria-hidden="true" /></a>}{children}</div>
-    <figure className={`feature-art feature-art-${tone}`}><WorkflowVisual kind={kind} /><figcaption>{note ?? "Illustrative workflow, not a screenshot · Example content"}</figcaption></figure>
-  </div></section>;
+  return (
+    <section id={id} className="section-y feature-section" aria-labelledby={`${id}-heading`}>
+      <div className={`container-page feature-layout ${reverse ? "feature-reverse" : ""}`}>
+        <Reveal direction={reverse ? "right" : "left"} className="feature-copy">
+          <p className="eyebrow">{eyebrow}</p>
+          <h2 id={`${id}-heading`} className="section-heading mt-4">{title}</h2>
+          <p className="section-intro mt-5">{description}</p>
+          <ul className="feature-benefits">
+            {benefits.map(benefit => (
+              <li key={benefit}><Check className="size-4" aria-hidden="true" /><span>{benefit}</span></li>
+            ))}
+          </ul>
+          {link && (
+            <a href={link.href} className="feature-link">
+              {link.label}<ArrowRight className="size-4" aria-hidden="true" />
+            </a>
+          )}
+          {children}
+        </Reveal>
+        <Reveal
+          as="figure"
+          direction={reverse ? "left" : "right"}
+          delay={150}
+          className={`feature-art feature-art-${tone}`}
+        >
+          <WorkflowVisual kind={kind} />
+          <figcaption>{note ?? "Illustrative workflow, not a screenshot · Example content"}</figcaption>
+        </Reveal>
+      </div>
+    </section>
+  );
 }
 
 export function CreationFeature() {

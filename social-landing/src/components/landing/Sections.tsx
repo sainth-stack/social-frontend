@@ -3,6 +3,7 @@ import { platforms, SIGNUP_URL } from "@/content/site";
 import { PlatformIcon } from "./Brand";
 import { StatusBadge } from "./Hero";
 import { StudioDemo } from "./StudioDemo";
+import { Reveal } from "./Reveal";
 
 function SectionHead({ eyebrow, title, body, center = false }: { eyebrow: string; title: string; body?: string; center?: boolean }) {
   return (
@@ -31,15 +32,19 @@ export function PlatformGrid() {
   return (
     <section id="platforms" aria-labelledby="platforms-heading" className="border-y bg-background py-10 md:py-12">
       <div className="container-page">
-        <h2 id="platforms-heading" className="text-center text-sm font-medium text-muted-foreground">Publish to your favourite channels.</h2>
-        <ul className="platform-ribbon mt-8">
-          {platforms.map((platform) => (
-            <li key={platform.id} className="platform-ribbon-item">
-              <PlatformIcon name={platform.name} color="var(--foreground)" size={46} />
-              <span>{platform.name}</span>
-            </li>
-          ))}
-        </ul>
+        <Reveal>
+          <h2 id="platforms-heading" className="text-center text-sm font-medium text-muted-foreground">
+            Publish to your favourite channels.
+          </h2>
+          <ul className="platform-ribbon mt-8">
+            {platforms.map((platform, i) => (
+              <li key={platform.id} className="platform-ribbon-item" style={{ transitionDelay: `${Math.min(i * 60, 360)}ms` }}>
+                <PlatformIcon name={platform.name} color="var(--foreground)" size={46} />
+                <span>{platform.name}</span>
+              </li>
+            ))}
+          </ul>
+        </Reveal>
       </div>
     </section>
   );

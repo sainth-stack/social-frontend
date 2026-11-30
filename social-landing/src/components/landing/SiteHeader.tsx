@@ -24,6 +24,7 @@ const navigationFeatures = featureLinks.map((feature) => ({
 
 export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [open, setOpen] = useState(false);
   const [featuresOpen, setFeaturesOpen] = useState(false);
   const featuresTrigger = useRef<HTMLButtonElement>(null);
@@ -66,7 +67,12 @@ export function SiteHeader() {
   }, []);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 8);
+      const { scrollTop, scrollHeight, clientHeight } = document.documentElement;
+      const total = scrollHeight - clientHeight;
+      setScrollProgress(total > 0 ? (scrollTop / total) * 100 : 0);
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -74,6 +80,13 @@ export function SiteHeader() {
 
   return (
     <header className={`site-header ${scrolled ? "site-header-scrolled" : ""}`}>
+      {scrollProgress > 0 && (
+        <div
+          className="scroll-progress-bar"
+          style={{ width: `${scrollProgress}%` }}
+          aria-hidden="true"
+        />
+      )}
       <div className="container-page flex h-20 items-center justify-between gap-4">
         <a href="#top" aria-label={`${brand.name} home`}><BrandLockup /></a>
 

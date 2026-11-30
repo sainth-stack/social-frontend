@@ -757,7 +757,7 @@ def art_direct(
     # from suppressing a food_drink skill when the actual visual is food.
     _visual_for_digital = spec.slide_prompt if spec.slide_prompt else topic
     _visual_is_digital = _digital_brand_context(_visual_for_digital, policy_brand)
-    use_archetype_menu = _visual_is_digital and spec.format == "post" and not spec.product_scene
+    saas_scene_guidance = _visual_is_digital and spec.format == "post" and not spec.product_scene
     headline_rule = (
         "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
         if is_quote
@@ -845,25 +845,24 @@ def art_direct(
         )
         if skill.avoid_extra:
             system_prompt += f"Typical items for avoid: {', '.join(skill.avoid_extra)}. "
-    if use_archetype_menu:
-        # Build the archetype menu. For attract/B2B campaigns include people_collab so the
-        # LLM can naturally choose a people-based scene; for other SaaS briefs exclude it.
-        archetype_options = _ARCHETYPES if allow_people else {
-            k: v for k, v in _ARCHETYPES.items() if k != "people_collab"
-        }
-        numbered = "\n".join(f"  {i}. {v}" for i, v in enumerate(archetype_options.values(), 1))
-        people_hint = (
-            "This campaign targets attracting new clients or partners — prefer a scene that includes people. "
-            if allow_people else ""
-        )
+    if saas_scene_guidance:
+        # No fixed scene menu — the LLM invents one concrete scene from the brief.
+        # For attract/B2B campaigns people are allowed; otherwise keep the SaaS
+        # product-context rule so it does not default to a person at a desk.
+        if allow_people:
+            system_prompt += (
+                "This campaign is about attracting clients or partners, so you may show real professionals "
+                "collaborating in a bright, modern workspace if it genuinely serves the promise, or instead show "
+                "the product's real-world context. Invent the single scene that best fits THIS brief. "
+            )
+        else:
+            system_prompt += (
+                "Invent ONE concrete real-world scene that fits THIS promise: a device at a natural angle with a "
+                "softly lit, unreadable screen, or one symbolic physical object tied to the core message, in a "
+                "bright modern setting. Do not default to a person at a desk, generic icons, floating app logos "
+                "or abstract circles. "
+            )
         system_prompt += (
-            f"{people_hint}"
-            "SCENE ARCHETYPE — choose the numbered option whose description best fits this brief's "
-            "core value proposition and use it as the basis for subject and setting:\n"
-            f"{numbered}\n"
-            "Adapt the chosen scene with details specific to this brand and brief. "
-            "Use only real-world descriptive words in subject and setting — never use option numbers or labels. "
-            "Do NOT invent generic icons, floating app logos, or abstract circles. "
             "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
             "Scene must be bright, modern and inviting. "
         )
@@ -1046,18 +1045,12 @@ def explore_concepts(
     if skill and not (digital and skill.name == "thought_leadership"):
         system_prompt += f"Hint for concept 1: {skill.subject_guide} "
     elif digital:
-        # Provide all SaaS archetypes as a numbered list; the LLM picks per concept.
-        # Key names are intentionally hidden to prevent them leaking into subject/setting fields.
-        numbered = " | ".join(
-            f"{i}. {v}" for i, v in enumerate(
-                (v for k, v in _ARCHETYPES.items() if k != "people_collab"), 1
-            )
-        )
+        # No fixed scene menu — each concept invents its own concrete SaaS scene.
         system_prompt += (
-            "SCENE ARCHETYPE MENU — for each concept pick the numbered option that best fits this brief; "
-            "adapt it with details specific to this brand. Options: "
-            f"{numbered}. "
-            "Use only real-world descriptive words in subject and setting — never write option numbers or labels. "
+            "For this software or SaaS brand, make the 3 concepts differ in scene type: a device at a natural "
+            "angle with a softly lit unreadable screen, one symbolic physical object tied to the message, an "
+            "editorial close-up of a real workspace detail, or a bright empty environment. "
+            "Use only real-world descriptive words in subject and setting. "
             "Do NOT invent generic icons, floating logos, or abstract circles. "
         )
     if spec.product_scene:

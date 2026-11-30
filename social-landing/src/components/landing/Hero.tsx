@@ -10,16 +10,36 @@ export function StatusBadge({ s }: { s: string }) {
 }
 
 export function Hero() {
-  return <section id="top" className="hero-section">
-    <div className="container-page hero-layout">
-      <div className="hero-copy">
-        <p className="eyebrow hero-audience">For founders, consultants and teams</p>
-        <h1><span className="hero-title-line">Your ideas.</span><span className="hero-title-line hero-title-accent">A week of content.</span></h1>
-        <p className="hero-description">Plan posts, create brand-guided AI drafts and publish to Instagram, Facebook and LinkedIn. One workspace. Your final say.</p>
-        <div className="hero-actions"><a href={SIGNUP_URL} className="btn btn-primary">Start free <ArrowRight className="size-4" aria-hidden="true" /></a><a href="#how-it-works" className="btn btn-outline">See how it works <ArrowDown className="size-4" aria-hidden="true" /></a></div>
-        <p className="hero-microcopy"><Check className="size-3.5 text-mint-foreground" />Free to start <span aria-hidden="true">·</span>No credit card <span aria-hidden="true">·</span>You choose what goes live</p>
+  return (
+    <section id="top" className="hero-section">
+      <div className="container-page hero-layout">
+        <div className="hero-copy">
+          <p className="eyebrow hero-audience hero-anim-eyebrow">For founders, consultants and teams</p>
+          <h1>
+            <span className="hero-title-line hero-anim-line1">Your ideas.</span>
+            <span className="hero-title-line hero-title-accent hero-anim-line2">A week of content.</span>
+          </h1>
+          <p className="hero-description hero-anim-desc">
+            Plan posts, create brand-guided AI drafts and publish to Instagram, Facebook and LinkedIn.
+            One workspace. Your final say.
+          </p>
+          <div className="hero-actions hero-anim-actions">
+            <a href={SIGNUP_URL} className="btn btn-primary">
+              Start free <ArrowRight className="size-4" aria-hidden="true" />
+            </a>
+            <a href="#how-it-works" className="btn btn-outline">
+              See how it works <ArrowDown className="size-4" aria-hidden="true" />
+            </a>
+          </div>
+          <p className="hero-microcopy hero-anim-micro">
+            <Check className="size-3.5 text-mint-foreground" />
+            Free to start <span aria-hidden="true">·</span>No credit card <span aria-hidden="true">·</span>You choose what goes live
+          </p>
+        </div>
+        <div className="hero-anim-orbit">
+          <SocialOrbit />
+        </div>
       </div>
-      <SocialOrbit />
-    </div>
-  </section>;
+    </section>
+  );
 }

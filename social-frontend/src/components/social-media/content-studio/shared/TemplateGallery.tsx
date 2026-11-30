@@ -50,6 +50,7 @@ export type TemplateGalleryItem = {
   category: string;
   description: string;
   thumbnailGradient: [string, string];
+  thumbnailUrl?: string;
   icon: string;
 };
 
@@ -139,14 +140,16 @@ export default function TemplateGallery<T extends TemplateGalleryItem>({
               )}
               <Box
                 sx={{
-                  height: 52,
-                  background: `linear-gradient(135deg, ${template.thumbnailGradient[0]}, ${template.thumbnailGradient[1]})`,
+                  height: 112,
+                  background: template.thumbnailUrl
+                    ? `center / cover no-repeat url("${template.thumbnailUrl}")`
+                    : `linear-gradient(135deg, ${template.thumbnailGradient[0]}, ${template.thumbnailGradient[1]})`,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                 }}
               >
-                <Icon sx={{ fontSize: 22, color: "rgba(255,255,255,0.9)" }} />
+                {!template.thumbnailUrl && <Icon sx={{ fontSize: 22, color: "rgba(255,255,255,0.9)" }} />}
               </Box>
               <Box sx={{ p: 0.875 }}>
                 <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, lineHeight: 1.2, mb: 0.25 }}>

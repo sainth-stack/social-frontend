@@ -821,6 +821,7 @@ def generate_image(
             visual_treatment=payload.visualTreatment,
             concept_override=payload.concept.model_dump() if payload.concept else None,
             product_asset_id=payload.productAssetId or None,
+            style_preset=payload.stylePreset or "auto",
         )
     with selected_models(models), metering_scope(db, workspace["id"], user["id"], "image"):
         return SocialMediaService(db).generate_image(

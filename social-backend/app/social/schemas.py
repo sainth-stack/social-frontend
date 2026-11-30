@@ -260,6 +260,7 @@ class BrandVoiceOut(BaseModel):
     primaryColor: Optional[str] = None
     accentColor: Optional[str] = None
     visualStyle: str = ""
+    visualStylePreset: str = "clean_professional"
     updatedAt: Optional[str] = None
 
 
@@ -280,6 +281,10 @@ class BrandVoiceUpdateRequest(BaseModel):
     primaryColor: Optional[str] = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
     accentColor: Optional[str] = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
     visualStyle: Optional[str] = Field(default=None, max_length=600)
+    visualStylePreset: Optional[str] = Field(
+        default=None,
+        pattern=r"^(minimal_elegant|bold_vibrant|warm_organic|luxury_premium|playful_fun|clean_professional)$",
+    )
 
 
 class UploadLogoResponse(BaseModel):
@@ -393,6 +398,10 @@ class GenerateImageRequest(BaseModel):
     productAssetId: Optional[str] = Field(default=None, max_length=64)
     userPrompt: Optional[str] = Field(default=None, max_length=8000)
     screenshotAssetId: Optional[str] = Field(default=None, max_length=64)
+    stylePreset: Optional[str] = Field(
+        default=None,
+        pattern=r"^(auto|minimal_elegant|bold_vibrant|warm_organic|luxury_premium|playful_fun|clean_professional)$",
+    )
 
 
 class ImageConceptsRequest(BaseModel):

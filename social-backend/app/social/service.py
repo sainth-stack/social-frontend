@@ -1247,6 +1247,8 @@ class SocialMediaService:
             updates["accent_color"] = payload.accentColor or None
         if payload.visualStyle is not None:
             updates["visual_style"] = " ".join(payload.visualStyle.split())
+        if payload.visualStylePreset is not None:
+            updates["visual_style_preset"] = payload.visualStylePreset
         for field, key in (("tones", "tones"), ("emojiUsage", "emoji_usage")):
             if field not in payload.model_fields_set and existing.get(key) is not None:
                 updates[key] = existing[key]
@@ -1887,6 +1889,7 @@ class SocialMediaService:
             "primary_color": row.get("primary_color"),
             "accent_color": row.get("accent_color"),
             "visual_style": row.get("visual_style") or "",
+            "visual_style_preset": row.get("visual_style_preset") or "clean_professional",
         }
 
     def _load_logo_bytes(self, workspace_id: str, logo_url: Optional[str] = None, key: Optional[str] = None) -> Optional[bytes]:
@@ -2103,6 +2106,7 @@ class SocialMediaService:
             primaryColor=row.get("primary_color"),
             accentColor=row.get("accent_color"),
             visualStyle=row.get("visual_style") or "",
+            visualStylePreset=row.get("visual_style_preset") or "clean_professional",
             updatedAt=_iso(row.get("updated_at")),
         )
 

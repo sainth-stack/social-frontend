@@ -155,6 +155,11 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
             "request_id": payload.requestId, "fingerprint": fingerprint,
             "request": payload.model_dump(mode="json"), "brand": brand, "logo_key": logo_key,
             "style": payload.style or settings.get("image_generation_style"),
+            "style_preset": (
+                payload.stylePreset
+                if payload.stylePreset and payload.stylePreset != "auto"
+                else brand.get("visual_style_preset") or "clean_professional"
+            ),
             "slides": slides, "platforms": platforms, "bases": {}, "items": [],
             "errors": [], "warnings": [], "status": "pending", "created_at": utcnow(), "updated_at": utcnow(),
         }
@@ -315,6 +320,7 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     series_style=(row["recipes"].get(row["slides"][0]["id"]) or {}).get("series", "") if index > 1 else "",
                     concept_override=payload.concept.model_dump() if payload.concept and single else None,
                     screenshot_asset_id=getattr(payload, "screenshotAssetId", None),
+                    style_preset=row.get("style_preset") or "clean_professional",
                 )
                 brief = payload.brief or ""
                 topic_text = payload.topic.strip()

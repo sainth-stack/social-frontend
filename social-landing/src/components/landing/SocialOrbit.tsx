@@ -8,9 +8,6 @@ import { BrandMark, PlatformIcon } from "./Brand";
 export function SocialOrbit() {
   const [paused, setPaused] = useState(false);
 
-  const available = platforms.filter((p) => p.status === "available");
-  const comingSoon = platforms.filter((p) => p.status === "coming-soon");
-
   return (
     <figure
       className="social-orbit"
@@ -18,19 +15,15 @@ export function SocialOrbit() {
       data-paused={paused}
     >
       <div className="orbit-stage">
-        {/* Background halo glow */}
         <div className="orbit-halo" aria-hidden="true" />
 
-        {/* Rings – outer → middle → inner dashed */}
-        <div className="orbit-ring orbit-ring-outer"  aria-hidden="true" />
+        <div className="orbit-ring orbit-ring-outer" aria-hidden="true" />
         <div className="orbit-ring orbit-ring-middle" aria-hidden="true" />
-        <div className="orbit-ring orbit-ring-inner"  aria-hidden="true" />
+        <div className="orbit-ring orbit-ring-inner" aria-hidden="true" />
 
-        {/* Traveller sparks that ride the rings */}
-        <div className="orbit-traveller"               aria-hidden="true"><span /></div>
+        <div className="orbit-traveller" aria-hidden="true"><span /></div>
         <div className="orbit-traveller orbit-traveller-outer" aria-hidden="true"><span /></div>
 
-        {/* Centre circle */}
         <div className="orbit-core">
           <BrandMark size={56} />
           <strong>EarnedVoice</strong>
@@ -40,31 +33,23 @@ export function SocialOrbit() {
           </div>
         </div>
 
-        {/* Inner orbit – 3 available platforms (full pill cards, clockwise) */}
-        <ul className="orbit-channels" aria-label="Connected channels">
-          {available.map((platform) => (
-            <li
-              key={platform.id}
-              className={`orbit-channel orbit-channel-inner orbit-channel-${platform.id}`}
-            >
-              <PlatformIcon name={platform.name} color={platform.color} size={32} />
-              <span><strong>{platform.name}</strong></span>
-            </li>
-          ))}
-        </ul>
-
-        {/* Outer orbit – 5 coming-soon platforms (icon chips, counter-clockwise) */}
-        <ul className="orbit-channels" aria-label="Coming soon channels">
-          {comingSoon.map((platform) => (
-            <li
-              key={platform.id}
-              className={`orbit-channel orbit-channel-outer orbit-channel-${platform.id}`}
-              aria-label={`${platform.name} – coming soon`}
-            >
-              <PlatformIcon name={platform.name} color={platform.color} size={26} />
-              <span><strong>{platform.name}</strong></span>
-            </li>
-          ))}
+        <ul className="orbit-channels" aria-label="Social channels">
+          {platforms.map((platform) => {
+            const live = platform.status === "available";
+            return (
+              <li
+                key={platform.id}
+                className={[
+                  "orbit-channel",
+                  `orbit-channel-${platform.id}`,
+                  live ? "orbit-channel-live" : "orbit-channel-next",
+                ].join(" ")}
+              >
+                <PlatformIcon name={platform.name} color={platform.color} size={live ? 32 : 28} />
+                <span><strong>{platform.name}</strong></span>
+              </li>
+            );
+          })}
         </ul>
       </div>
 

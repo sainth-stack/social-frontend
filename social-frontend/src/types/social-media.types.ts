@@ -208,6 +208,7 @@ export type GenerationOptions = {
   variationsWanted?: 1 | 2 | 3;
   artDirection?: string;
   imageType?: string;
+  stylePreset?: import("@/data/visual-style-presets").VisualStylePresetId;
   cta?: string;
   visualFormat?: "auto" | CreativeFormat;
   headlineOnImage?: boolean;
@@ -239,6 +240,7 @@ export type BrandVoice = {
   primaryColor?: string | null;
   accentColor?: string | null;
   visualStyle?: string | null;
+  visualStylePreset?: import("@/data/visual-style-presets").VisualStylePresetId | null;
   updatedAt: string | null;
 };
 
@@ -284,6 +286,7 @@ export type GenerateImagePayload = {
   productAssetId?: string | null;
   userPrompt?: string;
   screenshotAssetId?: string | null;
+  stylePreset?: import("@/data/visual-style-presets").VisualStylePresetId | "auto";
 };
 
 export type ImageConcept = {
@@ -895,6 +898,7 @@ export type ImageGenerationTemplate = {
   category: ImageTemplateCategory;
   description: string;
   thumbnailGradient: [string, string];
+  thumbnailUrl?: string;
   icon: string;
   promptTemplate: string;
   style: string;

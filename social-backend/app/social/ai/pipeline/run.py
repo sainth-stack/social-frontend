@@ -109,6 +109,8 @@ def run_pipeline(
         spec = replace(spec, text_overlay=True, auto_copy=True)
 
     effective_brand = brand if spec.use_brand else {}
+    if spec.style_preset in ("", "auto"):
+        spec = replace(spec, style_preset=str(effective_brand.get("visual_style_preset") or "clean_professional"))
     effective_style = (style or "").strip() or (effective_brand.get("visual_style") or None)
 
     _common_kwargs = dict(
@@ -147,6 +149,7 @@ def run_pipeline(
                     manual_headline=manual_headline,
                     manual_cta=spec.cta,
                     manual_subtext=spec.subtext,
+                    style_preset=spec.style_preset,
                 )
                 if ads:
                     from app.providers.llm.gemini_image import _model_id as _ad_model_id

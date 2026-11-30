@@ -930,7 +930,7 @@ describe("AIStudioPage", () => {
     );
     expect(apiClient.post).toHaveBeenNthCalledWith(2,
       "/api/v1/workspaces/studio/social/generate-creative-set",
-      expect.objectContaining({ requestId: expect.any(String), mode: "create", format: "post", platforms: ["linkedin", "facebook"], caption: expect.stringContaining(generated.platforms.linkedin!.caption), concept: expect.objectContaining({ conceptType: expect.any(String), subject: expect.any(String) }) }),
+      expect.objectContaining({ requestId: expect.any(String), mode: "create", format: "post", platforms: ["linkedin", "facebook"], caption: expect.stringContaining(generated.platforms.linkedin!.caption), stylePreset: "clean_professional" }),
       { timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-nano-banana-2.1" } },
     );
     expect((await screen.findByRole("link", { name: "Download" })).getAttribute("href")).toBe(generatedImage.imageUrl);
@@ -1000,21 +1000,21 @@ describe("AIStudioPage", () => {
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("sends a concrete workspace scene and keeps banned still-life objects out of the image request", async () => {
+  it("sends the post context and lets backend art direction create the scene", async () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
-    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/laptop/i);
+    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/latest business update/i);
     expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).not.toMatch(/chess|ink bottle/i);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
     const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
-    expect(request.topic).toMatch(/laptop/i);
-    expect(request.topic).toMatch(/Acme/i);
+    expect(request.topic).toMatch(/latest business update/i);
     expect(`${request.topic} ${request.style} ${request.brief}`).not.toMatch(/chess|ink bottle|matches this post/i);
-    expect(request.concept?.avoid).toEqual(expect.arrayContaining(["chess pieces", "ink bottle"]));
+    expect(request.concept).toBeUndefined();
+    expect(request.stylePreset).toBe("clean_professional");
   });
 
   it("sends all approved channel copy and art direction, without paid calls during approval", async () => {
@@ -1031,20 +1031,20 @@ describe("AIStudioPage", () => {
     const request = vi.mocked(apiClient.post).mock.calls[1][1] as GenerateCreativeSetPayload;
     expect(request.caption).toContain(generated.platforms.linkedin!.caption);
     expect(request.caption).toContain(generated.platforms.facebook!.caption);
-    expect(request.style).toBe("Watercolor desk lamp, warm light; avoid people");
-    expect(request.brief).toContain(request.style);
+    expect(request.topic).toContain("Watercolor desk lamp");
+    expect(request.brief).toContain("Watercolor desk lamp");
     fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Minimal illustration" } });
     visitStep("Text");
     expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
   });
 
-  it("sends campaign ads with overlay copy, a left logo and a right-side desk scene", async () => {
+  it("sends campaign ads with overlay copy while leaving the scene to backend art direction", async () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
     await user.click(screen.getByRole("radio", { name: "Campaign" }));
-    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/left/i);
+    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/latest business update/i);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
@@ -1052,8 +1052,9 @@ describe("AIStudioPage", () => {
     expect(request.textOverlay).toBe(true);
     expect(request.visualTreatment).toBe("campaign_hero");
     expect(request.logoPosition).toBe("top-left");
-    expect(request.cta).toMatch(/book demo/i);
-    expect(request.topic).toMatch(/laptop/i);
+    expect(request.cta).toBeUndefined();
+    expect(request.topic).toMatch(/latest business update/i);
+    expect(request.stylePreset).toBe("clean_professional");
     expect(`${request.topic} ${request.style}`).not.toMatch(/chess|ink bottle/i);
   });
 
@@ -1064,7 +1065,7 @@ describe("AIStudioPage", () => {
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
-    expect(screen.getByRole("radio", { name: /Photo/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Campaign" }).getAttribute("aria-checked")).toBe("true");
     await user.click(screen.getByRole("radio", { name: "Illustration" }));
     fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "A clean illustration of a founder sharing a notebook with a client" } });
     fireEvent.paste(screen.getByLabelText("Image prompt"), { clipboardData: { files: [new File(["img"], "ref.png", { type: "image/png" })], getData: () => "" } });
@@ -1397,7 +1398,7 @@ describe("guided Studio safety", () => {
     await user.click(screen.getByRole("button", { name: "Promotional" }));
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "A photo poster announcing our new product" } });
     visitStep("Visuals");
-    expect(screen.getByRole("radio", { name: /Product/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Campaign" }).getAttribute("aria-checked")).toBe("true");
     expect(apiClient.post).not.toHaveBeenCalled();
     expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
   });

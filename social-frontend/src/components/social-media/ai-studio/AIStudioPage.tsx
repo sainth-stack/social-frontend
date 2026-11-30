@@ -58,6 +58,11 @@ import {
   useBrandLogos,
 } from "@/components/social-media/ai-studio/BrandLogoLibrary";
 import ResponsivePhonePreview from "@/components/social-media/ai-studio/ResponsivePhonePreview";
+import VisualStylePresetPicker from "@/components/social-media/ai-studio/VisualStylePresetPicker";
+import {
+  DEFAULT_VISUAL_STYLE_PRESET,
+  type VisualStylePresetId,
+} from "@/data/visual-style-presets";
 import MediaPicker from "@/components/social-media/media/MediaPicker";
 import { httpsUrl } from "@/components/social-media/media/media-picker-utils";
 import PlatformPreview from "@/components/social-media/content-studio/PlatformPreview";
@@ -236,6 +241,7 @@ type BrandKit = {
   logoUrl: string | null;
   primaryColor: string | null;
   accentColor: string | null;
+  visualStylePreset?: VisualStylePresetId | null;
 };
 
 function SegmentedControl<T extends string>({
@@ -570,6 +576,8 @@ function GenerateTab({
   const [llmConcept, setLlmConcept] = useState<ImageConcept | null>(null);
   const [imageTypeId, setImageTypeId] = useState<StudioImageTypeId>("photo");
   const [imageTypeLocked, setImageTypeLocked] = useState(false);
+  const [stylePreset, setStylePreset] = useState<VisualStylePresetId>(DEFAULT_VISUAL_STYLE_PRESET);
+  const stylePresetLocked = useRef(false);
   const [imageModels, setImageModels] = useState<AIModelOption[]>([]);
   const [imageModelId, setImageModelId] = useState("");
   const [referenceImages, setReferenceImages] = useState<{ key: string; assetId?: string; url: string; previewUrl: string; name: string; uploading: boolean }[]>([]);
@@ -738,6 +746,11 @@ function GenerateTab({
           setImageTypeId(studioImageType(options.imageType).id);
           setImageTypeLocked(true);
         }
+        const restoredStyle = options.stylePreset ?? options.creativeRequest?.stylePreset;
+        if (restoredStyle && restoredStyle !== "auto") {
+          setStylePreset(restoredStyle);
+          stylePresetLocked.current = true;
+        }
         if (options.imageModel) setImageModelId(options.imageModel);
         if (options.artDirection) imagePromptEdited.current = true;
         setCta(options.cta ?? options.creativeRequest?.cta ?? "");
@@ -857,7 +870,11 @@ function GenerateTab({
           logoUrl: bv.logoUrl ?? null,
           primaryColor: bv.primaryColor ?? null,
           accentColor: bv.accentColor ?? null,
+          visualStylePreset: bv.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET,
         });
+        if (!stylePresetLocked.current) {
+          setStylePreset(bv.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET);
+        }
       })
       .catch(() => undefined)
       .finally(() => { if (!cancelled) setBrandContextReady(true); });
@@ -1025,7 +1042,7 @@ function GenerateTab({
   const fingerprint = copyFingerprint({
     platforms: approvedPlatforms, slides: type === "Carousel" ? slides ?? [] : [], tweets: type === "Thread" ? tweets.map(({ text }) => ({ text })) : [],
     prompt, type, tone, length, slideCount, cta, includeHashtags, includeEmojis, includeComment, brandForbidsEmoji, variationsWanted,
-    alsoGenerateImage, artDirection, imageTypeId: selectedImageType.id, visualFormat, headlineOnImage, includeLogo, logoId, logoPosition, effectiveLogoId: includeLogo ? selectedLogo?.id ?? null : null, brandKit,
+    alsoGenerateImage, artDirection, imageTypeId: selectedImageType.id, stylePreset, visualFormat, headlineOnImage, includeLogo, logoId, logoPosition, effectiveLogoId: includeLogo ? selectedLogo?.id ?? null : null, brandKit,
     attachment: prefillMedia ? { assetId: prefillMedia.assetId ?? prefillMedia.url, mimeType: prefillMedia.mimeType, mediaType: prefillMedia.mediaType } : undefined,
     references: referenceImages.map((item) => item.assetId ?? item.url),
   });
@@ -1168,14 +1185,13 @@ function GenerateTab({
       style: saasBanner ? undefined : visualStyle,
       caption: captionContext,
       userPrompt: prompt.trim() || undefined,
+      stylePreset,
       platforms,
       mode: "create",
       format: list?.length ? "carousel" : quoteCard ? "quote" : resolvedVisualFormat,
       slides: list?.length ? list.map(({ id, headline, body, imagePrompt: slidePrompt }) => ({ id, headline, body, imagePrompt: slidePrompt })) : undefined,
       ...(saasBanner
-        ? {
-            ...(cta.trim() ? { cta: cta.trim() } : {}),
-          }
+        ? {}
         : {
             headline: brandKit?.tagline || variations?.[0]?.caption.split(/(?<=[.!?])\s+/)[0]?.slice(0, 120) || undefined,
             cta: cta.trim() || brandKit?.ctaPhrases?.[0] || "Book demo",
@@ -1571,7 +1587,7 @@ function GenerateTab({
       imageUrl: persistMedia.imageUrl,
       imageSource: persistMedia.imageSource,
       format,
-      generationOptions: { tone, includeEmojis, includeHashtags, includeComment, length, slideCount, contentType: type, visualsStale, creativeRequest: creativeRequest ?? undefined, copyApproval: copyApproved ? copyApproval : null, visualIntent: alsoGenerateImage, variationsWanted, artDirection, imageType: selectedImageType.id, imageModel: imageModelId || undefined, cta, visualFormat, headlineOnImage, includeLogo, logoId, logoPosition },
+      generationOptions: { tone, includeEmojis, includeHashtags, includeComment, length, slideCount, contentType: type, visualsStale, creativeRequest: creativeRequest ?? undefined, copyApproval: copyApproved ? copyApproval : null, visualIntent: alsoGenerateImage, variationsWanted, artDirection, imageType: selectedImageType.id, stylePreset, imageModel: imageModelId || undefined, cta, visualFormat, headlineOnImage, includeLogo, logoId, logoPosition },
       slides: type === "Carousel" ? slides ?? [] : [],
       tweets: type === "Thread" ? tweets.map(({ text }) => ({ text })) : [],
       platforms: platformPayload,
@@ -1704,6 +1720,8 @@ function GenerateTab({
     setArtDirection("");
     setImageTypeId("photo");
     setImageTypeLocked(false);
+    setStylePreset(brandKit?.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET);
+    stylePresetLocked.current = false;
     setReferenceImages([]);
     imagePromptEdited.current = false;
     setAlsoGenerateImage(false);
@@ -2039,6 +2057,17 @@ function GenerateTab({
                   })}
                 </div>
               </div>
+              <VisualStylePresetPicker
+                value={stylePreset}
+                recommended={brandKit?.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET}
+                disabled={busy || saving}
+                onChange={(next) => {
+                  if (next === stylePreset) return;
+                  stylePresetLocked.current = true;
+                  markVisualsStale();
+                  setStylePreset(next);
+                }}
+              />
               {imageModels.length > 0 && imageModelId ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <FormSelect
@@ -2739,6 +2768,7 @@ export function BrandTab({
         primaryColor: bv.primaryColor ?? "",
         accentColor: bv.accentColor ?? "",
         visualStyle: bv.visualStyle ?? "",
+        visualStylePreset: bv.visualStylePreset,
       };
       const next = {
         form: nextForm,
@@ -3097,8 +3127,15 @@ export function BrandTab({
                 {primary || accent ? "Color swatch · not a generated image" : "No colors set. A palette is picked for each image."}
               </p>
             </div>
+            <VisualStylePresetPicker
+              value={form.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET}
+              recommended={form.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET}
+              disabled={saving || refreshing}
+              onChange={(next) => patch("visualStylePreset", next)}
+            />
             <div className="space-y-1.5">
               <Label htmlFor="brand-visual-style" className="text-xs">Image style</Label>
+              <p className="text-[11px] text-muted-foreground">Optional notes added on top of the selected visual template.</p>
               <Textarea id="brand-visual-style" value={form.visualStyle ?? ""} maxLength={600} rows={3} placeholder="e.g. warm natural-light photography, earthy tones, calm uncluttered scenes" onChange={(event) => patch("visualStyle", event.target.value)} />
               <Label htmlFor="brand-visual-style-upload" className="inline-flex cursor-pointer text-xs text-primary underline-offset-2 hover:underline">{extractingStyle ? "Reading image..." : "Describe style from an example image"}</Label>
               <input id="brand-visual-style-upload" type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={extractingStyle || !orgId} onChange={async (event) => {

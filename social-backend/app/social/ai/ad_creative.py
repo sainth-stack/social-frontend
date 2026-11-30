@@ -127,6 +127,7 @@ def build_ad_copy(
     manual_cta: str = "",
     manual_subtext: str = "",
     recent_scenes: Sequence[str] = (),
+    style_preset: str = "clean_professional",
 ) -> AdCopy:
     """One LLM call that returns both the on-image copy and a post-specific scene.
 
@@ -146,6 +147,10 @@ def build_ad_copy(
         f"Words to prefer: {', '.join((brand.get('words_to_use') or [])[:8])}",
         f"Approved caption: {_clean_caption(caption)[:1200]}",
     ]
+    from app.social.ai.style_presets import style_guidance, style_profile
+
+    profile = style_profile(style_preset)
+    lines.append(f"Selected visual template: {profile['label']}. {style_guidance(style_preset)}")
     recent = [" ".join(str(s).split())[:160] for s in recent_scenes if s and str(s).strip()][:6]
     if recent:
         lines.append("Recent scenes to avoid repeating: " + " | ".join(recent))
@@ -196,7 +201,10 @@ def build_ad_prompt(
     ratio: str,
     has_logo: bool,
     has_screenshot: bool,
+    style_preset: str = "clean_professional",
 ) -> str:
+    from app.social.ai.style_presets import style_guidance, style_profile
+
     value = SUPPORTED_RATIOS[ratio]
     orient = "landscape" if value > 1.05 else "portrait" if value < 0.95 else "square"
     refs: list[str] = []
@@ -238,7 +246,8 @@ def build_ad_prompt(
         layout,
         "Text to render, spelled exactly as written, and no other words, numbers, badges or watermarks anywhere:",
         *text_lines,
-        f"Style: clean modern SaaS advertising, premium commercial photography, natural window light, shallow depth of field. "
+        f"Style: {style_profile(style_preset)['label']}. {style_guidance(style_preset)} "
+        "Premium, realistic, publication-ready social media banner. "
         f"Use {brand_hex} only for the button and one or two small accents. 5% safe margin on every side. "
         f"{hierarchy} Everything crisp and legible at small size. "
         "No icon rows, pictograms, emoji, bullets, badges, or decorative symbols anywhere except the single arrow inside the CTA button.",
@@ -462,6 +471,7 @@ def render_ad_variants(
     manual_headline: str = "",
     manual_cta: str = "",
     manual_subtext: str = "",
+    style_preset: str = "clean_professional",
 ) -> dict[str, AdResult]:
     """Return {platform: AdResult}, or {} when copy, generation or text check fails."""
     try:
@@ -473,6 +483,7 @@ def render_ad_variants(
             manual_cta=manual_cta,
             manual_subtext=manual_subtext,
             recent_scenes=recent_scene_keys,
+            style_preset=style_preset,
         )
     except Exception as exc:
         logger.warning("Ad copy failed type=%s: %s", type(exc).__name__, exc)
@@ -501,6 +512,7 @@ def render_ad_variants(
                 ratio=ratio,
                 has_logo=bool(logo_bytes),
                 has_screenshot=bool(screenshot_bytes),
+                style_preset=style_preset,
             )
             best = _best_attempt(prompt, refs, ratio, copy)
             by_ratio[ratio] = (best[0], best[1], prompt) if best else None

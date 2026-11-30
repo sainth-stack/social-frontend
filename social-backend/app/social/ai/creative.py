@@ -271,6 +271,7 @@ class CreativeSpec:
     product_scene: bool = False
     product_asset_id: Optional[str] = None
     screenshot_asset_id: Optional[str] = None
+    style_preset: str = "auto"
 
 
 @dataclass
@@ -385,6 +386,8 @@ def _composition_hint(spec: CreativeSpec) -> str:
 
 def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Optional[dict] = None) -> str:
     """Photographic scene for a campaign hero post (compositor overlays logo + copy on top)."""
+    from app.social.ai.style_presets import style_guidance
+
     parts = [p for p in [concept.subject, concept.setting, concept.mood] if p]
     scene = ". ".join(compact_context(p, 200) for p in parts[:3])
     accent = describe_color((brand or {}).get("primary_color") or (brand or {}).get("accent_color"))
@@ -394,6 +397,7 @@ def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Op
         f"{scene}. "
         f"Photorealistic commercial photograph, 35-50mm lens, soft natural window light, "
         f"shallow depth of field, premium ad quality. "
+        f"Selected visual template: {style_guidance(spec.style_preset)} "
         f"{(composition + '. ') if composition else ''}"
         f"Composition: {placement}. "
         "Any screen shows only a soft glow with abstract blurred blocks. "
@@ -484,6 +488,11 @@ def _brand_lines(brand: dict) -> list[str]:
         lines.append(f"Offer/keywords: {_clean(', '.join(brand['words_to_use'][:8]), 240)}")
     if brand.get("visual_style"):
         lines.append(f"Brand image style: {_clean(brand['visual_style'], 400)}")
+    if brand.get("visual_style_preset"):
+        from app.social.ai.style_presets import style_profile
+
+        profile = style_profile(brand["visual_style_preset"])
+        lines.append(f"Brand visual preset: {profile['label']}, {profile['description']}")
     return lines
 
 
@@ -610,6 +619,8 @@ def _spec_brief(spec: CreativeSpec) -> str:
 
 
 def compile_image_prompt(concept: VisualConcept, spec: CreativeSpec, brand: dict, style: Optional[str]) -> str:
+    from app.social.ai.style_presets import style_guidance
+
     brand = brand if spec.use_brand else {}
     brief = _spec_brief(spec)
     concept = positive_concept(concept)
@@ -622,6 +633,7 @@ def compile_image_prompt(concept: VisualConcept, spec: CreativeSpec, brand: dict
         concept.setting and f"Setting: {compact_context(_without_avoided(concept.setting, concept.avoid), 160)}",
         f"Medium: {compact_context(medium, 200)}",
         style_text and f"Style direction: {compact_context(style_text, 240)}",
+        f"Selected visual template: {compact_context(style_guidance(spec.style_preset), 500)}",
         series_text and f"Series look shared by every slide: {compact_context(series_text, 200)}",
         f"Composition: {compact_context(concept.composition, 140) + ', ' if concept.composition else ''}{_composition_hint(spec)}",
         concept.lighting and f"Lighting: {compact_context(concept.lighting, 120)}",
@@ -837,6 +849,14 @@ def art_direct(
         "A caption that addresses the reader as 'you' does not by itself call for a person; show what the post is about. "
         f"Framing: {_frame(spec)}. Channel mood: {_CHANNEL_MOOD.get(effective_platform, 'premium, specific and purposeful')}. "
     )
+    from app.social.ai.style_presets import style_guidance, style_profile
+
+    preset = style_profile(spec.style_preset)
+    system_prompt += (
+        f"SELECTED VISUAL TEMPLATE: {preset['label']}. {style_guidance(spec.style_preset)} "
+        "The campaign brief determines WHAT is pictured. The selected template determines HOW it looks. "
+        "Never copy a subject, object or scene from a template preview. "
+    )
 
     if skill:
         system_prompt += (
@@ -1015,6 +1035,8 @@ def explore_concepts(
 
     topic = clean_request(topic)
     brand = brand if spec.use_brand else {}
+    if spec.style_preset in ("", "auto"):
+        spec = replace(spec, style_preset=str(brand.get("visual_style_preset") or "clean_professional"))
     style = (style or "").strip() or _clean(brand.get("visual_style"), 400) or None
     clean_caption = compact_context(re.sub(r"#\S+", "", strip_platform_labels(spec.caption or "")), 700)
     skill = select_visual_skill(spec.slide_prompt.strip() or topic.strip() or clean_caption, "", _clean(brand.get("industry"), 120), spec.format)
@@ -1300,6 +1322,8 @@ def render_creative_variants(
         spec = replace(spec, text_overlay=True, auto_copy=True)
     hint_platform = platforms[0] or None
     brand = brand if spec.use_brand else {}
+    if spec.style_preset in ("", "auto"):
+        spec = replace(spec, style_preset=str(brand.get("visual_style_preset") or "clean_professional"))
     style = (style or "").strip() or _clean(brand.get("visual_style"), 400) or None
     width, height = target_size(fmt, spec.platform)
 
@@ -1336,6 +1360,7 @@ def render_creative_variants(
                     manual_headline=manual_headline,
                     manual_cta=spec.cta,
                     manual_subtext=spec.subtext,
+                    style_preset=spec.style_preset,
                 )
                 if ads:
                     from app.providers.llm.gemini_image import _model_id as ad_image_model_id
@@ -1523,6 +1548,9 @@ def render_creative_variants(
     compose_layout = fmt
     results: dict[str, CreativeResult] = {}
     report_image_stage("format")
+    from app.social.ai.style_presets import style_profile
+
+    compositor_theme = str(style_profile(spec.style_preset).get("theme") or "dark")
     for platform in platforms:
         width, height = target_size(fmt, platform)
         image = compose_creative(
@@ -1540,7 +1568,7 @@ def render_creative_variants(
             brand_name=str(brand.get("brand_name") or "").strip() or None,
             brand_tagline=str(brand.get("tagline") or "").strip() or None,
             lockup_logo=logo_ok,
-            theme="dark",
+            theme=compositor_theme,
         )
         validate_image_bytes(image, stage="export")
         results[platform] = CreativeResult(

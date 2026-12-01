@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SiteHeader } from "@/components/landing/SiteHeader";
 import { featureLinks, LOGIN_URL, navLinks, SIGNUP_URL } from "@/content/site";
 
@@ -21,8 +21,21 @@ beforeAll(() => {
   if (!HTMLElement.prototype.scrollIntoView) HTMLElement.prototype.scrollIntoView = () => {};
 });
 
+beforeEach(() => {
+  const targets = document.createElement("main");
+  targets.dataset["navigationTargets"] = "";
+  for (const id of new Set(["top", ...featureLinks.map(link => link.href.slice(1)), ...navLinks.map(link => link.href.slice(1))])) {
+    const target = document.createElement("section");
+    target.id = id;
+    targets.append(target);
+  }
+  document.body.append(targets);
+});
+
 afterEach(() => {
   cleanup();
+  document.querySelector("[data-navigation-targets]")?.remove();
+  window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -60,6 +73,8 @@ describe("Landing header feature navigation", () => {
     expect(screen.getByRole("menu")).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Analytics" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById("analytics")).toHaveFocus());
+    expect(window.location.hash).toBe("#analytics");
     await user.click(trigger);
     expect(screen.getByRole("menu")).toBeInTheDocument();
     const main = screen.getByRole("navigation", { name: "Main" });
@@ -134,10 +149,13 @@ describe("Landing header mobile navigation", () => {
     expect(within(mobile).getByRole("link", { name: "Start free" })).toHaveAttribute("href", SIGNUP_URL);
     await user.click(within(mobile).getByRole("link", { name: "Weekly Planner" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(trigger).toHaveFocus());
+    await waitFor(() => expect(document.getElementById("weekly-planner")).toHaveFocus());
+    expect(window.location.hash).toBe("#weekly-planner");
     await user.click(trigger);
     await user.click(within(screen.getByRole("dialog")).getByRole("link", { name: "Contact" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById("contact")).toHaveFocus());
+    expect(window.location.hash).toBe("#contact");
   });
 
   it("closes with the labelled button and Escape, restoring focus to the mobile trigger", async () => {
@@ -152,5 +170,34 @@ describe("Landing header mobile navigation", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("scrolls only after the drawer closes and honors reduced motion", async () => {
+    const user = userEvent.setup();
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    const originalMatchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation(query => ({ ...originalMatchMedia(query), matches: query === "(prefers-reduced-motion: reduce)" }));
+    render(<SiteHeader />);
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Mobile" })).getByRole("link", { name: "Pricing" }));
+    await waitFor(() => expect(document.getElementById("pricing")).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(scroll).toHaveBeenLastCalledWith({ block: "start", behavior: "instant" });
+    expect(document.getElementById("pricing")).toHaveAttribute("tabindex", "-1");
+    expect(window.location.hash).toBe("#pricing");
+  });
+
+  it("closes the drawer on a desktop breakpoint change without reopening on return", async () => {
+    const user = userEvent.setup();
+    let change: (() => void) | undefined;
+    const originalMatchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation(query => ({ ...originalMatchMedia(query), addEventListener: (_event: string, listener: EventListenerOrEventListenerObject) => { if (query === "(min-width: 1280px)") change = listener as () => void; } }));
+    render(<SiteHeader />);
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    act(() => change?.());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    act(() => change?.());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

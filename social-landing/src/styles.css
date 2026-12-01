@@ -353,7 +353,7 @@
 
 @layer base {
   * { border-color: var(--color-border); }
-  html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+  html { scroll-behavior: smooth; scroll-padding-top: 96px; }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -365,7 +365,7 @@
   button, input, textarea, select { font: inherit; }
   button, a, input, textarea, summary { -webkit-tap-highlight-color: transparent; }
   main:focus { outline: none; }
-  section[id], div[id] { scroll-margin-top: 100px; }
+  main [id] { scroll-margin-top: 0; }
   h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
   :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
@@ -481,6 +481,8 @@
 .skip-link:focus { transform: translateY(0); }
 .site-header { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--background) 94%, transparent); border-bottom: 1px solid transparent; backdrop-filter: blur(16px); transition: box-shadow 180ms, border-color 180ms; }
 .site-header-scrolled { border-color: var(--border); box-shadow: var(--shadow-card); }
+.landing-mobile-menu { overscroll-behavior-y: contain; padding-bottom: env(safe-area-inset-bottom); }
+.landing-mobile-menu-heading { position: sticky; top: 0; z-index: 1; background: var(--background); }
 .brand-mark { object-fit: contain; border-radius: 10px; }
 .hero-section { position: relative; isolation: isolate; padding-block: 64px 70px; overflow: clip; background: linear-gradient(180deg, var(--background) 45%, var(--art-stage)); }
 .hero-layout { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: center; gap: 40px; }

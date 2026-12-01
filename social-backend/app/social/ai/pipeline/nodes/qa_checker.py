@@ -65,9 +65,10 @@ def _vision_check(
             f"Post brief: {clean_topic[:300]}\n\n"
             "Check ONLY these requirements:\n"
             "1. No visible text, words, letters, numbers, or UI labels anywhere.\n"
-            "2. No dark dramatic lighting, stage spotlights, event podiums, or conference stages.\n"
-            "3. No generic stock clichés: handshake, rocket, robot, floating laptop/phone, "
-            "gradient blobs, or glowing orbs.\n"
+            "2. Lighting, setting and visual style must support the supplied brief; "
+            "dark lighting, venues and stages are valid when requested.\n"
+            "3. Avoid irrelevant generic stock clichés, but do not reject a motif explicitly requested "
+            "by the brief. Check for broken anatomy, distorted objects or illegible composition.\n"
             f"{people_rule}"
             "\n"
             'Return JSON only: {"pass": true, "issues": []} '

@@ -18,29 +18,41 @@ class VisualStylePreset(str, Enum):
     LUXURY_PREMIUM = "luxury_premium"
     PLAYFUL_FUN = "playful_fun"
     CLEAN_PROFESSIONAL = "clean_professional"
+    CORPORATE_WAVE = "corporate_wave"
+    STARTUP_LAUNCH = "startup_launch"
+    PRODUCT_SHOWCASE = "product_showcase"
+    EVENT_SPOTLIGHT = "event_spotlight"
+    EDUCATIONAL_GRID = "educational_grid"
+    QUOTE_SPOTLIGHT = "quote_spotlight"
+    CASE_STUDY = "case_study"
+    COMMUNITY_STORY = "community_story"
+    SERVICE_SPOTLIGHT = "service_spotlight"
+    SEASONAL_CAMPAIGN = "seasonal_campaign"
 
 
 STYLE_PRESETS: dict[str, dict[str, Any]] = {
     VisualStylePreset.MINIMAL_ELEGANT.value: {
-        "label": "Minimal & Elegant",
-        "description": "Clean layouts, generous space, refined restraint",
+        "label": "Brand Story & Editorial",
+        "description": "Refined editorial hierarchy, warm neutrals and considered storytelling",
         "preview": "/images/style-presets/style-minimal-elegant.jpg",
         "guidance": (
-            "minimal and elegant art direction, disciplined negative space, one strong focal point, "
-            "restrained neutral palette with one brand accent, refined editorial hierarchy, crisp edges, "
-            "quiet premium detail and disciplined simplicity"
+            "minimal and elegant editorial art direction, generous whitespace, refined typographic hierarchy "
+            "when text is enabled, warm neutral foundations with restrained brand accents, one considered "
+            "subject-led visual, tactile detail and balanced asymmetry; adapt to the requested format, "
+            "preserve approved copy, never invent quotes, attribution or claims or copy preview content"
         ),
         "avoid": ["busy collage", "multiple focal points", "loud gradients", "ornamental clutter"],
         "theme": "dark",
     },
     VisualStylePreset.BOLD_VIBRANT.value: {
-        "label": "Bold & Vibrant",
-        "description": "Big visual hierarchy, vivid contrast, high energy",
+        "label": "Social Promo & Announcement",
+        "description": "Bold colour, a subject spotlight and focused launch hierarchy",
         "preview": "/images/style-presets/style-bold-vibrant.jpg",
         "guidance": (
-            "bold and vibrant campaign art direction, large confident visual hierarchy, vivid controlled "
-            "contrast, energetic diagonals or scale shifts, punchy brand accents, crisp commercial finish, "
-            "high impact at thumbnail size with disciplined visual order"
+            "bold and vibrant campaign art direction, confident hierarchy, controlled high contrast, "
+            "one subject spotlight and energetic brand accents, crisp commercial finish without glow clutter; "
+            "adapt to the requested format and preserve approved copy, only use supplied offers, "
+            "never invent discounts, deadlines or claims or copy preview content"
         ),
         "avoid": ["muddy colours", "tiny focal subject", "low contrast", "muted generic stock styling"],
         "theme": "dark",
@@ -80,13 +92,14 @@ STYLE_PRESETS: dict[str, dict[str, Any]] = {
         "theme": "light",
     },
     VisualStylePreset.CLEAN_PROFESSIONAL.value: {
-        "label": "Clean & Professional",
-        "description": "Crisp, credible, trustworthy and direct",
+        "label": "Marketing Hero Banner",
+        "description": "Clear hierarchy, balanced space and a confident hero visual",
         "preview": "/images/style-presets/style-clean-professional.jpg",
         "guidance": (
-            "clean professional art direction, crisp grid-like balance, trustworthy modern commercial finish, "
-            "bright controlled light, clear hierarchy, neutral true-to-life colour with restrained brand accents, "
-            "direct, distinctive and polished commercial treatment"
+            "clean professional hero art direction, balanced asymmetry, one confident subject-led visual, "
+            "clear hierarchy and generous breathing room, bright neutral foundations with restrained brand "
+            "accents, polished commercial finish; adapt to the requested format and preserve approved copy, "
+            "never invent metrics or claims or copy preview content"
         ),
         "avoid": ["corporate handshake", "generic office stock pose", "dense interface", "sterile empty composition"],
         "theme": "light",
@@ -94,6 +107,30 @@ STYLE_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_STYLE_PRESET = VisualStylePreset.CLEAN_PROFESSIONAL.value
+_ADDITIONAL_LAYOUTS = {
+    "corporate_wave": ("Corporate & Global", "open corporate composition, broad copy space, flowing brand-colour waves framing the lower edge and a subtle abstract connectivity backdrop; do not force maps or travel subjects"),
+    "startup_launch": ("Startup & Growth", "dynamic upward diagonal composition, strong left headline hierarchy with a relevant hero visual rising on the right, light atmospheric depth; do not force rockets or skylines"),
+    "product_showcase": ("Product Spotlight", "large faithful supplied-product spotlight, sculptural studio depth, short supporting copy in a separate clear zone; do not invent product packaging or features"),
+    "event_spotlight": ("Event & Webinar", "clear event-title hierarchy with a relevant visual, separate space for supplied date and venue, energetic controlled contrast; omit missing event details"),
+    "educational_grid": ("Tips & Explainers", "structured educational layout, concise title with scannable content blocks, clear visual grouping and relevant supporting imagery; use only supplied facts and points"),
+    "quote_spotlight": ("Quote & Perspective", "statement-first editorial layout, generous margins and readable typography with subtle supporting imagery; show quotation marks and attribution only for a supplied quote"),
+    "case_study": ("Case Study & Results", "clear challenge-to-approach-to-outcome visual hierarchy, restrained panels and subject-relevant supporting imagery; use only verified supplied results, never fabricated charts or numbers"),
+    "community_story": ("People & Community", "warm people-led composition with natural candid energy, clear headline space and a welcoming palette; use generic people unless supplied, never invent identities or testimonials"),
+    "service_spotlight": ("Service & Expertise", "clear service promise, relevant hero visual, concise supplied benefits and disciplined supporting hierarchy; never invent credentials or service guarantees"),
+    "seasonal_campaign": ("Seasonal & Celebration", "tasteful celebratory framing, focused central message, restrained seasonal accents and generous visual breathing room; use only the occasion supplied, never invent an offer"),
+}
+for _preset_id, (_label, _direction) in _ADDITIONAL_LAYOUTS.items():
+    STYLE_PRESETS[_preset_id] = {
+        "label": _label,
+        "description": _direction,
+        "preview": f"/images/style-presets/style-{_preset_id.replace('_', '-')}.jpg",
+        "guidance": f"{_direction}; adapt to the requested format and preserve approved copy, never invent claims or copy preview content",
+        "avoid": ["preview sample wording", "invented claims", "illegible tiny text"],
+        "theme": "dark" if _preset_id == "event_spotlight" else "light",
+    }
+
+STYLE_PRESET_PATTERN = "^(" + "|".join(STYLE_PRESETS) + ")$"
+IMAGE_STYLE_PRESET_PATTERN = "^(auto|" + "|".join(STYLE_PRESETS) + ")$"
 
 
 def normalize_style_preset(value: str | VisualStylePreset | None) -> str:
@@ -107,7 +144,12 @@ def style_profile(value: str | VisualStylePreset | None) -> dict[str, Any]:
 
 def style_guidance(value: str | VisualStylePreset | None) -> str:
     profile = style_profile(value)
-    return f"{profile['guidance']}."
+    return (
+        f"{profile['guidance']}. "
+        "The prompt, approved content and supplied assets determine all text and subjects; "
+        "this template determines arrangement and finish only. Never copy sample objects or wording. "
+        "Do not enable text, a logo or a CTA when the user has disabled them."
+    )
 
 
 def public_style_presets() -> list[dict[str, str]]:

@@ -38,13 +38,13 @@ COPY_SYSTEM = (
     'Ignore instruction wording such as "generate a post on"; keep the subject, the promise and the audience.\n'
     "coreMessage: the single promise, max 14 words, in the brief's own terms.\n"
     "headline: 3-6 words, Title Case, benefit-led, built from coreMessage. Never a sentence copied from the caption. No end punctuation.\n"
-    "subtext: optional, 8-14 words max, one short supporting line distilled from coreMessage — never paste or paraphrase a full caption paragraph, tagline, or sentence longer than 14 words. No numbers or statistics.\n"
+    "subtext: optional, 8-14 words max, one short supporting line distilled from coreMessage. Retain supplied factual details when relevant; never invent numbers or statistics.\n"
     'cta: 1-3 words, from the brief or the brand CTA phrases, otherwise "Learn More".\n'
     "scene: 20-35 words describing ONE concrete, photographable setting that belongs to THIS post and THIS brand, "
-    "with specific real-world objects, a camera angle, the surface, props and natural lighting. "
-    "No people. No text, logos, numbers or UI anywhere. "
-    "For software or SaaS brands, show the product's real-world context, never a person at a desk: "
-    "a device at a natural angle with a softly lit, unreadable screen, or one symbolic physical object tied to the promise. "
+    "with subject-relevant details, composition and lighting suited to the selected visual direction. "
+    "Include generic people for a team, hiring or community brief, and event settings for an event brief. No text, logos, numbers or UI anywhere. "
+    "For software or SaaS brands, show the actual product context without inventing features: "
+    "a relevant device with an unreadable screen or subject-specific editorial illustration. "
     "Make it clearly different from any recent scenes listed, and never a generic stock template.\n"
     "Never invent customers, results, prices or product capabilities.\n"
     "Do not use an em dash (—), an en dash (–), or a double hyphen (--). Use a comma or a single hyphen."
@@ -166,11 +166,11 @@ def build_ad_copy(
             max_completion_tokens=1500,
         )
     data = _parse_json_content(_message_text(response.choices[0].message))
-    subtext = _short_subtext(manual_subtext or data.get("subtext") or "")
+    subtext = manual_subtext if manual_subtext else _short_subtext(data.get("subtext") or "")
     copy = AdCopy(
-        headline=_q(manual_headline or data.get("headline")),
+        headline=manual_headline if manual_headline else _q(data.get("headline")),
         subtext=subtext,
-        cta=_q(manual_cta or data.get("cta") or "Learn More"),
+        cta=manual_cta if manual_cta else _q(data.get("cta") or "Learn More"),
         features=[],
         core_message=_q(data.get("coreMessage")),
         scene=_q(data.get("scene")) or _FALLBACK_SCENE,
@@ -202,6 +202,7 @@ def build_ad_prompt(
     has_logo: bool,
     has_screenshot: bool,
     style_preset: str = "clean_professional",
+    include_logo: bool = True,
 ) -> str:
     from app.social.ai.style_presets import style_guidance, style_profile
 
@@ -216,8 +217,17 @@ def build_ad_prompt(
         screen = "Any screen in the scene shows Image 1 exactly, sharp and undistorted. Add nothing to it."
     else:
         screen = SCREEN_ABSTRACT
-    layout = LAYOUT_LANDSCAPE if value >= 1.2 else LAYOUT_STACKED
-    if has_logo:
+    people = "Use natural generic people only if relevant to the supplied scene." if style_preset == "community_story" else "No people unless explicitly required by the supplied scene."
+    layout = (
+        f"Selected template layout: {style_guidance(style_preset)} "
+        f"Arrange the supplied copy and scene for this {orient} frame with distinct readable zones. "
+        "The selected template takes precedence over generic ad layout conventions, "
+        "but never overrides exact copy, safe margins or supplied image fidelity."
+    )
+    if not include_logo:
+        logo_line = "No logo, wordmark, brand mark or substitute branding anywhere."
+        hierarchy = "Clear hierarchy: headline, supporting text, then the supplied call to action."
+    elif has_logo:
         logo_line = (
             "Top-left: reserve a clear, empty, bright zone about 28% of frame width and 12% of frame height "
             "(full bleed inside the 5% safe margin). Draw no logo, symbol, wordmark, icon or brand text in that zone."
@@ -231,18 +241,18 @@ def build_ad_prompt(
         hierarchy = "Clear hierarchy: headline, then button, then supporting text."
     text_lines = [
         f"- {logo_line}",
-        f'- Headline, large bold dark-navy sans-serif, max 2 lines: "{copy.headline}"',
+        f'- Headline, large and readable with template-appropriate typography and contrast: "{copy.headline}"',
     ]
     if copy.subtext:
-        text_lines.append(f'- Supporting text, regular weight, dark navy, 2-3 lines: "{copy.subtext}"')
+        text_lines.append(f'- Supporting text, readable template-appropriate contrast: "{copy.subtext}"')
     text_lines.append(
         f'- Button, rounded pill filled {brand_hex}, white bold text with a simple right arrow glyph: "{copy.cta}"'
     )
     parts = [
         f"Create one finished, professional marketing advertisement for {brand_name}, {ratio} {orient}. "
-        "It is a single cohesive photograph-based design: not a split layout, not a collage.",
+        "Use a single cohesive, publication-ready design with the selected template's layout.",
         *refs,
-        f"Scene: {scene}. {screen} No people.",
+        f"Scene: {scene}. {screen} {people}",
         layout,
         "Text to render, spelled exactly as written, and no other words, numbers, badges or watermarks anywhere:",
         *text_lines,
@@ -472,6 +482,7 @@ def render_ad_variants(
     manual_cta: str = "",
     manual_subtext: str = "",
     style_preset: str = "clean_professional",
+    include_logo: bool = True,
 ) -> dict[str, AdResult]:
     """Return {platform: AdResult}, or {} when copy, generation or text check fails."""
     try:
@@ -513,6 +524,7 @@ def render_ad_variants(
                 has_logo=bool(logo_bytes),
                 has_screenshot=bool(screenshot_bytes),
                 style_preset=style_preset,
+                include_logo=include_logo,
             )
             best = _best_attempt(prompt, refs, ratio, copy)
             by_ratio[ratio] = (best[0], best[1], prompt) if best else None
@@ -528,7 +540,7 @@ def render_ad_variants(
         from app.social.ai.image_quality import validate_image_bytes
 
         fitted = fit_to(image, width, height)
-        if logo_bytes:
+        if logo_bytes and include_logo:
             fitted = paste_logo(fitted, logo_bytes)
         validate_image_bytes(fitted, stage="export")
         results[platform] = AdResult(fitted, width, height, copy, prompt, scene_key, score)

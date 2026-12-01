@@ -1,4 +1,5 @@
 from io import BytesIO
+from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
 
@@ -35,6 +36,21 @@ def test_short_subtext_caps_length():
         "without hiring a content team or losing your authentic voice in the process."
     )
     assert len(ad_creative._short_subtext(long).split()) == 14
+
+
+def test_selected_layout_uses_actual_copy_and_scene_not_preview():
+    prompt = ad_creative.build_ad_prompt(
+        brand_name="Neighborhood Bakery", brand_hex="#824520",
+        copy=ad_creative.AdCopy(headline="Fresh Bread Every Morning", subtext="Visit our new store", cta="Explore"),
+        scene="Fresh bread on a neighborhood bakery counter", ratio="16:9",
+        has_logo=True, has_screenshot=False, style_preset="startup_launch",
+    )
+    assert "upward diagonal composition" in prompt
+    assert "Fresh Bread Every Morning" in prompt
+    assert "Fresh bread on a neighborhood bakery counter" in prompt
+    assert "Never copy sample objects or wording" in prompt
+    assert "Build what comes next" not in prompt
+    assert "selected template takes precedence" in prompt
 
 
 def test_nearest_ratio_square():
@@ -86,3 +102,27 @@ def test_text_score_penalizes_wrong_headline():
 def test_scene_slug_is_short_label():
     slug = ad_creative.scene_slug("A slim laptop at a three-quarter angle on a sunlit oak desk")
     assert slug == "a_slim_laptop_at"
+
+
+def test_disabled_branding_never_requests_a_fallback_wordmark():
+    prompt = ad_creative.build_ad_prompt(
+        brand_name="Example Brand", brand_hex="#824520",
+        copy=ad_creative.AdCopy(headline="A New Chapter", cta="Explore"),
+        scene="A relevant product setting", ratio="1:1",
+        has_logo=False, has_screenshot=False, include_logo=False,
+    )
+    assert "No logo, wordmark, brand mark or substitute branding anywhere" in prompt
+    assert 'simple "Example Brand" wordmark' not in prompt
+
+
+def test_manual_copy_is_not_shortened_or_stripped(monkeypatch):
+    from app.social.ai import generator
+    monkeypatch.setattr(generator, "_get_llm", lambda: (object(), "test-model"))
+    monkeypatch.setattr(generator, "_chat_completion", lambda *args, **kwargs: SimpleNamespace(choices=[SimpleNamespace(message=object())]))
+    monkeypatch.setattr(generator, "_message_text", lambda message: "ignored")
+    monkeypatch.setattr(generator, "_parse_json_content", lambda content: {"headline": "Generated", "scene": "Relevant setting", "subtext": "Generated", "cta": "Explore"})
+    headline = 'Our "new chapter" starts with practical ideas for every business owner'
+    subtext = "This supplied supporting statement contains more than fourteen words and must retain every important qualification exactly as approved."
+    copy = ad_creative.build_ad_copy("A founder update", "Approved caption", {}, manual_headline=headline, manual_subtext=subtext)
+    assert copy.headline == headline
+    assert copy.subtext == subtext

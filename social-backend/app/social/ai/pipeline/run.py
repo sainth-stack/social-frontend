@@ -129,6 +129,9 @@ def run_pipeline(
         and _is_campaign_hero(spec)
         and _wants_copy(spec)
         and spec.use_brand
+        and spec.auto_copy
+        and not spec.concept_override
+        and spec.logo_position == "top_left"
     )
     if ad_mode:
         try:
@@ -137,7 +140,7 @@ def run_pipeline(
 
             if gemini_ready():
                 raw_user = (user_prompt or topic).strip()
-                manual_headline = spec.headline if spec.headline and len(spec.headline.split()) <= 8 else ""
+                manual_headline = spec.headline
                 ads = ad_creative.render_ad_variants(
                     user_prompt=raw_user,
                     caption=spec.caption or "",
@@ -150,6 +153,7 @@ def run_pipeline(
                     manual_cta=spec.cta,
                     manual_subtext=spec.subtext,
                     style_preset=spec.style_preset,
+                    include_logo=spec.include_logo,
                 )
                 if ads:
                     from app.providers.llm.gemini_image import _model_id as _ad_model_id

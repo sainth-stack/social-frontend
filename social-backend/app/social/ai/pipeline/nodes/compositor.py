@@ -24,6 +24,7 @@ def compositor_node(state: "CreativePipelineState") -> dict:
     from app.social.ai.compositor import OverlayCopy, compose_creative, load_logo
     from app.social.ai.image_progress import report_image_stage
     from app.social.ai.image_quality import validate_image_bytes
+    from app.social.ai.style_presets import style_profile
 
     spec = state["spec"]
     brand = state["brand"]
@@ -77,7 +78,7 @@ def compositor_node(state: "CreativePipelineState") -> dict:
             brand_name=str(brand.get("brand_name") or "").strip() or None,
             brand_tagline=str(brand.get("tagline") or "").strip() or None,
             lockup_logo=logo_ok,
-            theme="dark",
+            theme=style_profile(spec.style_preset)["theme"],
         )
         validate_image_bytes(image, stage="export")
         results[platform] = CreativeResult(

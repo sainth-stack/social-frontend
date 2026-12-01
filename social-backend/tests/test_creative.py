@@ -217,7 +217,8 @@ def test_visual_prompt_is_subject_first_short_and_channel_aware(platform, expect
     assert prompt.startswith("Founder explains customer onboarding")
     assert expected in prompt
     assert "Plain unbranded surfaces" in prompt
-    assert not re.search(r"\b(?:no|not|without|never)\b", prompt.split(". Generic models")[0], re.I)
+    subject_direction = prompt.split(". Selected visual template:")[0]
+    assert not re.search(r"\b(?:no|not|without|never)\b", subject_direction, re.I)
     assert "restrained minimal styling" in prompt
     assert len(prompt) < 1200
 

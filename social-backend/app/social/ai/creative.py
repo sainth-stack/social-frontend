@@ -395,16 +395,17 @@ def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Op
     placement = _placement(spec)
     return (
         f"{scene}. "
-        f"Photorealistic commercial photograph, 35-50mm lens, soft natural window light, "
-        f"shallow depth of field, premium ad quality. "
+        f"Medium: {concept.medium or 'commercial imagery appropriate to the subject'}. "
+        f"Lighting: {concept.lighting or 'controlled lighting appropriate to the subject and selected template'}. "
+        f"Premium publication quality. "
         f"Selected visual template: {style_guidance(spec.style_preset)} "
         f"{(composition + '. ') if composition else ''}"
         f"Composition: {placement}. "
         "Any screen shows only a soft glow with abstract blurred blocks. "
         f"{f'{accent} appears subtly on one prop. ' if accent else ''}"
         "No readable text, logos, numbers or UI labels anywhere in the image. "
-        "Scene must be bright and inviting: natural daylight or warm ambient light. "
-        "Absolutely no dark dramatic lighting, no stage spotlights, no event venues, no podiums."
+        "Keep the subject recognizable and the copy-safe region legible. "
+        "Use event venues, people or dramatic lighting only when relevant to the brief and selected direction."
     )
 
 
@@ -633,7 +634,7 @@ def compile_image_prompt(concept: VisualConcept, spec: CreativeSpec, brand: dict
         concept.setting and f"Setting: {compact_context(_without_avoided(concept.setting, concept.avoid), 160)}",
         f"Medium: {compact_context(medium, 200)}",
         style_text and f"Style direction: {compact_context(style_text, 240)}",
-        f"Selected visual template: {compact_context(style_guidance(spec.style_preset), 500)}",
+        f"Selected visual template: {style_guidance(spec.style_preset)}",
         series_text and f"Series look shared by every slide: {compact_context(series_text, 200)}",
         f"Composition: {compact_context(concept.composition, 140) + ', ' if concept.composition else ''}{_composition_hint(spec)}",
         concept.lighting and f"Lighting: {compact_context(concept.lighting, 120)}",
@@ -1340,6 +1341,9 @@ def render_creative_variants(
         and _is_campaign_hero(spec)
         and wants_copy
         and spec.use_brand
+        and spec.auto_copy
+        and not spec.concept_override
+        and spec.logo_position == "top_left"
     )
     if ad_mode:
         try:
@@ -1348,7 +1352,7 @@ def render_creative_variants(
 
             if gemini_ready():
                 raw_user = (user_prompt or topic).strip()
-                manual_headline = spec.headline if spec.headline and len(spec.headline.split()) <= 8 else ""
+                manual_headline = spec.headline
                 ads = ad_creative.render_ad_variants(
                     user_prompt=raw_user,
                     caption=spec.caption or "",
@@ -1361,6 +1365,7 @@ def render_creative_variants(
                     manual_cta=spec.cta,
                     manual_subtext=spec.subtext,
                     style_preset=spec.style_preset,
+                    include_logo=spec.include_logo,
                 )
                 if ads:
                     from app.providers.llm.gemini_image import _model_id as ad_image_model_id

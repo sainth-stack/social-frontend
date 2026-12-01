@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field
+from app.social.ai.style_presets import IMAGE_STYLE_PRESET_PATTERN, STYLE_PRESET_PATTERN
 
 from app.social.models import (
     EmojiUsage,
@@ -283,7 +284,7 @@ class BrandVoiceUpdateRequest(BaseModel):
     visualStyle: Optional[str] = Field(default=None, max_length=600)
     visualStylePreset: Optional[str] = Field(
         default=None,
-        pattern=r"^(minimal_elegant|bold_vibrant|warm_organic|luxury_premium|playful_fun|clean_professional)$",
+        pattern=STYLE_PRESET_PATTERN,
     )
 
 
@@ -400,7 +401,7 @@ class GenerateImageRequest(BaseModel):
     screenshotAssetId: Optional[str] = Field(default=None, max_length=64)
     stylePreset: Optional[str] = Field(
         default=None,
-        pattern=r"^(auto|minimal_elegant|bold_vibrant|warm_organic|luxury_premium|playful_fun|clean_professional)$",
+        pattern=IMAGE_STYLE_PRESET_PATTERN,
     )
 
 

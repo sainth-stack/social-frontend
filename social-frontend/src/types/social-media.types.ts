@@ -300,6 +300,7 @@ export type ImageConcept = {
   palette?: string;
   mood?: string;
   avoid?: string[];
+  sceneFromBrief?: boolean;
 };
 
 export type ImageConceptsPayload = {

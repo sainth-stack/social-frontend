@@ -3,6 +3,8 @@ import {
   clipboardImageFiles,
   conceptFromImageType,
   defaultImagePrompt,
+  initialScenePrompt,
+  isConcreteScenePrompt,
   STUDIO_IMAGE_TYPES,
   studioImageType,
   suggestImageTypes,
@@ -38,7 +40,7 @@ describe("studio image types", () => {
   it("builds a concrete concept from the selected type and prompt", () => {
     const type = studioImageType("photo");
     const concept = conceptFromImageType(type, "A founder writing at a sunlit desk, laptop closed, notebook open");
-    expect(concept.conceptType).toBe("place");
+    expect(concept.conceptType).toBe("people");
     expect(concept.subject).toContain("founder writing");
     expect(concept.setting).toBe("from the post copy");
     expect(concept.avoid ?? []).toEqual(expect.arrayContaining(["ink bottle", "chess pieces"]));
@@ -46,9 +48,37 @@ describe("studio image types", () => {
     expect(conceptFromImageType(type, "Fresh sourdough loaves on a bakery counter").conceptType).toBe("food");
   });
 
+  it("does not inject a stock collaboration scene for SaaS campaigns", () => {
+    const prompt = initialScenePrompt(
+      "clean_professional",
+      STUDIO_IMAGE_TYPES.find((t) => t.id === "campaign")!,
+      "create post on earned voice to attract business and save time",
+      "EarnedVoice helps founders attract the right business with consistent content.",
+      { brandName: "EarnedVoice", industry: "SaaS" },
+    );
+    expect(prompt).not.toContain("Two professionals collaborating");
+    expect(prompt).toMatch(/attract business|EarnedVoice|Campaign scene/i);
+  });
+
+  it("keeps a concrete excerpt instead of replacing it", () => {
+    const scene =
+      "Two professionals collaborating at a modern conference table with open laptops and printed documents, one pointing at a screen while the other takes notes, wide angle, bright natural window light";
+    const prompt = initialScenePrompt("clean_professional", studioImageType("campaign"), scene, "", { industry: "SaaS" });
+    expect(prompt).toBe(scene);
+  });
+
+  it("locks campaign concepts to people when the image prompt describes collaboration", () => {
+    const prompt =
+      "Two professionals collaborating at a modern conference table with open laptops and printed documents, one pointing at a screen while the other takes notes, wide angle, bright natural window light";
+    expect(isConcreteScenePrompt(prompt)).toBe(true);
+    const concept = conceptFromImageType(studioImageType("campaign"), prompt, "", { brandName: "EarnedVoice", industry: "SaaS" });
+    expect(concept.conceptType).toBe("people");
+    expect(concept.subject).toContain("Two professionals collaborating");
+  });
+
   it("prefers an LLM concept when provided", () => {
     const type = studioImageType("product");
-  const llm = {
+    const llm = {
       conceptType: "data" as const,
       title: "Insight",
       subject: "Wide shot of a revenue ops team comparing funnel charts on a wall monitor",

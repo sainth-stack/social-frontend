@@ -96,7 +96,8 @@ STYLE_PRESETS: dict[str, dict[str, Any]] = {
         "description": "Clear hierarchy, balanced space and a confident hero visual",
         "preview": "/images/style-presets/style-clean-professional.jpg",
         "guidance": (
-            "clean professional hero art direction, balanced asymmetry, one confident subject-led visual, "
+            "clean professional hero art direction, balanced asymmetry, a confident brief-led visual "
+            "(keep the cast and action from the image prompt — one person or several), "
             "clear hierarchy and generous breathing room, bright neutral foundations with restrained brand "
             "accents, polished commercial finish; adapt to the requested format and preserve approved copy, "
             "never invent metrics or claims or copy preview content"

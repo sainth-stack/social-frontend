@@ -371,6 +371,7 @@ class ImageConcept(BaseModel):
     palette: str = Field(default="", max_length=240)
     mood: str = Field(default="", max_length=240)
     avoid: List[str] = Field(default_factory=list, max_length=8)
+    sceneFromBrief: bool = False
 
 
 class GenerateImageRequest(BaseModel):

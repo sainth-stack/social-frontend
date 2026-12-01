@@ -43,14 +43,16 @@ def _generate_with_fallback(
     quality: str,
     negative_prompt: Optional[str] = None,
     source_image_bytes: Optional[bytes] = None,
-) -> tuple[bytes, str, str]:
-    """Return (image_bytes, provider, model_id)."""
+) -> tuple[bytes, str, str, Optional[str]]:
+    """Return (image_bytes, provider, model_id, optional_user_warning)."""
     from app.providers.llm.bedrock_image import _requested_bedrock_model
 
     selected = _selected_image_model()
     gemini_requested = is_gemini_image_model(selected)
     force_bedrock = bool(selected) and not gemini_requested
     gemini_error: Optional[Exception] = None
+    user_warning: Optional[str] = None
+    gemini_model = ""
     if gemini_requested and not gemini_image.configured():
         raise ImageProviderError(
             "IMAGE_NOT_CONFIGURED",
@@ -60,12 +62,22 @@ def _generate_with_fallback(
         try:
             gemini_model = gemini_image._model_id()
             if mode == "edit":
-                return gemini_image.generate_image_variation(
-                    prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
-                ), "gemini", gemini_model
-            return gemini_image.generate_text_to_image(
-                prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
-            ), "gemini", gemini_model
+                return (
+                    gemini_image.generate_image_variation(
+                        prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
+                    ),
+                    "gemini",
+                    gemini_model,
+                    None,
+                )
+            return (
+                gemini_image.generate_text_to_image(
+                    prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
+                ),
+                "gemini",
+                gemini_model,
+                None,
+            )
         except Exception as exc:
             gemini_error = exc
             if gemini_requested:
@@ -74,6 +86,10 @@ def _generate_with_fallback(
                         "Gemini image %s failed (%s: %s); Gemini was selected but falling back to "
                         "Bedrock so the generation can still complete. Check GEMINI_API_KEY.",
                         mode, type(exc).__name__, exc,
+                    )
+                    user_warning = (
+                        f"Selected image model {gemini_model or selected} was unavailable "
+                        f"({type(exc).__name__}); generated with Bedrock instead."
                     )
                     # fall through to Bedrock — do NOT raise here
                 else:
@@ -88,16 +104,31 @@ def _generate_with_fallback(
                     raise
     elif not force_bedrock:
         logger.warning("Gemini image skipped: GEMINI_API_KEY not loaded in this process; using Bedrock")
+        if gemini_requested:
+            user_warning = (
+                f"Selected image model {selected} requires GEMINI_API_KEY; "
+                "generated with Bedrock instead. Restart the API after updating .env."
+            )
     bedrock_model = _requested_bedrock_model()
     if mode == "edit":
-        return generate_image_variation(
-            prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
-        ), "bedrock", bedrock_model
+        return (
+            generate_image_variation(
+                prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
+            ),
+            "bedrock",
+            bedrock_model,
+            user_warning,
+        )
     if gemini_error is not None and not bedrock_image_generation_configured():
         raise gemini_error
-    return generate_text_to_image(
-        prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
-    ), "bedrock", bedrock_model
+    return (
+        generate_text_to_image(
+            prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
+        ),
+        "bedrock",
+        bedrock_model,
+        user_warning,
+    )
 
 
 def _build_create_prompt(topic: str, style: Optional[str]) -> str:
@@ -175,7 +206,7 @@ def generate_post_image(
         if mode == "edit":
             prompt = _build_edit_prompt(topic, style)
             with metering_metadata(stage="image-generate", mode=mode, input_text=prompt, size=size, topic=topic):
-                image_bytes, provider, actual_model_id = _generate_with_fallback(
+                image_bytes, provider, actual_model_id, fallback_warning = _generate_with_fallback(
                     mode="edit",
                     prompt=prompt,
                     size=size,
@@ -196,7 +227,7 @@ def generate_post_image(
                 size=size,
                 topic=topic,
             ):
-                image_bytes, provider, actual_model_id = _generate_with_fallback(
+                image_bytes, provider, actual_model_id, fallback_warning = _generate_with_fallback(
                     mode="create",
                     prompt=prompt,
                     size=size,
@@ -204,7 +235,17 @@ def generate_post_image(
                     negative_prompt=negative_prompt,
                 )
         validate_image_bytes(image_bytes, stage="base")
-        return {"imageB64": image_bytes, "source": "ai_generated", "provider": provider, "modelId": actual_model_id}
+        out: dict[str, str | bytes] = {
+            "imageB64": image_bytes,
+            "source": "ai_generated",
+            "provider": provider,
+            "modelId": actual_model_id,
+        }
+        if fallback_warning:
+            out["warning"] = fallback_warning
+        if selected := _selected_image_model():
+            out["requestedModelId"] = selected
+        return out
 
     except HTTPException:
         raise

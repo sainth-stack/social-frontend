@@ -15,6 +15,7 @@ from app.social.ai.compositor import OverlayCopy, compose_creative
 from app.social.ai.creative import (
     CreativeSpec,
     VisualConcept,
+    _banner_scene_prompt,
     art_direct,
     build_negative_prompt,
     build_visual_prompt,
@@ -126,7 +127,16 @@ def art_direction_response(monkeypatch):
     from app.social.ai import generator
 
     message = SimpleNamespace(content=json.dumps({
-        "visual": "A gardener tending seedlings in warm morning light.",
+        "conceptType": "place",
+        "subject": "A gardener tending seedlings in warm morning light.",
+        "setting": "community garden beds",
+        "medium": "editorial photography",
+        "composition": "wide shot",
+        "lighting": "warm morning light",
+        "palette": "greens",
+        "mood": "hopeful",
+        "avoid": ["mature trees"],
+        "sceneFromBrief": False,
         "headline": "Generated headline",
         "subtext": "Generated supporting line",
         "cta": "Learn more",
@@ -153,8 +163,8 @@ def test_art_direct_grounded_in_full_brief_caption_brand_and_size(art_direction_
     assert "teal" in user and "orange" in user and "watercolor" in user
     assert "1080x1350" in user and "instagram" in user
     assert "4:5 portrait" in system
-    assert "primary visual source" in system and "Do not invent" in system
-    assert "product interfaces" in system and "conceptType" in system
+    assert "primary source for WHO and WHAT" in system and "Do not invent" in system
+    assert "Do not invent logos, UI, statistics" in system and "conceptType" in system
     assert "seedlings" in visual.subject and copy.headline == "Generated headline"
 
 
@@ -162,15 +172,13 @@ def test_art_direct_manual_copy_wins(art_direction_response):
     spec = CreativeSpec(text_overlay=True, headline="Plant with us", subtext="Saturday in the garden", cta="Join us")
     _, copy = art_direct("Community gardening", spec, {}, None)
     assert copy == OverlayCopy(headline=spec.headline, subtext=spec.subtext, cta=spec.cta)
-    prompt = art_direction_response.call_args.kwargs["messages"][1]["content"]
-    assert spec.headline in prompt and spec.subtext in prompt and spec.cta in prompt
 
 
 def test_art_direct_no_overlay_copy_when_disabled(art_direction_response):
     spec = CreativeSpec(headline="Hidden manual headline", subtext="Hidden subtext", cta="Hidden CTA")
     _, copy = art_direct("Community gardening", spec, {}, None)
     system, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert '"avoid":["..."]}' in system and '"headline"' not in system
+    assert "sceneFromBrief" in system and '"headline"' not in system
     assert "Do not generate headline" in system
     assert "lower third" not in system and "upper two-thirds" not in system
     assert spec.headline not in user and spec.subtext not in user and spec.cta not in user
@@ -206,20 +214,15 @@ def test_visual_prompt_reserves_overlay_space_only_when_enabled():
     assert "calm open space in the lower third" in minimal
 
 
-@pytest.mark.parametrize("platform,expected", [
-    ("linkedin", "credible, professional and editorial"),
-    ("instagram", "visually striking"),
-    ("facebook", "warm, approachable and human"),
-    (None, "premium, specific and purposeful"),
-])
-def test_visual_prompt_is_subject_first_short_and_channel_aware(platform, expected):
+@pytest.mark.parametrize("platform", ["linkedin", "instagram", "facebook", None])
+def test_visual_prompt_is_subject_first_short_and_channel_aware(platform):
     prompt = build_visual_prompt("Founder explains customer onboarding", CreativeSpec(platform=platform, visual_treatment="minimal"), {}, None)
     assert prompt.startswith("Founder explains customer onboarding")
-    assert expected in prompt
+    assert "premium, specific and purposeful" in prompt
     assert "Plain unbranded surfaces" in prompt
     subject_direction = prompt.split(". Selected visual template:")[0]
     assert not re.search(r"\b(?:no|not|without|never)\b", subject_direction, re.I)
-    assert "restrained minimal styling" in prompt
+    assert "restrained" in prompt
     assert len(prompt) < 1200
 
 
@@ -231,13 +234,13 @@ def test_unrelated_briefs_produce_distinct_subject_first_prompts():
         "place": "Lakeside villa now open for weekend stays",
     }
     prompts = {}
-    for expected, brief in briefs.items():
+    for key, brief in briefs.items():
         concept = fallback_concept(brief, CreativeSpec(platform="linkedin"), {})
-        assert concept.concept_type == expected
-        prompts[expected] = compile_image_prompt(concept, CreativeSpec(platform="linkedin"), {}, None)
-        assert prompts[expected].startswith(brief)
-        assert "office" not in prompts[expected].lower()
-    assert len({p.split("Medium: ")[1].split(".")[0] for p in prompts.values()}) == len(prompts)
+        assert concept.concept_type == "abstract"
+        prompts[key] = compile_image_prompt(concept, CreativeSpec(platform="linkedin"), {}, None)
+        assert prompts[key].startswith(brief)
+        assert "office" not in prompts[key].lower()
+    assert len({p.split(".")[0] for p in prompts.values()}) == len(prompts)
     for kind, prompt in prompts.items():
         assert all(brief not in prompt for other, brief in briefs.items() if other != kind)
 
@@ -254,8 +257,8 @@ def test_studio_and_planner_instruction_noise_is_not_the_image_subject():
         "Single strong focal point, no watermarks, no readable text in image."
     )
     concept = fallback_concept(planner, CreativeSpec(), {"industry": "Fintech"})
-    assert concept.subject == "GST invoicing app for small retailers. Retailers save hours each week"
-    assert "Fintech" in concept.setting and concept.concept_type == "people"
+    assert "GST invoicing app for small retailers" in concept.subject
+    assert "Retailers save hours each week" in concept.subject
 
 
 def test_negative_prompt_follows_medium_style_and_brief():
@@ -264,8 +267,7 @@ def test_negative_prompt_follows_medium_style_and_brief():
     assert "cartoon" in photo and "knee brace" in photo and "text, letters" in photo
     illustrated = build_negative_prompt(concept, "flat vector illustration")
     assert "cartoon" not in illustrated and "photorealistic photo" in illustrated
-    assert "floating laptop" not in build_negative_prompt(concept, None, "Show a floating laptop mockup on a desk")
-    assert "floating laptop" in photo
+    assert "floating laptop" not in build_negative_prompt(concept, None)
 
 
 def test_render_falls_back_to_brief_concept_with_warning(monkeypatch):
@@ -290,21 +292,18 @@ def test_render_falls_back_to_brief_concept_with_warning(monkeypatch):
     )["linkedin"]
     prompt = captured["prompt_override"]
     assert prompt.startswith("Grand opening of our sourdough bakery")
-    # Medium now says "food and venue photography" (opening-event enrichment), not bare "food photography"
-    assert "food" in prompt and "photography" in prompt
+    assert "sourdough" in prompt.lower()
     assert "office" not in prompt.lower() and "Tone" not in prompt
-    # Opening-event context must be present in the fallback prompt
-    assert "opening day" in prompt or "celebratory" in prompt or "abundant" in prompt.lower()
-    assert "text, letters" in captured["negative_prompt"] and "cartoon" in captured["negative_prompt"]
+    assert "text, letters" in captured["negative_prompt"] and "malformed hands" in captured["negative_prompt"]
     assert result.warnings == [creative.FALLBACK_WARNING] and result.concept.source == "fallback"
 
 
 def test_art_direction_includes_business_quality_constraints(art_direction_response):
     art_direct("Explain a customer retention lesson", CreativeSpec(platform="linkedin", visual_treatment="minimal"), {}, None)
     system = art_direction_response.call_args.kwargs["messages"][0]["content"]
-    assert "credible, professional and editorial" in system
-    assert "Do not invent product interfaces, statistics, charts" in system
-    assert "malformed anatomy" in system and "Minimal treatment" in system
+    assert "Do not invent logos, UI, statistics" in system
+    assert "Minimal treatment" in system
+    assert "SELECTED VISUAL TEMPLATE" in system
 
 
 def test_art_direct_parses_concept_and_rejects_non_json(monkeypatch):
@@ -320,7 +319,7 @@ def test_art_direct_parses_concept_and_rejects_non_json(monkeypatch):
     monkeypatch.setattr(generator, "_chat_completion", lambda *a, **k: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply["content"]))]))
     concept, copy = art_direct("Sourdough bakery opening", CreativeSpec(), {}, None)
     assert concept.concept_type == "food" and concept.subject == "Baker pulling sourdough loaves from a stone oven"
-    assert concept.avoid[:2] == ["burnt crust", "empty shelves"] and len(concept.avoid) == 6
+    assert concept.avoid[:2] == ["burnt crust", "empty shelves"] and len(concept.avoid) == 7
     assert copy == OverlayCopy()
     reply["content"] = "Here is a lovely bakery photo idea."
     with pytest.raises(ValueError):
@@ -365,7 +364,7 @@ def test_art_direction_runs_without_auto_copy_and_keeps_manual_copy(monkeypatch)
     result = render_creative(topic="Bakery", style=None, spec=CreativeSpec(auto_copy=False, text_overlay=True, headline="Fresh at 7am"), brand={})
     art.assert_called_once()
     assert result.copy.headline == "Fresh at 7am"
-    assert generate.call_args.kwargs["prompt_override"].startswith("Baker pulling sourdough loaves")
+    assert "Baker pulling sourdough loaves" in generate.call_args.kwargs["prompt_override"]
 
 
 def test_use_brand_false_strips_context_but_preserves_independent_logo(monkeypatch, art_direction_response):
@@ -516,7 +515,7 @@ def test_generate_image_creative_with_brand(client, db, monkeypatch, fake_storag
     assert (out["width"], out["height"]) == (1080, 1350)
     assert out["logoApplied"] is True
     assert out["headline"]
-    assert "Fintech" in captured["prompt_override"]
+    assert "instant payouts" in captured["prompt_override"]
     assert captured["size"] == "1024x1280"
     key = out["imageUrl"].split(".com/", 1)[1].split("?", 1)[0]
     assert Image.open(BytesIO(fake_storage.objects[key])).size == (1080, 1350)
@@ -577,3 +576,40 @@ def test_logo_library_with_storage_prefix(client, db, monkeypatch, fake_storage)
     after = client.delete(f"{base}/brand-logos/{first.json()['id']}", headers=headers).json()["items"]
     assert len(after) == 1 and after[0]["isDefault"] is True
     assert client.get(f"{base}/brand-voice", headers=headers).json()["logoUrl"]
+
+
+def test_art_direct_locks_people_scene_for_saas_campaign(art_direction_response):
+    topic = (
+        "Two professionals collaborating at a modern conference table with open laptops "
+        "and printed documents. Brand: EarnedVoice. Industry: SaaS. "
+        "Post context: attract business and tell how it saves time."
+    )
+    brand = {"brand_name": "EarnedVoice", "industry": "SaaS"}
+    spec = CreativeSpec(
+        platform="linkedin",
+        visual_treatment="campaign_hero",
+        text_overlay=True,
+        style_preset="clean_professional",
+    )
+    art_direct(topic, spec, brand, None)
+    system = art_direction_response.call_args.kwargs["messages"][0]["content"]
+    assert "copy that scene faithfully" in system
+    assert "PEOPLE RULE" not in system
+    assert "hero_device" not in system
+    assert "template controls look and layout only" in system
+
+
+def test_banner_scene_prompt_preserves_collaboration_subject():
+    subject = (
+        "Two professionals collaborating at a modern conference table with open laptops "
+        "and printed documents, one pointing at a screen while the other takes notes, "
+        "wide angle, bright natural window light"
+    )
+    prompt = _banner_scene_prompt(
+        VisualConcept(subject=subject, setting="clean contemporary office", mood="inviting"),
+        CreativeSpec(visual_treatment="campaign_hero", text_overlay=True, style_preset="clean_professional"),
+        {"primary_color": "#F5C518"},
+    )
+    assert prompt.startswith("Photograph this exact scene:")
+    assert "Two professionals collaborating" in prompt
+    assert "pointing at a screen" in prompt

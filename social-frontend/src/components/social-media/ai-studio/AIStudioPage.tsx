@@ -41,13 +41,15 @@ import { approvedCaptionContext, copyFingerprint, carouselReady, creativeMedia, 
 import {
   clipboardImageFiles,
   conceptFromImageType,
-  defaultImagePrompt,
   isAttractCampaign,
   isDigitalOffering,
   isWeakImagePrompt,
+  isConcreteScenePrompt,
+  pickImageConcept,
   sanitizeScenePrompt,
   studioImageType,
   suggestImageTypes,
+  topicFromCopy,
   type StudioImageTypeId,
 } from "./studioImageTypes";
 import { PageHeader } from "@/components/layouts/PageHeader";
@@ -1089,7 +1091,6 @@ function GenerateTab({
     if (!imageTypeLocked) setImageTypeId(nextType.id);
     if (!imagePromptEdited.current) {
       setLlmConcept(null);
-      setArtDirection(defaultImagePrompt(nextType, brief, caption, brandKit ?? undefined));
     }
   };
 
@@ -1152,22 +1153,48 @@ function GenerateTab({
     const captionContext = approvedCaptionContext(approvedPlatforms);
     const digitalSaaS = isDigitalOffering(`${brandKit?.industry ?? ""} ${captionContext} ${prompt}`);
     const allowPeople = isAttractCampaign(`${prompt} ${captionContext}`);
-    const fallbackPrompt = defaultImagePrompt(selectedImageType, prompt, captionContext, brandKit ?? undefined);
+    const briefTopic = prompt.trim() || topicFromCopy(prompt, captionContext);
+    let sceneConcept = llmConcept;
+    if (!list?.length && !sceneConcept && !imagePromptEdited.current && orgId && briefTopic.length >= 3 && type !== "Thread") {
+      try {
+        const concepts = await socialMediaApi.generateImageConcepts(orgId, {
+          topic: briefTopic,
+          brief: briefTopic,
+          caption: captionContext,
+          format: resolvedVisualFormat,
+          platform: platforms[0],
+          useBrand: true,
+          productPhoto: selectedImageType.id === "product" && referenceImages.some((item) => item.assetId),
+        }, imageModelId ? { imageModel: imageModelId } : undefined);
+        if (current()) {
+          sceneConcept = pickImageConcept(concepts, digitalSaaS, allowPeople);
+          if (sceneConcept) setLlmConcept(sceneConcept);
+        }
+      } catch {
+        // Backend art direction will derive a scene from the marketing brief.
+      }
+    }
     const typedPrompt = artDirection.trim();
-    const rawPrompt = typedPrompt || llmConcept?.subject?.trim() || fallbackPrompt;
-    const imagePrompt = sanitizeScenePrompt(rawPrompt, digitalSaaS, allowPeople);
-    if (!typedPrompt && imagePrompt && !imagePromptEdited.current) setArtDirection(imagePrompt);
+    const rawPrompt = imagePromptEdited.current ? typedPrompt : (sceneConcept?.subject?.trim() || "");
+    const imagePrompt = sanitizeScenePrompt(rawPrompt || briefTopic, digitalSaaS, allowPeople);
     const quoteCard = selectedImageType.id === "quote" && !list?.length;
     const campaignCard = selectedImageType.id === "campaign" && !list?.length;
     const saasBanner = campaignCard || (selectedImageType.id === "product" && digitalSaaS && !list?.length);
     const readyReference = referenceImages.find((item) => item.assetId);
-    const concept = !list?.length ? conceptFromImageType(selectedImageType, imagePrompt, captionContext, {
+    const brandHint = {
       brandName: brandKit?.brandName,
       industry: brandKit?.industry,
       tagline: brandKit?.tagline,
       hasProductPhoto: Boolean(readyReference && selectedImageType.id === "product"),
-    }, !imagePromptEdited.current ? llmConcept : null) : undefined;
-    const visualTopic = concept?.subject || imagePrompt;
+    };
+    const concept = !list?.length
+      ? sceneConcept
+        ? conceptFromImageType(selectedImageType, sceneConcept.subject, captionContext, brandHint, sceneConcept)
+        : imagePromptEdited.current
+          ? conceptFromImageType(selectedImageType, imagePrompt, captionContext, brandHint, null)
+          : undefined
+      : undefined;
+    const visualTopic = briefTopic;
     const ownsStyle = imagePromptEdited.current && !isWeakImagePrompt(imagePrompt);
     const visualStyle = ownsStyle ? imagePrompt : (concept?.medium || "premium documentary photography, natural window light, lived-in office");
     const visualBrief = [
@@ -1204,9 +1231,10 @@ function GenerateTab({
       logoPosition: saasBanner ? "top-left" : logoPosition,
       useBrand: true,
       visualTreatment: quoteCard || saasBanner ? "campaign_hero" : "minimal",
-      // Only pass concept when the user explicitly typed their own art direction.
-      // Otherwise let the backend art_direct() LLM generate the proper scene.
-      ...(imagePromptEdited.current && concept ? { concept } : {}),
+      // Lock the on-screen image prompt into the request when the user edited it
+      // or when it already describes a concrete photographable scene. Template
+      // controls look; the prompt controls who/what is pictured.
+      ...(concept ? { concept } : {}),
       productAssetId: !list?.length && selectedImageType.id === "product" ? readyReference?.assetId : undefined,
     };
     const sameRequest = request.requestId === creativeRequest?.requestId;
@@ -1252,9 +1280,6 @@ function GenerateTab({
       if (result.items.length) {
         setMediaSource("ai_generated");
         toast.success(`${result.items.length} platform visuals ready`);
-      }
-      if (result.imagePrompt?.trim() && !imagePromptEdited.current) {
-        setArtDirection(result.imagePrompt.trim());
       }
     } catch (err) {
       if (!current()) return;
@@ -1368,10 +1393,8 @@ function GenerateTab({
         results.map((item) => `${item.platform}:\n${item.caption}`).join("\n\n"),
         type,
       );
-      const generatedImagePrompt = responses[0]?.imagePrompt?.trim()
-        || Object.values(responses[0]?.platforms ?? {}).find((p) => p.imagePrompt?.trim())?.imagePrompt?.trim();
-      if (generatedImagePrompt && !imagePromptEdited.current) {
-        setArtDirection(sanitizeScenePrompt(generatedImagePrompt, isDigitalOffering(`${brandKit?.industry ?? ""} ${prompt}`)));
+      if (!imagePromptEdited.current) {
+        setArtDirection("");
         setLlmConcept(null);
       }
       moveToStage("text");
@@ -1786,7 +1809,7 @@ function GenerateTab({
         </div>
       </div>
       <WorkflowProgress activeStep={stage} onStepChange={moveToStage} steps={[{ id: "brief", label: "Brief", complete: Boolean(prompt.trim()) }, { id: "text", label: "Text", complete: copyApproved }, { id: "visuals", label: "Visuals", complete: copyApproved && !publishLimitation && !requiredImageMissing }, { id: "finish", label: "Finish" }]} />
-      <h2 ref={stageHeading} tabIndex={-1} className="rounded-sm text-lg font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">{stage === "brief" ? "Your creative brief" : stage === "text" ? "Review your text" : stage === "visuals" ? "Choose your visuals" : "Finish your post"}</h2>
+      <h2 ref={stageHeading} tabIndex={-1} className="rounded-sm text-lg font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">{stage === "brief" ? "Your creative brief" : stage === "text" ? "Review your text" : stage === "visuals" ? "Generate image" : "Finish your post"}</h2>
       {!canEdit && <p role="status" className="text-sm text-muted-foreground">Read-only workspace. Ask an editor to make changes.</p>}
       {stage === "finish" && publishLimitation && <p role="status" className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">{publishLimitation}</p>}
       {hasVideoAttached && (
@@ -1827,10 +1850,10 @@ function GenerateTab({
                 <ProductGenerateIcon className="h-4 w-4" />
               </span>
               <div>
-                <CardTitle className="text-base">{stage === "visuals" ? "Visuals" : "Start with an idea"}</CardTitle>
+                <CardTitle className="text-base">{stage === "visuals" ? "Image" : "Start with an idea"}</CardTitle>
                 <p className="text-xs text-muted-foreground">
                   {stage === "visuals"
-                    ? "Generate, attach, or skip the image"
+                    ? "Template + one click"
                     : brandKit?.brandName ? `Written in the ${brandKit.brandName} voice` : "Describe it, we write and design it"}
                 </p>
               </div>
@@ -2018,45 +2041,29 @@ function GenerateTab({
           </div>
 
           <div hidden={stage !== "visuals"} className="space-y-4">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Button type="button" variant="outline" disabled={!orgId || type === "Carousel" || type === "Thread"} onClick={() => setMediaPickerOpen(true)}>Use my media</Button>
-            <Button type="button" variant="outline" aria-pressed={alsoGenerateImage && !prefillMedia} className={cn(alsoGenerateImage && !prefillMedia && "border-primary bg-primary/5")} disabled={!!prefillMedia || type === "Thread" || selectedPlatforms.every((platform) => platform === "x")} onClick={() => { markVisualsStale(); imagePreferenceChanged.current = true; setAlsoGenerateImage(true); }}>Generate</Button>
-            <Button type="button" variant="outline" aria-pressed={!alsoGenerateImage && !hasMediaAttached} className={cn(!alsoGenerateImage && !hasMediaAttached && "border-primary bg-primary/5")} disabled={!canEdit || busy || saving || type === "Carousel" || selectedPlatforms.includes("instagram")} onClick={() => { onClearMedia(); removeGeneratedImage(); }}>Text only</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={!orgId || type === "Carousel" || type === "Thread"} onClick={() => setMediaPickerOpen(true)}>
+              Upload image
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canEdit || busy || saving || type === "Carousel" || selectedPlatforms.includes("instagram")}
+              onClick={() => {
+                markVisualsStale();
+                imagePreferenceChanged.current = true;
+                setAlsoGenerateImage(false);
+                onClearMedia();
+                removeGeneratedImage();
+              }}
+            >
+              Text only
+            </Button>
           </div>
-          {alsoGenerateImage && !prefillMedia && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-muted-foreground">Type</Label>
-                <div role="radiogroup" aria-label="Image type" className="flex flex-wrap gap-1.5">
-                  {suggestedImageTypes.map((item) => {
-                    const active = item.id === selectedImageType.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        title={item.hint}
-                        onClick={() => {
-                          setImageTypeLocked(true);
-                          markVisualsStale();
-                          setImageTypeId(item.id);
-                          if (!imagePromptEdited.current) {
-                            setLlmConcept(null);
-                            setArtDirection(defaultImagePrompt(item, prompt, approvedCaptionContext(approvedPlatforms), brandKit ?? undefined));
-                          }
-                        }}
-                        className={cn(
-                          "rounded-full border px-3 py-1.5 text-xs font-medium transition",
-                          active ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
-                        )}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+          {alsoGenerateImage && !prefillMedia ? (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">We match the scene to your brief. Pick a template, then generate.</p>
               <VisualStylePresetPicker
                 value={stylePreset}
                 recommended={brandKit?.visualStylePreset ?? DEFAULT_VISUAL_STYLE_PRESET}
@@ -2066,95 +2073,133 @@ function GenerateTab({
                   stylePresetLocked.current = true;
                   markVisualsStale();
                   setStylePreset(next);
+                  if (!imagePromptEdited.current) setLlmConcept(null);
                 }}
               />
-              {imageModels.length > 0 && imageModelId ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FormSelect
-                    id="studio-image-provider"
-                    label="Provider"
-                    value={selectedImageProvider}
-                    onValueChange={chooseImageProvider}
-                    options={imageProviders.map((provider) => ({ value: provider.id, label: provider.label }))}
-                  />
-                  <FormSelect
-                    id="studio-image-model"
-                    label="Model"
-                    value={imageModelId}
-                    onValueChange={chooseImageModel}
-                    options={modelsForProvider.map((model) => ({ value: model.id, label: model.label }))}
-                  />
-                </div>
-              ) : null}
-              <div
-                className="space-y-2"
-                onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  void addReferenceFiles(Array.from(event.dataTransfer.files));
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="studio-art-direction">Image prompt</Label>
-                  <span className="text-[10px] text-muted-foreground">
-                    {`${artDirection.length}/2000`}
-                  </span>
-                </div>
-                <Textarea
-                  id="studio-art-direction"
-                  value={artDirection}
-                  maxLength={2000}
-                  rows={3}
-                  placeholder="Describe the image, or paste a reference photo"
-                  onChange={(event) => {
-                    imagePromptEdited.current = true;
-                    setArtDirection(event.target.value);
-                  }}
-                  onPaste={(event) => {
-                    const files = clipboardImageFiles(event.clipboardData);
-                    if (!files.length) return;
-                    event.preventDefault();
-                    void addReferenceFiles(files);
-                  }}
-                />
-                {/* Reference upload hidden — use "Use my media" on the visuals step if needed */}
-                <input
-                  ref={referenceInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  hidden
-                  multiple
-                  onChange={(event) => {
-                    const files = Array.from(event.currentTarget.files ?? []);
-                    event.currentTarget.value = "";
-                    if (files.length) void addReferenceFiles(files);
-                  }}
-                />
-                {referenceImages.length > 0 && (
-                  <div className="flex flex-wrap gap-2" aria-label="Reference images">
-                    {referenceImages.map((item) => (
-                      <div key={item.key} className="relative h-16 w-16 overflow-hidden rounded-md border border-border bg-muted">
-                        {item.previewUrl ? <img src={item.previewUrl} alt={item.name} className="h-full w-full object-cover" /> : null}
-                        {item.uploading ? <span className="absolute inset-0 flex items-center justify-center bg-background/70 text-[10px]">Adding…</span> : null}
-                        <button type="button" className="absolute right-0.5 top-0.5 rounded bg-background/90 p-0.5 text-muted-foreground hover:text-foreground" aria-label={`Remove ${item.name}`} onClick={() => removeReferenceImage(item.key)}>
-                          <XIcon className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
               {selectedLogo ? (
                 <ToggleRow
                   id="studio-include-logo"
-                  label="Add logo"
+                  label="Brand logo on image"
                   checked={includeLogo}
                   onChange={(value) => { markVisualsStale(); setIncludeLogo(value); }}
                 />
               ) : null}
+              <details className="rounded-lg border border-border px-3 py-2 text-sm">
+                <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">Advanced options</summary>
+                <div className="mt-3 space-y-3">
+                  <div role="radiogroup" aria-label="Image type" className="flex flex-wrap gap-1.5">
+                    {suggestedImageTypes.map((item) => {
+                      const active = item.id === selectedImageType.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          title={item.hint}
+                          onClick={() => {
+                            setImageTypeLocked(true);
+                            markVisualsStale();
+                            setImageTypeId(item.id);
+                            if (!imagePromptEdited.current) setLlmConcept(null);
+                          }}
+                          className={cn(
+                            "rounded-full border px-3 py-1.5 text-xs font-medium transition",
+                            active ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {imageModels.length > 0 && imageModelId ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FormSelect
+                        id="studio-image-provider"
+                        label="Provider"
+                        value={selectedImageProvider}
+                        onValueChange={chooseImageProvider}
+                        options={imageProviders.map((provider) => ({ value: provider.id, label: provider.label }))}
+                      />
+                      <FormSelect
+                        id="studio-image-model"
+                        label="Model"
+                        value={imageModelId}
+                        onValueChange={chooseImageModel}
+                        options={modelsForProvider.map((model) => ({ value: model.id, label: model.label }))}
+                      />
+                    </div>
+                  ) : null}
+                  <div
+                    className="space-y-2"
+                    onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      void addReferenceFiles(Array.from(event.dataTransfer.files));
+                    }}
+                  >
+                    <Label htmlFor="studio-art-direction">Custom image prompt (optional)</Label>
+                    <Textarea
+                      id="studio-art-direction"
+                      value={artDirection}
+                      maxLength={2000}
+                      rows={3}
+                      placeholder="Leave blank to auto-match your brief"
+                      onChange={(event) => {
+                        imagePromptEdited.current = true;
+                        setLlmConcept(null);
+                        setArtDirection(event.target.value);
+                      }}
+                      onPaste={(event) => {
+                        const files = clipboardImageFiles(event.clipboardData);
+                        if (!files.length) return;
+                        event.preventDefault();
+                        void addReferenceFiles(files);
+                      }}
+                    />
+                    <input
+                      ref={referenceInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      hidden
+                      multiple
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        event.currentTarget.value = "";
+                        if (files.length) void addReferenceFiles(files);
+                      }}
+                    />
+                    {referenceImages.length > 0 ? (
+                      <div className="flex flex-wrap gap-2" aria-label="Reference images">
+                        {referenceImages.map((item) => (
+                          <div key={item.key} className="relative h-16 w-16 overflow-hidden rounded-md border border-border bg-muted">
+                            {item.previewUrl ? <img src={item.previewUrl} alt={item.name} className="h-full w-full object-cover" /> : null}
+                            {item.uploading ? <span className="absolute inset-0 flex items-center justify-center bg-background/70 text-[10px]">Adding…</span> : null}
+                            <button type="button" className="absolute right-0.5 top-0.5 rounded bg-background/90 p-0.5 text-muted-foreground hover:text-foreground" aria-label={`Remove ${item.name}`} onClick={() => removeReferenceImage(item.key)}>
+                              <XIcon className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </details>
             </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Upload your own image or switch back to AI generation.</p>
           )}
-          <Button type="button" variant={hasMediaAttached ? "outline" : "default"} className="w-full" size="lg" disabled={!canEdit || busy || saving || !alsoGenerateImage || !!prefillMedia || !orgId || !canApproveCopy || prompt.trim().length < 5 || type === "Thread" || (type === "Carousel" && !slides?.length)} onClick={() => void generateImage()}>{imageLoading ? "Creating image…" : "Generate image"}</Button>
+          <Button
+            type="button"
+            variant={hasMediaAttached ? "outline" : "default"}
+            className="w-full"
+            size="lg"
+            disabled={!canEdit || busy || saving || !alsoGenerateImage || !!prefillMedia || !orgId || !canApproveCopy || prompt.trim().length < 5 || type === "Thread" || (type === "Carousel" && !slides?.length)}
+            onClick={() => void generateImage()}
+          >
+            {imageLoading ? "Generating…" : "Generate image"}
+          </Button>
           </div>
 
           <BrandLogoPickerDialog
@@ -2218,11 +2263,11 @@ function GenerateTab({
         </CardHeader>
         <CardContent className="min-w-0 space-y-4 p-4 pt-0 sm:p-6 sm:pt-0" aria-busy={loading}>
           <fieldset disabled={!canEdit || resumeInitializing} className="min-w-0 space-y-4">
-          <section aria-label="Copy approval workflow" hidden={stage !== "text" && stage !== "visuals"} className="flex flex-wrap items-center justify-between gap-2">
-            <p role="status" className="text-sm text-muted-foreground">{copyApproved ? "Copy approved." : stage === "visuals" ? "Approve copy to generate." : "Edit captions, then continue to generate your image."}</p>
+          <section aria-label="Copy approval workflow" hidden={stage !== "text"} className="flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="text-sm text-muted-foreground">{copyApproved ? "Copy approved." : "Edit captions, then continue."}</p>
             <Button type="button" variant="outline" disabled={!canEdit || busy || saving || !approvalContextReady || !canApproveCopy || copyApproved} onClick={() => { if (!operationLocked.current) setCopyApproval({ version: 1, fingerprint }); }}>{copyApproved ? "Copy approved" : "Approve copy"}</Button>
           </section>
-          {stage === "visuals" && !canApproveCopy && <p className="text-sm text-muted-foreground">Generate copy on the Text step, then come back to create your image.</p>}
+          {stage === "visuals" && !canApproveCopy && <p className="text-sm text-muted-foreground">Add copy on the Text step first.</p>}
           {/* Platform switch — only when more than one platform */}
           {selectedPlatforms.length > 1 && (
             <div className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1">
@@ -2358,60 +2403,35 @@ function GenerateTab({
           </div>}
 
           {(imageLoading || previewImageUrl || slideImages.length > 0 || creativeRequest) && !prefillMedia && (
-            <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ImageIcon className="h-4 w-4 text-primary" />
-                  <p className="text-sm font-semibold">Image</p>
-                  {imageMeta?.width && imageMeta?.height ? (
-                    <Badge variant="secondary" className="text-[10px]">
-                      {imageMeta.width}×{imageMeta.height}
-                    </Badge>
-                  ) : null}
-                  {imageMeta?.format ? (
-                    <Badge variant="outline" className="text-[10px] capitalize">
-                      {imageMeta.format}
-                    </Badge>
-                  ) : null}
-                  {imageMeta?.logoApplied ? (
-                    <Badge variant="outline" className="border-success/30 bg-success/10 text-[10px] text-success">
-                      Logo applied
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || saving || !alsoGenerateImage || !canApproveCopy}
-                    onClick={() => setPendingAction("artwork")}
-                    aria-label="Regenerate visuals"
-                  >
-                    <RefreshCcw className={cn("mr-1 h-3.5 w-3.5", (imageLoading || slidesLoading) && "animate-spin")} />
-                    Regenerate
-                  </Button>
-                  {previewImageUrl ? (
-                    <>
-                      <Button size="sm" variant="outline" asChild>
-                        <a href={previewImageUrl} target="_blank" rel="noopener noreferrer" download>
-                          <Download className="mr-1 h-3.5 w-3.5" /> Download
-                        </a>
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={busy || saving} onClick={removeGeneratedImage}>
-                        <Trash2 className="mr-1 h-3.5 w-3.5" /> Remove
-                      </Button>
-                    </>
-                  ) : null}
-                </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || saving || !alsoGenerateImage || !canApproveCopy}
+                  onClick={() => setPendingAction("artwork")}
+                  aria-label="Regenerate image"
+                >
+                  <RefreshCcw className={cn("mr-1 h-3.5 w-3.5", (imageLoading || slidesLoading) && "animate-spin")} />
+                  Regenerate
+                </Button>
+                {previewImageUrl ? (
+                  <>
+                    <Button size="sm" variant="outline" asChild>
+                      <a href={previewImageUrl} target="_blank" rel="noopener noreferrer" download>
+                        <Download className="mr-1 h-3.5 w-3.5" /> Download
+                      </a>
+                    </Button>
+                    <Button size="sm" variant="ghost" disabled={busy || saving} onClick={removeGeneratedImage}>
+                      <Trash2 className="mr-1 h-3.5 w-3.5" /> Remove
+                    </Button>
+                  </>
+                ) : null}
               </div>
-              {imageMeta?.headline ? (
-                <p className="text-xs text-muted-foreground">
-                  Headline: <span className="font-medium text-foreground">{imageMeta.headline}</span>
-                  {imageMeta.cta ? <> · CTA: <span className="font-medium text-foreground">{imageMeta.cta}</span></> : null}
-                </p>
-              ) : null}
               {imageLoading && !previewImageUrl ? (
-                <div className="h-40 animate-pulse rounded-lg bg-muted" />
+                <div className="flex min-h-64 items-center justify-center rounded-xl border border-dashed border-border bg-muted/40">
+                  <p className="text-sm text-muted-foreground">Generating your image…</p>
+                </div>
               ) : null}
               {slideImages.length > 0 ? (
                 <div className="space-y-1.5">
@@ -2445,8 +2465,22 @@ function GenerateTab({
                   </div>
                 </div>
               ) : null}
-              {previewImageUrl && (failedImageUrls.includes(previewImageUrl) ? <p role="status" className="rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground">Image preview unavailable. Refresh saved visual status before publishing.</p> : <img src={previewImageUrl} alt={type === "Carousel" ? `${PLATFORM_LABELS[previewPlatform]} slide ${activeSlide + 1} artwork` : `${PLATFORM_LABELS[previewPlatform]} artwork`} className="max-h-96 w-full rounded-lg object-contain" onError={() => imageFailed(previewImageUrl)} />)}
+              {previewImageUrl && (failedImageUrls.includes(previewImageUrl) ? (
+                <p role="status" className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground">
+                  Preview unavailable. Try Regenerate.
+                </p>
+              ) : (
+                <img
+                  src={previewImageUrl}
+                  alt={`${PLATFORM_LABELS[previewPlatform]} post image`}
+                  className="max-h-[32rem] w-full rounded-xl border border-border bg-muted/20 object-contain shadow-soft"
+                  onError={() => imageFailed(previewImageUrl)}
+                />
+              ))}
             </div>
+          )}
+          {!previewImageUrl && !imageLoading && stage === "visuals" && alsoGenerateImage && (
+            <p className="text-center text-sm text-muted-foreground">Your image will appear here after you generate.</p>
           )}
           <div className="mobile-action-bar flex justify-end border-t border-border bg-card py-3"><Button type="button" variant={alsoGenerateImage && !prefillMedia && !hasMediaAttached ? "outline" : "default"} onClick={() => moveToStage("finish")}>Continue to finish</Button></div>
           </div>

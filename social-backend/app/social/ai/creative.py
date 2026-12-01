@@ -3,7 +3,6 @@ from __future__ import annotations
 import colorsys
 import contextvars
 import logging
-import random
 from concurrent.futures import ThreadPoolExecutor
 from math import gcd
 import re
@@ -16,11 +15,11 @@ from app.core.config import settings
 from app.social.ai.caption_sanitize import normalize_generated_text as clean_generated_text
 from app.social.ai.compositor import OverlayCopy, compose_creative, load_logo, parse_hex
 from app.social.ai.image_generator import generate_post_image
-from app.social.ai.image_judge import pick_best_image
+from app.social.ai.image_judge import pick_best_image, review_image_against_brief
 from app.social.ai.image_quality import ImageReliabilityError, validate_image_bytes
 from app.social.ai.image_progress import report_image_stage
 from app.social.ai.visual_prompt import compact_context
-from app.social.ai.visual_skills import VisualSkill, select_visual_skill, strip_platform_labels
+from app.social.ai.visual_skills import strip_platform_labels
 
 logger = logging.getLogger(__name__)
 
@@ -46,49 +45,11 @@ _DEFAULT_SIZES = {
 CONCEPT_TYPES = ("product", "food", "people", "place", "event", "educational", "data", "quote", "abstract")
 _PHOTO_CONCEPTS = frozenset({"product", "food", "people", "place", "event"})
 
-_MEDIUM = {
-    "product": "premium commercial product photography on a styled surface, controlled softbox lighting, crisp material detail",
-    "food": "editorial food photography, natural window light, appetizing texture, shallow depth of field",
-    "people": "authentic lifestyle documentary photography, candid natural moment, 50mm lens, shallow depth of field",
-    "place": "architectural and environmental photography, wide establishing view, natural golden-hour light",
-    "event": "vibrant event photography capturing the real atmosphere, engaged attendees, natural venue lighting",
-    "educational": "clean editorial illustration built on one clear visual metaphor, flat shapes, generous negative space",
-    "data": "minimal conceptual editorial illustration of the idea using bold simple shapes and one symbolic object",
-    "quote": "atmospheric fine-art background with soft textured light and a calm low-detail center",
-    "abstract": "conceptual editorial still life built around one symbolic object, refined studio lighting",
-}
-
-_CONCEPT_KEYWORDS = (
-    ("food", r"bakery|bread|sourdough|caf[eé]|coffee|restaurant|recipe|menu|dish|chef|kitchen|food|meal|dessert|cake|pizza|catering|brunch"),
-    ("event", r"\bevent|webinar|conference|summit|workshop|meetup|grand opening|festival|expo\b|exhibition|launch party"),
-    ("place", r"real estate|property|apartment|villa|hotel|resort|travel|destination|interior|showroom|venue|storefront|clinic|\bgym\b|\bsaas\b|software platform|saas platform|workspace scene|modern office|sunlit desk"),
-    ("product", r"\bproduct\b|collection|device|gadget|bottle|packaging|skincare|cosmetic|shoe|apparel|fashion|jewel|furniture|launch"),
-    ("data", r"\d+\s?%|percent|statistic|survey|benchmark|growth rate|\broi\b|revenue|report"),
-    ("educational", r"how to|\btips?\b|guide|\bsteps?\b|checklist|mistakes|lessons?\b|explained|framework|myth|ways to|best practices"),
-    ("quote", r"\bquote\b|motivation|inspiration|mindset"),
-    # People last: match only when content is genuinely about people, not just mentions a tool/platform
-    ("people", r"\bteam\b|founder|customer|client|hiring|community|employee|coach|patient|student|runner|athlete|family|retailer|\bpeople\b"),
-)
-
-_CHANNEL_MOOD = {
-    "linkedin": "credible, professional and editorial",
-    "instagram": "visually striking with rich texture and color",
-    "facebook": "warm, approachable and human",
-    "pinterest": "aspirational and richly detailed",
-    "threads": "authentic and conversational",
-    "twitter": "bold and instantly readable at small size",
-    "x": "bold and instantly readable at small size",
-}
-
+_DEFAULT_MEDIUM = "commercial photography or illustration appropriate to the concept"
+_CHANNEL_MOOD_FALLBACK = "premium, specific and purposeful"
 _CLEAN_FINISH = "Plain unbranded surfaces, high detail, professional finish"
 _NEGATION_START_RE = re.compile(r"^\s*(?:no|not|without|never|avoid|avoiding|don'?t|do not|zero|free of)\b\s*", re.I)
 _NEGATION_TAIL_RE = re.compile(r"\s+(?:with no|without|but no|and no|free of|devoid of)\s+(.+)$", re.I)
-_SYMBOL_LEAK_RE = re.compile(
-    r"\b(?:chess(?:\s+pieces?)?|ink\s+bottles?|compass(?:es)?|lightbulbs?|symbolic still-life(?:\s+props)?|generic stock objects?)\b",
-    re.I,
-)
-_SCENE_SUBJECT_RE = re.compile(r"\b(laptop|desk|workspace|office|photograph|founder at|notebook|mug)\b", re.I)
-
 _BASE_NEGATIVE = (
     "text, letters, words, typography, caption, watermark, logo, signature, "
     "word art, word cloud, letter shapes embedded in objects, typography integrated into shapes, "
@@ -101,16 +62,6 @@ _ILLUSTRATION_NEGATIVE = (
     "photorealistic photo, cluttered background, busy collage, "
     "network diagram, node graph, constellation map, scatter plot, data visualization, "
     "line graph, flowchart, technical diagram, connection lines, abstract geometry pattern"
-)
-_CLICHES = (
-    ("corporate handshake", "handshake"),
-    ("floating laptop mockup", "floating laptop"),
-    ("floating phone mockup", "floating phone"),
-    ("gradient blobs", "gradient blob"),
-    ("decorative orbs", "glowing orb"),
-    ("generic stock photo", "stock photo"),
-    ("robot", "robot"),
-    ("rocket", "rocket"),
 )
 _ILLUSTRATED_RE = re.compile(r"illustrat|vector|flat design|cartoon|3d|watercolou?r|drawing|sketch|anime|painting|line art|linocut|collage", re.I)
 
@@ -140,43 +91,6 @@ _REQUEST_WORDS_RE = re.compile(
     re.I,
 )
 
-_ARCHETYPES = {
-    "hero_device": (
-        "an open laptop at a three-quarter angle on a warm wooden desk, screen softly glowing with "
-        "abstract blurred blocks, ceramic mug and closed notebook beside it, subject on the right"
-    ),
-    # Analytics/ops/automation SaaS: laptop showing abstract dashboard glow with multiple
-    # implied integrations — never literal icons or charts.
-    "analytics_workspace": (
-        "a modern laptop open at a three-quarter angle showing a soft abstract dashboard glow — "
-        "blurred data shapes and muted colour bands — on a clean contemporary desk, "
-        "minimal props: a ceramic mug and a small succulent, soft natural window light from the left"
-    ),
-    "flat_lay": (
-        "top-down flat lay of a closed notebook, pen, ceramic mug and small plant on a light wooden desk, "
-        "one purple accent object"
-    ),
-    "symbol_still_life": (
-        "a single studio condenser microphone on a stand under one warm beam of light against a clean soft backdrop"
-    ),
-    "environment": (
-        "an empty sunlit workspace with a desk, chair and large window view, soft depth, nobody present"
-    ),
-    # Campaign-hero archetype for SaaS brands with attract/B2B framing
-    "people_collab": (
-        "professionals collaborating in a modern office setting, natural window light, approachable and energetic"
-    ),
-}
-_ARCH_HINTS = {
-    "hero_device": r"laptop|monitor|screen|three-quarter",
-    "analytics_workspace": r"dashboard|analytics|blurred data|integrations|workspace glow",
-    "flat_lay": r"top-down|flat lay|overhead",
-    "symbol_still_life": r"microphone|single object|symbol",
-    "environment": r"empty|window view|sunlit workspace",
-    "people_collab": r"professionals|conference table|colleagues|collaborating",
-}
-
-
 def clean_request(topic: str) -> str:
     """Drop 'generate post on …' wording; keep subject and promise."""
     cleaned = _REQUEST_WORDS_RE.sub("", topic or "").strip()
@@ -194,54 +108,6 @@ def is_brand_promo(topic: str, brand: dict) -> bool:
     return False
 
 
-def pick_archetype(recent: Sequence[str]) -> str:
-    """Pick an archetype not used recently. people_collab excluded from random rotation."""
-    used = " ".join(recent).lower()
-    free = [key for key, pattern in _ARCH_HINTS.items()
-            if key != "people_collab" and not re.search(pattern, used)]
-    choices = free or [k for k in _ARCHETYPES if k != "people_collab"]
-    return choices[0] if not recent else random.choice(choices)
-
-
-def _brief_allows_people(topic: str, concept: VisualConcept) -> bool:
-    hay = f"{topic} {concept.subject} {concept.setting}".lower()
-    return bool(
-        re.search(
-            r"\b(hiring|team|customer|client|testimonial|event|founder story|meet the team|"
-            r"attract|partners?|collaboration|collab|business growth|right audience|right business|"
-            r"professionals?|colleagues?|workspace meeting)\b",
-            hay,
-        )
-    )
-
-
-def _is_attract_campaign(topic: str, brand: dict) -> bool:
-    """True when the brief is a SaaS brand-promo post aimed at attracting clients / growing business."""
-    return _digital_brand_context(topic, brand) and bool(
-        re.search(
-            r"\b(attract|grow|pipeline|audience|right business|right clients?|partners?|"
-            r"leads?|inbound|b2b|expertise|authority|credibility|thought leader)\b",
-            (topic or "").lower(),
-        )
-    )
-
-
-
-def _allow_people_for_creative(topic: str, brand: dict, spec: "CreativeSpec") -> bool:
-    """Single source of truth: should this creative allow people in the image?
-
-    True when:
-    - Campaign hero banner with attract/B2B framing  → professionals collaborating
-    - Brief explicitly names hiring, customers, team, etc.
-
-    False for all other SaaS/digital contexts (no generic stock people).
-    Non-digital brands always return False here (they handle people via visual skills).
-    """
-    if not _digital_brand_context(topic, brand):
-        return False  # non-SaaS: visual skill system decides
-    if _is_campaign_hero(spec) and _is_attract_campaign(topic, brand):
-        return True  # e.g. EarnedVoice "attract the right business"
-    return False
 
 
 @dataclass
@@ -286,6 +152,7 @@ class VisualConcept:
     mood: str = ""
     avoid: list[str] = field(default_factory=list)
     source: str = "llm"
+    scene_from_brief: bool = False
 
 
 @dataclass
@@ -367,7 +234,7 @@ def _orientation(spec: CreativeSpec) -> tuple[str, str]:
 
 def _placement(spec: CreativeSpec) -> str:
     if _wants_copy(spec) and _is_campaign_hero(spec) and spec.format == "post":
-        return "main subject centered, upper two-thirds active and visually rich, lower third with clean breathing room for text overlay"
+        return "focal subjects centered, upper two-thirds active and visually rich, lower third with clean breathing room for text overlay"
     if _wants_copy(spec):
         return "focal subject in the upper two-thirds with calm open space in the lower third"
     if spec.platform is None:
@@ -388,13 +255,16 @@ def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Op
     """Photographic scene for a campaign hero post (compositor overlays logo + copy on top)."""
     from app.social.ai.style_presets import style_guidance
 
-    parts = [p for p in [concept.subject, concept.setting, concept.mood] if p]
-    scene = ". ".join(compact_context(p, 200) for p in parts[:3])
+    subject = concept.subject.strip() if concept.subject else ""
+    setting = concept.setting.strip() if concept.setting else ""
+    mood = compact_context(concept.mood, 120) if concept.mood else ""
+    scene_bits = [bit for bit in (subject, setting, mood) if bit]
+    scene = ". ".join(scene_bits)
     accent = describe_color((brand or {}).get("primary_color") or (brand or {}).get("accent_color"))
     composition = compact_context(concept.composition, 160) if concept.composition else ""
     placement = _placement(spec)
     return (
-        f"{scene}. "
+        f"Photograph this exact scene: {scene}. "
         f"Medium: {concept.medium or 'commercial imagery appropriate to the subject'}. "
         f"Lighting: {concept.lighting or 'controlled lighting appropriate to the subject and selected template'}. "
         f"Premium publication quality. "
@@ -405,6 +275,7 @@ def _banner_scene_prompt(concept: VisualConcept, spec: "CreativeSpec", brand: Op
         f"{f'{accent} appears subtly on one prop. ' if accent else ''}"
         "No readable text, logos, numbers or UI labels anywhere in the image. "
         "Keep the subject recognizable and the copy-safe region legible. "
+        "Do not replace the described subjects with a different scene. "
         "Use event venues, people or dramatic lighting only when relevant to the brief and selected direction."
     )
 
@@ -423,7 +294,9 @@ def split_negations(text: Optional[str]) -> tuple[str, list[str]]:
                 dropped.append(rest)
             dropping_list = True
             continue
-        if dropping_list and (_SYMBOL_LEAK_RE.search(clause) or (len(clause.split()) <= 4 and not re.search(r"\b(light|photo|desk|laptop|founder|office|warm|soft|natural)\b", clause, re.I))):
+        if dropping_list and len(clause.split()) <= 4 and not re.search(
+            r"\b(light|photo|desk|laptop|founder|office|warm|soft|natural)\b", clause, re.I
+        ):
             dropped.append(clause)
             continue
         dropping_list = False
@@ -432,26 +305,13 @@ def split_negations(text: Optional[str]) -> tuple[str, list[str]]:
             dropped.append(tail.group(1).strip())
             clause = clause[: tail.start()].strip()
         if clause:
-            cleaned = _SYMBOL_LEAK_RE.sub("", clause).strip(" ,")
-            if cleaned:
-                keep.append(cleaned)
-            else:
-                dropped.append(clause)
+            keep.append(clause.strip(" ,"))
     return ", ".join(part for part in keep if part), [item[:60] for item in dropped if item]
 
 
-def _without_avoided(text: str, avoid: Sequence[str]) -> str:
-    cleaned = text or ""
-    for term in avoid:
-        token = " ".join(str(term).split())
-        if len(token) < 3:
-            continue
-        cleaned = re.sub(rf"\b{re.escape(token)}\b", "", cleaned, flags=re.I)
-    cleaned = _SYMBOL_LEAK_RE.sub("", cleaned)
-    return " ".join(cleaned.split())
-
-
 def positive_concept(concept: VisualConcept) -> VisualConcept:
+    if concept.source == "user" or concept.scene_from_brief:
+        return concept
     avoid = list(concept.avoid)
     updates: dict[str, str] = {}
     for key in ("subject", "setting", "medium", "composition", "lighting", "palette", "mood"):
@@ -523,88 +383,32 @@ def _brief_core(text: Optional[str], limit: int = 420) -> str:
     return compact_context(". ".join(pieces), limit)
 
 
-def classify_concept(text: str) -> str:
-    lowered = (text or "").lower()
-    for kind, pattern in _CONCEPT_KEYWORDS:
-        if re.search(pattern, lowered):
-            return kind
-    return "abstract"
-
-
-def _treatment_medium(concept_type: str, spec: CreativeSpec) -> str:
-    medium = _MEDIUM.get(concept_type, _MEDIUM["abstract"])
-    if not _is_campaign_hero(spec):
-        medium += ", restrained minimal styling, generous negative space"
-    return medium
-
-
 def fallback_concept(topic: str, spec: CreativeSpec, brand: dict) -> VisualConcept:
-    from app.social.ai.visual_skills import _FOOD_EVENT_PATTERN
-
-    brand = brand if spec.use_brand else {}
+    del brand  # brief-only fallback
     clean_cap = strip_platform_labels(spec.caption) if spec.caption else ""
-    primary = _brief_core(topic, 420) or clean_cap
-    pieces = [spec.slide_prompt, spec.headline if spec.slide_index else "", _brief_core(primary, 420)]
-    subject = compact_context("; ".join(dict.fromkeys(p.strip() for p in pieces if p and p.strip())), 420)
+    primary = _brief_core(topic, 2000) or clean_request(topic) or _brief_core(clean_cap, 1200)
+    pieces = [spec.slide_prompt.strip(), primary]
+    subject = "; ".join(dict.fromkeys(p for p in pieces if p))
     if not subject:
-        subject = compact_context(clean_generated_text(primary or topic or "", include_emojis=False), 300)
-    industry = _clean(brand.get("industry"), 80)
-    skill = select_visual_skill(spec.slide_prompt or primary, "", industry, spec.format)
-    kind = skill.concept_type if skill else classify_concept(f"{subject} {industry}")
-    medium = skill.medium if skill else _treatment_medium(kind, spec)
-    if skill and not _is_campaign_hero(spec):
-        medium += ", restrained minimal styling, generous negative space"
-
-    # Build a richer setting when the brief signals an opening/launch event.
-    # For food posts this ensures the fallback concept conveys the celebratory day,
-    # not just a quiet editorial still-life.
-    combined_text = spec.slide_prompt or primary
-    is_opening_event = bool(_FOOD_EVENT_PATTERN.search(combined_text))
-    if is_opening_event and skill and skill.name == "food_drink":
-        setting = (
-            f"inside the actual {industry or 'venue'} space on opening day, "
-            "warm inviting light, abundant display of freshly made items, "
-            "celebrating a special occasion"
-        )
-        mood = "celebratory, welcoming and energetic"
-    elif industry:
-        setting = f"authentic real-world {industry} context"
-        mood = ""
-    else:
-        setting = ""
-        mood = ""
-
-    cleaned = clean_request(topic)
-    avoid_extra = list(skill.avoid_extra) if skill else []
-    if _digital_brand_context(cleaned or primary, brand) and skill is None:
-        arch = pick_archetype(())
-        kind = "place"
-        subject = _ARCHETYPES[arch]
-        medium = "premium commercial photography, soft natural window light, shallow depth of field"
-        setting = setting or "modern workspace"
-        avoid_extra = ["person at a desk", "man in a shirt at a laptop", "readable UI text"]
-
-    logger.info("Fallback concept skill=%s kind=%s opening_event=%s", skill.name if skill else None, kind, is_opening_event)
-    return positive_concept(VisualConcept(
-        concept_type=kind,
-        subject=subject,
-        setting=setting,
-        medium=medium,
-        mood=mood,
-        avoid=avoid_extra,
-        source="fallback",
-    ))
+        subject = clean_generated_text(topic or clean_cap, include_emojis=False)
+    kind = "abstract"
+    if spec.concept_override:
+        raw = str(spec.concept_override.get("conceptType") or spec.concept_override.get("concept_type") or "")
+        if raw in CONCEPT_TYPES:
+            kind = raw
+    logger.info("Fallback concept kind=%s chars=%d", kind, len(subject))
+    return VisualConcept(concept_type=kind, subject=subject.strip(), source="fallback")
 
 
-def _coerce_concept(value: Any, brand: Optional[dict] = None) -> VisualConcept:
+def _coerce_concept(value: Any) -> VisualConcept:
     if isinstance(value, VisualConcept):
         if not value.subject.strip():
             raise ValueError("Art direction returned no visual subject")
-        return _fix_product_concept_type(value, brand)
-    subject = compact_context(clean_generated_text(str(value or ""), include_emojis=False), 600)
+        return value
+    subject = clean_generated_text(str(value or ""), include_emojis=False).strip()
     if not subject:
         raise ValueError("Art direction returned no visual subject")
-    return VisualConcept(concept_type=classify_concept(subject), subject=subject)
+    return VisualConcept(concept_type="abstract", subject=subject)
 
 
 def _palette_for(concept: VisualConcept, brand: dict, style: Optional[str]) -> str:
@@ -623,42 +427,33 @@ def compile_image_prompt(concept: VisualConcept, spec: CreativeSpec, brand: dict
     from app.social.ai.style_presets import style_guidance
 
     brand = brand if spec.use_brand else {}
-    brief = _spec_brief(spec)
     concept = positive_concept(concept)
-    medium = concept.medium or _treatment_medium(concept.concept_type, spec)
+    medium = concept.medium or _DEFAULT_MEDIUM
     palette = _palette_for(concept, brand, style)
-    style_text = _without_avoided(split_negations(style)[0] if style else "", concept.avoid)
-    series_text = _without_avoided(split_negations(spec.series_style)[0] if spec.series_style else "", concept.avoid)
+    style_text = split_negations(style)[0] if style else ""
+    series_text = split_negations(spec.series_style)[0] if spec.series_style else ""
+    subject_text = concept.subject.strip()
     parts = [
-        compact_context(_without_avoided(concept.subject, concept.avoid), 360),
-        concept.setting and f"Setting: {compact_context(_without_avoided(concept.setting, concept.avoid), 160)}",
-        f"Medium: {compact_context(medium, 200)}",
-        style_text and f"Style direction: {compact_context(style_text, 240)}",
+        subject_text,
+        concept.setting and f"Setting: {concept.setting.strip()}",
+        f"Medium: {medium}",
+        style_text and f"Style direction: {style_text}",
         f"Selected visual template: {style_guidance(spec.style_preset)}",
-        series_text and f"Series look shared by every slide: {compact_context(series_text, 200)}",
-        f"Composition: {compact_context(concept.composition, 140) + ', ' if concept.composition else ''}{_composition_hint(spec)}",
-        concept.lighting and f"Lighting: {compact_context(concept.lighting, 120)}",
-        f"Mood: {compact_context(concept.mood, 100) if concept.mood else _CHANNEL_MOOD.get(spec.platform or '', 'premium, specific and purposeful')}",
-        palette and f"Palette: {compact_context(palette, 120)}",
-        concept.concept_type in ("people", "event")
-        and (
-            not _digital_brand_context(brief, brand if spec.use_brand else {})
-            or _brief_allows_people(brief, concept)
-        )
-        and "Generic models, not identifiable real people",
-        # For campaign banners, the brand UI on the laptop screen IS intentional — skip the
-        # "Plain unbranded" instruction so it does not confuse Gemini's scene generation.
+        series_text and f"Series look shared by every slide: {series_text}",
+        f"Composition: {(concept.composition.strip() + ', ') if concept.composition else ''}{_composition_hint(spec)}",
+        concept.lighting and f"Lighting: {concept.lighting.strip()}",
+        f"Mood: {concept.mood.strip() if concept.mood else _CHANNEL_MOOD_FALLBACK}",
+        palette and f"Palette: {palette}",
         not (_wants_copy(spec) and _is_campaign_hero(spec)) and _CLEAN_FINISH,
     ]
     return ". ".join(str(p).strip().rstrip(".") for p in parts if p) + "."
 
 
 def build_negative_prompt(concept: VisualConcept, style: Optional[str] = None, topic: str = "") -> str:
+    del topic
     concept = positive_concept(concept)
     photographic = not _is_illustrated(concept, style)
-    requested = f"{topic} {concept.subject} {style or ''}".lower()
     parts = [_BASE_NEGATIVE, _PHOTO_NEGATIVE if photographic else _ILLUSTRATION_NEGATIVE]
-    parts.append(", ".join(term for term, key in _CLICHES if not re.search(rf"(?<!no )(?<!avoid )(?<!without )\b{key}", requested)))
     parts.append(", ".join(concept.avoid[:10]))
     if style:
         parts.append(", ".join(split_negations(style)[1][:4]))
@@ -668,7 +463,7 @@ def build_negative_prompt(concept: VisualConcept, style: Optional[str] = None, t
 def series_signature(concept: VisualConcept, spec: CreativeSpec, brand: dict) -> str:
     concept = positive_concept(concept)
     palette = _palette_for(concept, brand if spec.use_brand else {}, None)
-    parts = [concept.medium or _treatment_medium(concept.concept_type, spec), palette and f"palette {palette}", concept.lighting and f"lighting {concept.lighting}"]
+    parts = [concept.medium or _DEFAULT_MEDIUM, palette and f"palette {palette}", concept.lighting and f"lighting {concept.lighting}"]
     return compact_context("; ".join(p for p in parts if p), 240)
 
 
@@ -696,36 +491,35 @@ def _requests_copy(spec: CreativeSpec) -> bool:
     return _wants_copy(spec) and (spec.auto_copy or spec.art_direction)
 
 
-def _concept_from_data(data: dict[str, Any], topic: str) -> VisualConcept:
-    def text(key: str, limit: int, alt: str = "") -> str:
+def _concept_from_data(data: dict[str, Any]) -> VisualConcept:
+    def raw_text(key: str, alt: str = "") -> str:
         value = data.get(key) or (data.get(alt) if alt else "")
         if not isinstance(value, str):
             value = ", ".join(str(v) for v in value) if isinstance(value, (list, tuple)) else ""
-        return compact_context(clean_generated_text(value, include_emojis=False), limit)
+        return clean_generated_text(value, include_emojis=False).strip()
 
-    subject = text("subject", 600, "visual")
+    subject = raw_text("subject", "visual")
     if not subject:
         raise ValueError("Art direction returned no visual subject")
-    kind = str(data.get("conceptType") or data.get("concept_type") or "").strip().lower()
+    kind = str(data.get("conceptType") or data.get("concept_type") or "abstract").strip().lower()
     if kind not in CONCEPT_TYPES:
-        kind = classify_concept(f"{subject} {topic}")
+        kind = "abstract"
     raw_avoid = data.get("avoid")
     if isinstance(raw_avoid, str):
         raw_avoid = raw_avoid.split(",")
-    avoid = [
-        compact_context(clean_generated_text(str(item), include_emojis=False), 60)
-        for item in (raw_avoid if isinstance(raw_avoid, (list, tuple)) else [])
-    ]
+    avoid = [clean_generated_text(str(item), include_emojis=False).strip() for item in (raw_avoid if isinstance(raw_avoid, (list, tuple)) else [])]
+    scene_from_brief = bool(data.get("sceneFromBrief") or data.get("scene_from_brief"))
     return VisualConcept(
         concept_type=kind,
         subject=subject,
-        setting=text("setting", 200),
-        medium=text("medium", 240),
-        composition=text("composition", 200),
-        lighting=text("lighting", 160),
-        palette=text("palette", 160),
-        mood=text("mood", 120),
-        avoid=[item for item in avoid if item][:6],
+        setting=raw_text("setting"),
+        medium=raw_text("medium"),
+        composition=raw_text("composition"),
+        lighting=raw_text("lighting"),
+        palette=raw_text("palette"),
+        mood=raw_text("mood"),
+        avoid=[item for item in avoid if item][:8],
+        scene_from_brief=scene_from_brief,
     )
 
 
@@ -739,269 +533,155 @@ def art_direct(
     recent_subjects: Sequence[str] = (),
     qa_feedback: Sequence[str] = (),
     allow_people_override: Optional[bool] = None,
+    locked_concept: Optional[VisualConcept] = None,
 ) -> tuple[VisualConcept, OverlayCopy]:
-    """Generate a VisualConcept via LLM art direction.
+    if locked_concept is not None:
+        from app.social.ai.generator import _chat_completion, _get_llm, _message_text, _parse_json_content
 
-    ``hint_platform`` is used when ``spec.platform`` is None (multi-platform
-    generation) to still pick the correct channel mood and framing context.
-    It must NOT affect image generation dimensions — only the concept/prompt.
+        policy_brand = brand
+        include_emojis = spec.include_emojis and str(brand.get("emoji_usage") or "").strip().casefold() != "never"
+        brand = brand if spec.use_brand else {}
+        language = brand.get("primary_language") or "en"
+        if not _requests_copy(spec):
+            return locked_concept, OverlayCopy()
+        schema = '{"headline":"...","subtext":"...","cta":"..."}'
+        system_prompt = (
+            "You are the copywriter for one social post image. Reply with JSON only: "
+            f"{schema}. headline: 3-7 words from the brief promise. subtext: optional under 14 words. "
+            f"cta: 1-3 words from brand CTA phrases. Copy language: {language}. "
+            + ("Emojis allowed sparingly." if include_emojis else "No emojis.")
+            + " Do not change or summarize the locked visual scene."
+        )
+        user_content = f"Locked scene: {locked_concept.subject.strip()}\nBrief: {clean_request(topic)}"
+        client, model = _get_llm()
+        from app.providers.llm.metering import metering_metadata
 
-    ``qa_feedback`` — list of issues from QAChecker (pipeline v2 retry path).
-    When non-empty these are appended to the system prompt so the LLM avoids
-    the same failure on the second attempt.
+        with metering_metadata(stage="art-direction-copy", topic=topic, input_text=user_content[:4000]):
+            response = _chat_completion(
+                client,
+                model=model,
+                messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_content}],
+                max_completion_tokens=400,
+                reasoning_effort=None,
+            )
+        data = _parse_json_content(_message_text(response.choices[0].message))
+        copy = OverlayCopy(
+            headline=(spec.headline or str(data.get("headline") or "")).strip("\"'"),
+            subtext=spec.subtext or str(data.get("subtext") or ""),
+            cta=spec.cta or str(data.get("cta") or ""),
+        )
+        return locked_concept, _sanitize_copy(copy, spec, policy_brand)
 
-    ``allow_people_override`` — when set by BriefAnalyzer (pipeline v2), skips
-    the internal _allow_people_for_creative() regex call.
-    """
+    """LLM art direction: decides scene from brief; template controls look only."""
+    del allow_people_override
     from app.social.ai.generator import _chat_completion, _get_llm, _message_text, _parse_json_content
 
-    topic = clean_request(topic)
     policy_brand = brand
     include_emojis = spec.include_emojis and str(brand.get("emoji_usage") or "").strip().casefold() != "never"
     brand = brand if spec.use_brand else {}
+    topic = clean_request(topic)
     width, height = target_size(spec.format, spec.platform)
     language = brand.get("primary_language") or "en"
-    is_quote = spec.format == "quote"
     wants_copy = _requests_copy(spec)
-    # allow_people_override comes from BriefAnalyzer (pipeline v2); fall back to regex for v1.
-    allow_people = allow_people_override if allow_people_override is not None else _allow_people_for_creative(topic, policy_brand, spec)
-    # For archetype/skill decisions, prefer the slide_prompt when it describes non-digital
-    # content (e.g., food slide on a software brand's carousel).  Prevents the SaaS filter
-    # from suppressing a food_drink skill when the actual visual is food.
-    _visual_for_digital = spec.slide_prompt if spec.slide_prompt else topic
-    _visual_is_digital = _digital_brand_context(_visual_for_digital, policy_brand)
-    saas_scene_guidance = _visual_is_digital and spec.format == "post" and not spec.product_scene
-    headline_rule = (
-        "headline: the quote itself, a memorable insight under 22 words, no quotation marks"
-        if is_quote
-        else "headline: 3-7 words taken from the brief's core promise, benefit-led, no invented claims, Title or sentence case"
-    )
+    clean_caption = strip_platform_labels(spec.caption) if spec.caption else ""
+    effective_platform = spec.platform or hint_platform or ""
+
     schema = (
         '{"conceptType":"...","subject":"...","setting":"...","medium":"...","composition":"...",'
-        '"lighting":"...","palette":"...","mood":"...","avoid":["..."]'
+        '"lighting":"...","palette":"...","mood":"...","avoid":["..."],"sceneFromBrief":false'
         + (',"headline":"...","subtext":"...","cta":"..."}' if wants_copy else "}")
     )
     treatment = (
-        "Campaign quality: ad-grade hero visual. Photograph real products, food, places and events; "
-        "use editorial illustration for educational or data ideas. For software, SaaS and platform brands "
-        "show the product's context, never a person at a desk: a device at an angle with a softly lit, "
-        "unreadable screen, or one symbolic object tied to the core message. Never invent interface details, "
-        "charts or numbers; a real screenshot is composited later."
+        "Campaign hero quality when enabled; otherwise restrained minimal styling."
         if _is_campaign_hero(spec)
-        else "Minimal treatment: restrained composition, generous negative space and a simple medium."
-    )
-    medium_guide = "; ".join(f"{kind}: {medium}" for kind, medium in _MEDIUM.items())
-    # Use hint_platform for mood/framing label when the spec has no single platform (multi-platform)
-    effective_platform = spec.platform or hint_platform or ""
-
-    # Strip channel-routing prefixes ("linkedin:\n", "facebook:\n") injected by the frontend.
-    # These are metadata, not content — seeing them biases the LLM toward platform-specific imagery.
-    clean_caption = strip_platform_labels(spec.caption) if spec.caption else ""
-
-    primary_brief = spec.slide_prompt.strip() or topic.strip() or clean_caption
-    skill: Optional[VisualSkill] = select_visual_skill(primary_brief, "", _clean(brand.get("industry"), 120), spec.format)
-
-    # For digital / SaaS brands the visual concept subject (which becomes the topic here)
-    # may contain words like "conference", "stage", "spotlight" that originate from the
-    # LLM concept, not from the user's intent.  Those words incorrectly trigger event_invite
-    # and produce a dark podium image.  Suppress non-SaaS skills for digital brands so the
-    # archetype drives the scene instead.
-    _SaaS_SKILLS_ALLOWED = frozenset({"how_to_guide", "data_insight", "thought_leadership",
-                                       "product_launch", "founder_story", "inspiration_quote"})
-    if skill and _visual_is_digital and skill.name not in _SaaS_SKILLS_ALLOWED:
-        skill = None
-
-    brief_primary = (
-        "The original campaign brief is the primary visual source for mandatory subject and action. "
-        "The approved caption adds context but must not override explicit brief instructions. "
-        "Use the caption as the primary source only when no brief is supplied. "
-    )
-    system_prompt = (
-        "You are the art director of a top creative agency. Turn one social media brief into ONE concrete, specific image concept "
-        f"for a text-to-image model. Reply with JSON only: {schema}. "
-        f"{brief_primary}"
-        "The campaign brief and brand provide business context, audience and industry. "
-        "The image must clearly belong to this specific post and this specific business, never a generic stock template. "
-        f"conceptType: one of {', '.join(CONCEPT_TYPES)}. "
-        "subject: 15-25 words — one concrete focal subject with its action, using industry-specific nouns a "
-        "photographer or illustrator can depict directly. "
-        "setting: one concise location phrase. "
-        "composition: describe the camera framing and subject placement only — never reference text overlay, "
-        "left-side empty space, copy placement or banner layout (those are handled separately). "
-        "lighting, palette and mood: short concrete phrases. "
-        f"medium: the medium that best serves this concept. Defaults by conceptType: {medium_guide}. {treatment} "
-        "An explicit visual style from the user or the brand image style overrides these defaults. "
-        "Write every field as a positive description of what IS in the frame. Put everything to exclude only in avoid. "
-        "avoid: up to 6 short noun phrases to keep out of the image, from the brief's constraints and likely failure modes. "
-        "Do not invent product interfaces, statistics, charts, customer identities, testimonials, awards, offers or logos. "
-        "PEOPLE RULE: include a person only if the brief names hiring, a team, customers, a testimonial or an event. "
-        "'A professional at work' is never a default. "
-        "SCREEN RULE: any visible screen is softly lit and unreadable (abstract blurred blocks); "
-        "never depict charts, numbers or UI labels. "
-        "VARIATION RULE: when recent images are listed, change the scene type, camera angle and props, not just colours. "
-        "A suggested visual strategy is a hint only; ignore it if it conflicts with the brief or these rules. "
-        "Skip stock clichés such as handshakes, floating laptops or phones, gradient blobs, robots, rockets and lightbulbs unless the brief asks for them; "
-        "list them in avoid instead. "
-        "Prevent malformed anatomy, duplicated objects and clipped focal subjects. "
-        "Photographs keep natural true-to-life colour; use brand colours as the palette only for illustrations, abstract or quote backgrounds, "
-        "and otherwise at most as one subtle accent. "
-        "The image carries no written words; any headline and logo are added after generation. "
-        "Do not use an em dash (—), an en dash (–), or a double hyphen (--) in any field. Use a comma or a single hyphen. "
-        "A caption that addresses the reader as 'you' does not by itself call for a person; show what the post is about. "
-        f"Framing: {_frame(spec)}. Channel mood: {_CHANNEL_MOOD.get(effective_platform, 'premium, specific and purposeful')}. "
+        else "Minimal treatment: restrained composition and generous negative space."
     )
     from app.social.ai.style_presets import style_guidance, style_profile
 
     preset = style_profile(spec.style_preset)
-    system_prompt += (
+    system_prompt = (
+        "You are the art director for one social post image. Reply with JSON only: "
+        f"{schema}. "
+        "The campaign brief / image prompt is the primary source for WHO and WHAT is pictured. "
+        "If it already contains a concrete photographable scene (cast, action, setting, camera, lighting), "
+        "copy that scene faithfully into subject and setting and set sceneFromBrief to true. "
+        "Do not invent a different scene or shorten the brief. "
+        "The approved caption adds context only and must not override an explicit scene in the brief. "
+        f"conceptType: one of {', '.join(CONCEPT_TYPES)}. "
+        "subject: use the full brief scene when concrete; otherwise invent one scene that fits the post. "
+        "setting, medium, composition, lighting, palette, mood: short concrete phrases. "
+        "Put exclusions only in avoid (up to 8 items). Do not invent logos, UI, statistics, or testimonials. "
+        "Any screen is softly lit and unreadable. No written words in the image. "
+        f"Framing: {_frame(spec)}. {treatment} "
         f"SELECTED VISUAL TEMPLATE: {preset['label']}. {style_guidance(spec.style_preset)} "
-        "The campaign brief determines WHAT is pictured. The selected template determines HOW it looks. "
-        "Never copy a subject, object or scene from a template preview. "
+        "The template controls look and layout only, never the subject. "
+        "Never copy subjects from template preview images. "
     )
-
-    if skill:
-        system_prompt += (
-            f"Suggested visual strategy '{skill.name}': conceptType '{skill.concept_type}', medium '{skill.medium}'. "
-            f"{skill.subject_guide} Follow it unless the brief or slide direction clearly calls for a different image. "
-        )
-        if skill.avoid_extra:
-            system_prompt += f"Typical items for avoid: {', '.join(skill.avoid_extra)}. "
-    if saas_scene_guidance:
-        # No fixed scene menu — the LLM invents one concrete scene from the brief.
-        # For attract/B2B campaigns people are allowed; otherwise keep the SaaS
-        # product-context rule so it does not default to a person at a desk.
-        if allow_people:
-            system_prompt += (
-                "This campaign is about attracting clients or partners, so you may show real professionals "
-                "collaborating in a bright, modern workspace if it genuinely serves the promise, or instead show "
-                "the product's real-world context. Invent the single scene that best fits THIS brief. "
-            )
-        else:
-            system_prompt += (
-                "Invent ONE concrete real-world scene that fits THIS promise: a device at a natural angle with a "
-                "softly lit, unreadable screen, or one symbolic physical object tied to the core message, in a "
-                "bright modern setting. Do not default to a person at a desk, generic icons, floating app logos "
-                "or abstract circles. "
-            )
-        system_prompt += (
-            "Do NOT use a dark stage, conference podium, spotlight or any event venue. "
-            "Scene must be bright, modern and inviting. "
-        )
     if spec.product_scene:
-        system_prompt += (
-            "The customer's real product photo will be placed in the lower centre of the frame. "
-            "conceptType must be 'product'. subject: describe the scene around the product: the surface it stands on, "
-            "the setting, props and atmosphere that make it desirable, with the product as the hero. "
-        )
-    logger.info("Art direction skill=%s", skill.name if skill else None)
-
+        system_prompt += "conceptType must be 'product'. Describe the scene around the product. "
     if spec.series_style:
-        system_prompt += "Keep the supplied series look exactly and vary only the subject. "
+        system_prompt += "Keep the supplied series look and vary only non-locked details. "
     if wants_copy:
         system_prompt += (
-            f"{headline_rule}. subtext: one line under 14 words from the approved caption, or empty. "
-            "cta: 1-3 words only from the brief or brand CTA phrases, else empty. "
-            f"Preserve supplied manual copy. No Markdown, hashtags or quotation marks in generated copy. Copy language: {language}. "
-            + ("Emojis are allowed sparingly." if include_emojis else "No emojis in generated copy.")
+            "headline: 3-7 words from the brief promise. subtext: optional under 14 words from caption. "
+            f"cta: 1-3 words from brand CTA phrases. Copy language: {language}. "
+            + ("Emojis allowed sparingly." if include_emojis else "No emojis in generated copy.")
         )
     else:
-        system_prompt += "Do not generate headline, subtext or CTA copy."
+        system_prompt += "Do not generate headline, subtext or CTA. "
+    if qa_feedback:
+        issues_text = "; ".join(str(i) for i in qa_feedback if i)
+        system_prompt += f"Fix these issues from the previous image: {issues_text}. "
 
     user_lines = []
     if topic.strip():
-        user_lines.append(f"Campaign brief (primary): {compact_context(topic, 1600)}")
+        user_lines.append(f"Campaign brief (primary): {topic.strip()}")
         if clean_caption:
-            user_lines.append(f"Approved caption (context): {compact_context(clean_caption, 1200)}")
+            user_lines.append(f"Approved caption (context): {clean_caption}")
     else:
-        user_lines.append(f"Approved caption (primary; no brief supplied): {compact_context(clean_caption, 2200)}")
-    user_lines.append(
-        f"Format: {spec.format} ({width}x{height}) for {effective_platform or 'social media'}"
-    )
+        user_lines.append(f"Approved caption (primary): {clean_caption}")
+    user_lines.append(f"Format: {spec.format} ({width}x{height}) for {effective_platform or 'social media'}")
     if spec.slide_prompt:
-        user_lines.append(f"This slide's subject (takes priority over campaign context): {compact_context(spec.slide_prompt, 400)}")
-    if spec.series_style:
-        user_lines.append(f"Series look to keep: {spec.series_style}")
-    if spec.slide_index and spec.headline and not wants_copy:
-        user_lines.append(f"Slide headline (context only): {spec.headline}")
-    if wants_copy and spec.headline:
-        user_lines.append(f"Preferred headline: {spec.headline}")
-    if wants_copy and spec.subtext:
-        user_lines.append(f"Supporting line: {spec.subtext}")
-    if wants_copy and spec.cta:
-        user_lines.append(f"Call to action: {spec.cta}")
+        user_lines.append(f"Slide subject: {spec.slide_prompt.strip()}")
     if style:
-        user_lines.append(f"Visual style: {compact_context(style, 700)}")
+        user_lines.append(f"Visual style: {style.strip()}")
     user_lines.extend(_brand_lines(brand))
     palette = _palette_phrase(brand)
     if palette:
         user_lines.append(palette)
-    if spec.slide_index and spec.slide_count:
-        user_lines.append(f"This is slide {spec.slide_index} of {spec.slide_count} in a carousel.")
-    recent = [compact_context(s, 160) for s in recent_subjects if s and s.strip()][:8]
+    recent = [s.strip() for s in recent_subjects if s and s.strip()][:8]
     if recent:
-        user_lines.append("Recent images for this brand (choose a clearly different subject and setting): " + " | ".join(recent))
-
-    # QA feedback from previous attempt (pipeline v2 retry path only)
-    if qa_feedback:
-        issues_text = "; ".join(str(i) for i in qa_feedback if i)
-        system_prompt += (
-            f"\nPREVIOUS ATTEMPT FAILED QA — fix these issues in the new concept: {issues_text}. "
-            "Change scene type, lighting, and composition to avoid the same problems."
-        )
+        user_lines.append("Recent images (vary angle/props, keep locked brief scenes): " + " | ".join(recent))
 
     from app.providers.llm.metering import metering_metadata
 
     client, model = _get_llm()
     user_content = "\n".join(user_lines)
-    io_preview = f"[system]\n{system_prompt[:4000]}\n\n[user]\n{user_content}"[:12000]
-    with metering_metadata(stage="art-direction", topic=topic, input_text=io_preview):
+    with metering_metadata(stage="art-direction", topic=topic, input_text=user_content[:8000]):
         response = _chat_completion(
             client,
             model=model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_content},
-            ],
+            messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_content}],
             max_completion_tokens=2000,
             reasoning_effort=None,
         )
-    data: dict[str, Any] = _parse_json_content(_message_text(response.choices[0].message))
-    concept = positive_concept(_concept_from_data(data, topic))
-    concept = _fix_product_concept_type(concept, policy_brand)
-    # Strip people from SaaS concepts unless the central policy allows them.
-    if (
-        _digital_brand_context(topic, policy_brand)
-        and concept.concept_type == "people"
-        and not _brief_allows_people(topic, concept)
-        and not allow_people
-    ):
-        concept = replace(concept, concept_type="place")
-
-    # For campaign-hero specs strip any left-panel layout language the LLM may have
-    # injected into composition (e.g. "left side empty for overlay copy").  That
-    # language belongs to the compositor, not to the photographic scene description.
-    if _is_campaign_hero(spec) and concept.composition:
-        _comp_clean = re.sub(
-            r",?\s*(?:(?:the\s+)?left\s+(?:half|side|portion)[^,;.]{0,80}|"
-            r"empty\s+(?:bright\s+)?(?:wood\s+)?(?:on\s+the\s+)?left[^,;.]{0,60}|"
-            r"(?:space|room|area)\s+(?:on\s+)?(?:the\s+)?left[^,;.]{0,60}|"
-            r"leave?\s+(?:the\s+)?left[^,;.]{0,60}|"
-            r"(?:for|to\s+accommodate)\s+(?:a\s+)?(?:headline|copy|text|overlay|logo|banner)[^,;.]{0,60})",
-            "", concept.composition, flags=re.I,
-        ).strip(", ").strip()
-        if _comp_clean != concept.composition:
-            logger.debug("Stripped left-panel layout from composition: %r → %r", concept.composition, _comp_clean)
-        concept = replace(concept, composition=_comp_clean or concept.composition)
-
-    logger.info("Art direction concept type=%s subject=%s", concept.concept_type, concept.subject[:160])
+    data = _parse_json_content(_message_text(response.choices[0].message))
+    concept = replace(_concept_from_data(data), source="llm")
+    logger.info(
+        "Art direction type=%s from_brief=%s subject=%s",
+        concept.concept_type,
+        concept.scene_from_brief,
+        concept.subject[:200],
+    )
     if not wants_copy:
         return concept, OverlayCopy()
     copy = OverlayCopy(
-        headline=(spec.headline or str(data.get("headline") or "")).strip("\"'“”"),
+        headline=(spec.headline or str(data.get("headline") or "")).strip("\"'"),
         subtext=spec.subtext or str(data.get("subtext") or ""),
         cta=spec.cta or str(data.get("cta") or ""),
     )
     return concept, _sanitize_copy(copy, spec, policy_brand)
+
 
 
 _CONCEPT_DIRECTIONS = (
@@ -1021,6 +701,7 @@ def concept_to_dict(concept: VisualConcept, title: str = "") -> dict[str, Any]:
         "title": title, "conceptType": concept.concept_type, "subject": concept.subject, "setting": concept.setting,
         "medium": concept.medium, "composition": concept.composition, "lighting": concept.lighting,
         "palette": concept.palette, "mood": concept.mood, "avoid": list(concept.avoid[:8]),
+        "sceneFromBrief": concept.scene_from_brief,
     }
 
 
@@ -1039,64 +720,43 @@ def explore_concepts(
     if spec.style_preset in ("", "auto"):
         spec = replace(spec, style_preset=str(brand.get("visual_style_preset") or "clean_professional"))
     style = (style or "").strip() or _clean(brand.get("visual_style"), 400) or None
-    clean_caption = compact_context(re.sub(r"#\S+", "", strip_platform_labels(spec.caption or "")), 700)
-    skill = select_visual_skill(spec.slide_prompt.strip() or topic.strip() or clean_caption, "", _clean(brand.get("industry"), 120), spec.format)
+    clean_caption = strip_platform_labels(spec.caption or "")
     directions = _PRODUCT_DIRECTIONS if spec.product_scene else _CONCEPT_DIRECTIONS
     system_prompt = (
         "You are the art director of a top creative agency. Propose exactly 3 clearly different image concepts for one social media post. "
         'Reply with JSON only: {"concepts":[{"title":"2-4 words","conceptType":"...","subject":"...","setting":"...","medium":"...",'
-        '"composition":"...","lighting":"...","palette":"...","mood":"...","avoid":["..."]}]}. '
+        '"composition":"...","lighting":"...","palette":"...","mood":"...","avoid":["..."],"sceneFromBrief":false}]}. '
         + " ".join(f"Concept {i}: {d}." for i, d in enumerate(directions, 1))
         + f" conceptType: one of {', '.join(CONCEPT_TYPES)}. "
-        "subject: 12-24 words with concrete nouns a photographer could depict. "
-        "Every other field is one short phrase. "
-        "Write every field as a positive description of what IS in the frame; put exclusions only in avoid. "
-        "Do not use an em dash (—), an en dash (–), or a double hyphen (--) in any field. Use a comma or a single hyphen. "
-        "The original campaign brief is the primary visual source for subject and action; the approved caption adds context only. "
-        "Use the caption as the primary source only when no brief is supplied. "
-        "The image must clearly belong to this business and post. "
+        "If the campaign brief already describes a concrete photographable scene, keep that scene in all three concepts; "
+        "vary only camera angle, lighting and minor props; set sceneFromBrief true when copying the brief. "
+        "Otherwise invent three different scenes. "
+        "Write every field as a positive description; put exclusions only in avoid. "
         "Do not invent product interfaces, statistics, charts, customer identities, testimonials, awards, offers or logos. "
-        "For B2B SaaS / software: concepts must differ in scene type (device at an angle, "
-        "one symbolic object, editorial close-up of a workspace detail, empty environment); "
-        "never use a top-down flat lay of generic icons or abstract shapes — that looks like clip art. "
-        "Never show a person unless the brief names hiring, team or customers. "
         "The image carries no written words. "
-        "Photographs keep natural true-to-life colour; brand colours are the palette only for illustrations or abstract scenes. "
         f"Framing: {_frame(spec)}. "
     )
-    digital = _digital_brand_context(topic, brand)
-    if skill and not (digital and skill.name == "thought_leadership"):
-        system_prompt += f"Hint for concept 1: {skill.subject_guide} "
-    elif digital:
-        # No fixed scene menu — each concept invents its own concrete SaaS scene.
-        system_prompt += (
-            "For this software or SaaS brand, make the 3 concepts differ in scene type: a device at a natural "
-            "angle with a softly lit unreadable screen, one symbolic physical object tied to the message, an "
-            "editorial close-up of a real workspace detail, or a bright empty environment. "
-            "Use only real-world descriptive words in subject and setting. "
-            "Do NOT invent generic icons, floating logos, or abstract circles. "
-        )
     if spec.product_scene:
         system_prompt += (
             "The customer's real product photo will be placed in the lower centre of the frame. "
-            "Each subject describes the scene around the product: surface, setting, props and atmosphere. "
+            "Each subject describes the scene around the product. "
         )
     user_lines = []
     if topic.strip():
-        user_lines.append(f"Campaign brief (primary): {compact_context(topic, 500)}")
+        user_lines.append(f"Campaign brief (primary): {topic.strip()}")
         if clean_caption:
             user_lines.append(f"Approved caption (context): {clean_caption}")
     else:
-        user_lines.append(f"Approved caption (primary; no brief supplied): {clean_caption}")
+        user_lines.append(f"Approved caption (primary): {clean_caption}")
     if style:
-        user_lines.append(f"Visual style: {compact_context(style, 700)}")
+        user_lines.append(f"Visual style: {style.strip()}")
     user_lines.extend(_brand_lines(brand))
     palette = _palette_phrase(brand)
     if palette:
         user_lines.append(palette)
-    recent = [compact_context(s, 160) for s in recent_subjects if s and s.strip()][:8]
+    recent = [s.strip() for s in recent_subjects if s and s.strip()][:8]
     if recent:
-        user_lines.append("Recent images for this brand (choose clearly different subjects): " + " | ".join(recent))
+        user_lines.append("Recent images (vary angle/props, keep locked brief scenes): " + " | ".join(recent))
 
     try:
         client, model = _get_llm()
@@ -1114,27 +774,17 @@ def explore_concepts(
             if not isinstance(item, dict):
                 continue
             try:
-                concept = positive_concept(_concept_from_data(item, topic))
+                concept = positive_concept(replace(_concept_from_data(item), source="llm"))
             except ValueError:
                 continue
-            concept = _fix_product_concept_type(concept, brand)
-            if digital and not _brief_allows_people(topic, concept):
-                if concept.concept_type == "people" or _is_person_heavy_subject(concept.subject):
-                    arch = pick_archetype(recent_subjects)
-                    concept = replace(
-                        concept,
-                        concept_type="place",
-                        subject=_ARCHETYPES[arch],
-                        medium="premium commercial photography, soft natural window light, shallow depth of field",
-                        avoid=list(dict.fromkeys([*concept.avoid, "people", "faces", "founder"])),
-                    )
-            title = compact_context(clean_generated_text(str(item.get("title") or ""), include_emojis=False), 60)
+            title = clean_generated_text(str(item.get("title") or ""), include_emojis=False)[:60]
             results.append(concept_to_dict(concept, title))
         if results:
             return results[:3]
     except Exception as exc:
         logger.warning("Concept exploration failed type=%s: %s", type(exc).__name__, exc)
     return [concept_to_dict(fallback_concept(topic, spec, brand), "From your brief")]
+
 
 
 def render_creative(
@@ -1206,63 +856,15 @@ def _select_base_image(candidates: Sequence[bytes], *, spec: CreativeSpec, topic
     return candidates[index]
 
 
-def _fix_product_concept_type(concept: VisualConcept, brand: Optional[dict] = None) -> VisualConcept:
-    """Reclassify mis-tagged concepts — SaaS brands only (not gyms, coaches, food brands).
-
-    Fixes:
-    - Only runs for SaaS/digital brands (guard added)
-    - Scans only subject + setting, not medium (medium often contains "natural window light")
-    - Proper word boundaries on every keyword
-    """
-    if not _digital_brand_context("", brand or {}):
-        return concept  # non-SaaS: leave concept_type as the LLM decided
-    if concept.concept_type not in ("product", "people"):
-        return concept
-    subject_low = f"{concept.subject} {concept.setting}".lower()  # medium excluded
-    if re.search(r"\b(hiring|team|customer|client|testimonial|event|founder story)\b", subject_low):
-        return replace(concept, concept_type="people")
-    if re.search(
-        r"\b(desk|office|workspace|room|sunlit|laptop|computer|screen|window|dashboard)\b", subject_low
-    ):
-        return replace(concept, concept_type="place")
-    if concept.concept_type == "people" and not re.search(
-        r"\b(hiring|team|customer|client|testimonial|event)\b", subject_low
-    ):
-        return replace(concept, concept_type="place")
-    return concept
 
 
-_STOCK_VISUAL_RE = re.compile(
-    r"founder\s+(?:working\s+)?at\s+(?:a\s+)?sunlit\s+(?:oak\s+)?(?:wood(?:en)?\s+)?desk|"
-    r"richly\s+detailed\s+documentary\s+photograph\s+of\s+a\s+founder|"
-    r"premium\s+lifestyle\s+photograph\s+of\s+a\s+founder\s+at\s+a\s+sunlit",
-    re.I,
-)
-
-
-def _is_stock_visual_subject(text: str) -> bool:
-    return bool(_STOCK_VISUAL_RE.search(text or ""))
-
-
-_PERSON_SUBJECT_RE = re.compile(
-    r"\b(founder|person|people|male|female|man\b|woman\b|entrepreneur|speaking into a microphone)\b",
-    re.I,
-)
-
-
-def _is_person_heavy_subject(text: str) -> bool:
-    return bool(_PERSON_SUBJECT_RE.search(text or ""))
-
-
-def _digital_brand_context(topic: str, brand: dict) -> bool:
-    hay = f"{topic} {brand.get('industry') or ''} {brand.get('brand_name') or ''}".lower()
-    return bool(re.search(r"\bsaas\b|software|platform|b2b|martech|content platform", hay))
-
-
-def _concept_from_override(value: dict, topic: str, brand: Optional[dict] = None) -> VisualConcept:
-    concept = positive_concept(_concept_from_data(value, topic))
-    concept = _fix_product_concept_type(concept, brand)
-    concept.source = "user"
+def _concept_from_override(value: dict) -> VisualConcept:
+    concept = positive_concept(replace(_concept_from_data(value), source="user"))
+    if "sceneFromBrief" in value or "scene_from_brief" in value:
+        concept = replace(
+            concept,
+            scene_from_brief=bool(value.get("sceneFromBrief") or value.get("scene_from_brief")),
+        )
     return concept
 
 
@@ -1309,6 +911,7 @@ def render_creative_variants(
     fmt = spec.format if spec.format in FORMATS else "post"
     policy_brand = brand
     topic = clean_request(topic)
+    copy_topic = clean_request(user_prompt) if user_prompt.strip() else topic
     spec = replace(
         spec, format=fmt, platform=(platforms[0] or None) if len(platforms) == 1 else None,
         product_scene=spec.product_scene or product_image is not None,
@@ -1401,24 +1004,20 @@ def render_creative_variants(
     if spec.render_recipe:
         copy = OverlayCopy(**spec.render_recipe["copy"])
     elif base_image is None and spec.concept_override:
-        concept = _concept_from_override(spec.concept_override, topic, policy_brand)
-        # Reject generic stock concepts. For people concepts: only reject for SaaS brands
-        # unless the creative policy explicitly allows people (attract/B2B campaign).
-        people_allowed = _allow_people_for_creative(topic, policy_brand, spec)
-        if _is_stock_visual_subject(concept.subject) or (
-            _is_person_heavy_subject(concept.subject)
-            and _digital_brand_context(topic, policy_brand)
-            and not people_allowed
-        ):
-            logger.info("Ignoring stock or person-heavy override; using art direction from brief")
-            concept = None
-        if concept is not None:
-            if _requests_copy(spec):
-                report_image_stage("concept")
-                try:
-                    copy = art_direct(topic, spec, policy_brand, style, hint_platform=hint_platform)[1]
-                except Exception as exc:
-                    logger.warning("Copy direction failed type=%s: %s", type(exc).__name__, exc)
+        concept = _concept_from_override(spec.concept_override)
+        if _requests_copy(spec):
+            report_image_stage("concept")
+            try:
+                _, copy = art_direct(
+                    copy_topic,
+                    spec,
+                    policy_brand,
+                    style,
+                    hint_platform=hint_platform,
+                    locked_concept=concept,
+                )
+            except Exception as exc:
+                logger.warning("Copy direction failed type=%s: %s", type(exc).__name__, exc)
     if concept is None and base_image is None and not spec.render_recipe:
         report_image_stage("concept")
         _last_art_exc: Optional[Exception] = None
@@ -1427,7 +1026,7 @@ def render_creative_variants(
                 raw_concept, directed = art_direct(
                     topic, spec, policy_brand, style, hint_platform=hint_platform, recent_subjects=recent_subjects,
                 )
-                concept = _coerce_concept(raw_concept, policy_brand)
+                concept = _coerce_concept(raw_concept)
                 if _requests_copy(spec):
                     copy = directed
                 _last_art_exc = None
@@ -1443,7 +1042,7 @@ def render_creative_variants(
             warnings.append(FALLBACK_WARNING)
             concept = fallback_concept(topic, spec, policy_brand)
     if wants_copy and not copy.headline:
-        copy = _fallback_copy(topic, spec, brand)
+        copy = _fallback_copy(copy_topic if spec.concept_override else topic, spec, brand)
     copy = _sanitize_copy(copy, spec, policy_brand)
     # campaign_ad triggers the split-banner compositor path.
     # CTA is optional — the compositor renders whatever copy is available.
@@ -1479,10 +1078,13 @@ def render_creative_variants(
             cutout = product_cutout(product_image)
             gen_w, gen_h = (int(v) for v in gen_size.split("x"))
 
-            def make() -> bytes:
+            def make_product() -> bytes:
                 data = render_product_scene(cutout, width=gen_w, height=gen_h, prompt=prompt, negative_prompt=negative_prompt)
                 validate_image_bytes(data, stage="base")
                 return data
+
+            candidates = _generate_candidates(make_product, candidate_count(spec))
+            base_image = _select_base_image(candidates, spec=spec, topic=topic, prompt=prompt)
         else:
             # For Gemini banners: generate only the photographic scene.
             # The white left panel + text are composited by the split_banner layout below.
@@ -1493,19 +1095,14 @@ def render_creative_variants(
             )
             generation_prompt = image_prompt
 
-            def make() -> bytes:
+            def make(img_prompt: str, neg: Optional[str]) -> bytes:
                 data = generate_post_image(
                     topic=topic,
                     style=style,
                     size=gen_size,
                     mode="create",
-                    prompt_override=image_prompt,
-                    negative_prompt=(
-                        None if campaign_ad
-                        else ", ".join(filter(None, [negative_prompt, "people, faces, human figures, founders"]))
-                        if _digital_brand_context(topic, brand) and not _allow_people_for_creative(topic, policy_brand, spec)
-                        else negative_prompt
-                    ),
+                    prompt_override=img_prompt,
+                    negative_prompt=None if campaign_ad else neg,
                 )
                 raw = data.get("imageB64")
                 if not isinstance(raw, (bytes, bytearray)) or not raw:
@@ -1514,12 +1111,93 @@ def render_creative_variants(
                 validate_image_bytes(image, stage="base")
                 provider_by_image[id(image)] = str(data.get("provider") or "bedrock")
                 model_by_image[id(image)] = str(data.get("modelId") or "")
+                warn = data.get("warning")
+                if isinstance(warn, str) and warn.strip() and warn not in warnings:
+                    warnings.append(warn.strip())
                 return image
 
-        if not generation_prompt:
-            generation_prompt = prompt
-        candidates = _generate_candidates(make, candidate_count(spec))
-        base_image = _select_base_image(candidates, spec=spec, topic=topic, prompt=prompt)
+            if not generation_prompt:
+                generation_prompt = prompt
+            brief_for_qa = spec.slide_prompt.strip() or _brief_core(topic) or strip_platform_labels(spec.caption or "")
+            user_locked = concept is not None and concept.source == "user"
+            qa_enabled = bool(settings.image_scene_qa)
+            qa_round = 0
+            first_image: Optional[bytes] = None
+            first_issues: list[str] = []
+
+            while True:
+                if qa_round == 1:
+                    report_image_stage("concept")
+                    try:
+                        retry_concept, directed = art_direct(
+                            topic,
+                            spec,
+                            policy_brand,
+                            style,
+                            hint_platform=hint_platform,
+                            recent_subjects=recent_subjects,
+                            qa_feedback=first_issues,
+                        )
+                        concept = _coerce_concept(retry_concept)
+                        if _requests_copy(spec):
+                            copy = directed
+                        prompt = compile_image_prompt(concept, spec, brand, style)
+                        negative_prompt = build_negative_prompt(concept, style, topic)
+                        generation_prompt = (
+                            _banner_scene_prompt(concept, spec, brand if spec.use_brand else {})
+                            if campaign_ad and concept is not None
+                            else prompt
+                        )
+                    except Exception as exc:
+                        logger.warning("Scene QA retry art direction failed type=%s: %s", type(exc).__name__, exc)
+                        base_image = first_image
+                        break
+
+                img_prompt = (
+                    _banner_scene_prompt(concept, spec, brand if spec.use_brand else {})
+                    if product_image is None and campaign_ad and concept is not None
+                    else generation_prompt or prompt
+                )
+                candidates = _generate_candidates(lambda: make(img_prompt, negative_prompt), candidate_count(spec))
+                chosen = _select_base_image(candidates, spec=spec, topic=topic, prompt=prompt)
+
+                if not qa_enabled:
+                    base_image = chosen
+                    generation_prompt = img_prompt
+                    break
+
+                try:
+                    issues = review_image_against_brief(chosen, brief=brief_for_qa, prompt=img_prompt)
+                except Exception as exc:
+                    logger.warning("Scene QA review failed type=%s: %s", type(exc).__name__, exc)
+                    issues = []
+                if user_locked:
+                    if issues:
+                        warnings.extend(f"Image review: {item}" for item in issues[:6])
+                    base_image = chosen
+                    generation_prompt = img_prompt
+                    break
+
+                if qa_round == 0:
+                    first_image = chosen
+                    first_issues = issues
+                    if not issues:
+                        base_image = chosen
+                        generation_prompt = img_prompt
+                        break
+                    qa_round = 1
+                    continue
+
+                if len(issues) < len(first_issues):
+                    base_image = chosen
+                    generation_prompt = img_prompt
+                else:
+                    base_image = first_image or chosen
+                    generation_prompt = img_prompt
+                    if first_issues:
+                        warnings.append("Image review: " + "; ".join(first_issues[:4]))
+                break
+
         if recipe_callback is not None:
             # Save generation_prompt (the actual prompt sent to the image provider).
             # For campaign banners this is _banner_scene_prompt(); for all others it equals prompt.

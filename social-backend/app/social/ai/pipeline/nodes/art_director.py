@@ -43,6 +43,30 @@ def art_director_node(state: "CreativePipelineState") -> dict:
         logger.info("ArtDirector: recipe re-render — skipping art direction")
         return {"concept": None, "copy": state["copy"], "warnings": warnings}
 
+    # Locked scene from the studio Image prompt — keep subject; only fetch overlay copy.
+    if spec.concept_override and iteration == 0 and not qa_feedback:
+        from app.social.ai.compositor import OverlayCopy
+        from app.social.ai.creative import _concept_from_override, _requests_copy, art_direct
+
+        topic = state["topic"]
+        concept = _concept_from_override(spec.concept_override)
+        logger.info("ArtDirector: using concept_override subject=%s", concept.subject[:120])
+        copy = state.get("copy") or OverlayCopy()
+        if _requests_copy(spec):
+            try:
+                _, copy = art_direct(
+                    topic,
+                    spec,
+                    brand,
+                    style,
+                    hint_platform=state["platforms"][0] if state["platforms"] else None,
+                    recent_subjects=recent_subjects,
+                    locked_concept=concept,
+                )
+            except Exception as exc:
+                logger.warning("ArtDirector overlay copy failed type=%s: %s", type(exc).__name__, exc)
+        return {"concept": concept, "copy": copy, "warnings": warnings}
+
     report_image_stage("concept")
 
     for _attempt in range(2):

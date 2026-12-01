@@ -42,8 +42,11 @@ COPY_SYSTEM = (
     'cta: 1-3 words, from the brief or the brand CTA phrases, otherwise "Learn More".\n'
     "scene: 20-35 words describing ONE concrete, photographable setting that belongs to THIS post and THIS brand, "
     "with subject-relevant details, composition and lighting suited to the selected visual direction. "
-    "Include generic people for a team, hiring or community brief, and event settings for an event brief. No text, logos, numbers or UI anywhere. "
-    "For software or SaaS brands, show the actual product context without inventing features: "
+    "If the brief already describes a concrete scene (who, action, setting), keep that scene exactly — "
+    "do not replace two professionals collaborating with a lone desk portrait. "
+    "Include people for team, hiring, community, collaboration or attract/B2B briefs when the brief asks for them. "
+    "No text, logos, numbers or UI anywhere. "
+    "For software or SaaS brands without an explicit people scene, show the actual product context without inventing features: "
     "a relevant device with an unreadable screen or subject-specific editorial illustration. "
     "Make it clearly different from any recent scenes listed, and never a generic stock template.\n"
     "Never invent customers, results, prices or product capabilities.\n"

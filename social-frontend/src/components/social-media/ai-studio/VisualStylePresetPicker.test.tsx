@@ -50,15 +50,15 @@ describe("VisualStylePresetPicker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const { rerender } = render(<VisualStylePresetPicker value="clean_professional" onChange={onChange} />);
-    const trigger = screen.getByRole("button", { name: /Show more/ });
+    const trigger = screen.getByRole("button", { name: /More templates/ });
     await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "More visual templates" });
+    const dialog = screen.getByRole("dialog", { name: "More templates" });
     expect(within(dialog).getAllByRole("radio")).toHaveLength(10);
     await user.click(within(dialog).getByRole("radio", { name: "Startup & Growth" }));
     expect(onChange).toHaveBeenCalledWith("startup_launch");
     expect(screen.queryByRole("dialog")).toBeNull();
     rerender(<VisualStylePresetPicker value="startup_launch" onChange={onChange} />);
-    expect(screen.getByText("Selected: Startup & Growth")).toBeTruthy();
+    expect(screen.getByText("Startup & Growth")).toBeTruthy();
     await user.click(trigger);
     expect(screen.getByRole("radio", { name: "Startup & Growth" }).getAttribute("aria-checked")).toBe("true");
     await user.keyboard("{Escape}");
@@ -70,7 +70,7 @@ describe("VisualStylePresetPicker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const { rerender } = render(<VisualStylePresetPicker value="clean_professional" onChange={onChange} />);
-    await user.click(screen.getByRole("button", { name: /Show more/ }));
+    await user.click(screen.getByRole("button", { name: /More templates/ }));
     rerender(<VisualStylePresetPicker value="clean_professional" onChange={onChange} disabled />);
     expect(screen.queryByRole("dialog")).toBeNull();
     rerender(<VisualStylePresetPicker value="clean_professional" onChange={onChange} />);

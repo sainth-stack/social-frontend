@@ -1,4 +1,5 @@
 import type { ImageConcept } from "@/types/social-media.types";
+import type { VisualStylePresetId } from "@/data/visual-style-presets";
 
 export type StudioImageTypeId = "photo" | "illustration" | "quote" | "product" | "people" | "campaign";
 
@@ -36,6 +37,15 @@ export function isDigitalOffering(text: string): boolean {
 
 export function isWeakImagePrompt(prompt: string): boolean {
   return ABSTRACT_PROMPT_RE.test(prompt) || prompt.trim().length < 24;
+}
+
+/** True when the image prompt already names a concrete photographable scene. */
+const CONCRETE_SCENE_RE =
+  /\b(collaborat\w*|conference table|office table|taking notes|pointing at|wide[- ]angle|eye level|natural (?:window )?light|two professionals|two people|open laptops?|modern office|photograph|documentary|overhead|close-?up|no text or logos)\b/i;
+
+export function isConcreteScenePrompt(prompt: string): boolean {
+  const text = prompt.trim();
+  return text.length >= 48 && CONCRETE_SCENE_RE.test(text) && !isWeakImagePrompt(text);
 }
 
 /** Matches generic stock-photo clichés to avoid for SaaS brands (founder selfies, etc.). */
@@ -81,15 +91,9 @@ export function isAttractCampaign(text: string): boolean {
   return ATTRACT_CAMPAIGN_RE.test(text);
 }
 
-export function sanitizeScenePrompt(prompt: string, digitalSaaS: boolean, allowPeople = false): string {
-  // Don't sanitize if people are explicitly allowed (attract/B2B campaign context)
-  if (!digitalSaaS || allowPeople) return prompt;
-  if (!GENERIC_STOCK_RE.test(prompt) && !/\bfounder\b|\bperson\b/i.test(prompt)) return prompt;
-  return prompt
-    .replace(/\bA founder\b/gi, "A sunlit workspace with an open laptop")
-    .replace(/\bfounder\b/gi, "workspace")
-    .replace(/\bperson\b/gi, "desk scene")
-    .trim();
+/** Scene text is sent as-is; the backend does not rewrite subjects. */
+export function sanitizeScenePrompt(prompt: string, _digitalSaaS = false, _allowPeople = false): string {
+  return prompt.trim();
 }
 
 function cappedAvoid(tags: string[]): string[] {
@@ -214,6 +218,19 @@ export function topicFromCopy(brief: string, caption: string): string {
   return sentence.replace(/\s+/g, " ").slice(0, 220) || "this post";
 }
 
+/** Default image-prompt text before the user picks a scene from /image-concepts. */
+export function initialScenePrompt(
+  _stylePreset: VisualStylePresetId,
+  imageType: StudioImageType,
+  brief: string,
+  caption = "",
+  brand?: StudioBrandHint,
+): string {
+  const excerpt = topicFromCopy(brief, caption).replace(/\s+/g, " ").trim();
+  if (isConcreteScenePrompt(excerpt)) return excerpt;
+  return defaultImagePrompt(imageType, brief, caption, brand);
+}
+
 /** Caption excerpt only — no stock scene templates. LLM art direction fills the rest on the Visuals step. */
 export function defaultImagePrompt(type: StudioImageType, brief: string, caption = "", brand?: StudioBrandHint): string {
   const topic = topicFromCopy(brief, caption);
@@ -254,7 +271,18 @@ export function conceptFromImageType(
   const text = `${imagePrompt} ${copy} ${brand?.industry ?? ""} ${brand?.tagline ?? ""}`;
   const food = /\b(bakery|bread|coffee|restaurant|recipe|menu|chef|food|meal|cake|pizza)\b/i.test(text);
   const physicalProduct = type.id === "product" && (Boolean(brand?.hasProductPhoto) || (PHYSICAL_PRODUCT_RE.test(text) && !isDigitalOffering(text)));
-  const conceptType = type.id === "photo" && food ? "food" : physicalProduct ? "product" : isDigitalOffering(text) && type.id === "product" ? "place" : type.conceptType;
+  const peopleScene =
+    type.id !== "illustration"
+    && /\b(professionals?|people|colleagues?|coworkers?|collaborat\w*|meeting|taking notes|two people|founder|team)\b/i.test(imagePrompt);
+  const conceptType = type.id === "photo" && food
+    ? "food"
+    : physicalProduct
+      ? "product"
+      : peopleScene
+        ? "people"
+        : isDigitalOffering(text) && type.id === "product"
+          ? "place"
+          : type.conceptType;
   const subject = (imagePrompt || topicFromCopy("", copy)).replace(/\s+/g, " ").trim().slice(0, 600);
   return {
     conceptType,

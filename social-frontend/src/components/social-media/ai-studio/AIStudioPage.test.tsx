@@ -85,7 +85,29 @@ beforeEach(() => {
     if (path.endsWith("/ai-models")) return response(imageCatalog);
     return response(mediaPage);
   });
-  vi.mocked(apiClient.post).mockImplementation(async (url) => response(String(url).endsWith("/generate-creative-set") ? creativeSet : String(url).endsWith("/generate-image") ? generatedImage : generated));
+  vi.mocked(apiClient.post).mockImplementation(async (url) => {
+    const path = String(url);
+    if (path.endsWith("/generate-creative-set")) return response(creativeSet);
+    if (path.endsWith("/generate-image")) return response(generatedImage);
+    if (path.endsWith("/image-concepts")) {
+      return response({
+        concepts: [
+          {
+            conceptType: "people",
+            title: "Collaboration",
+            subject: "Two professionals collaborating at a conference table with natural window light",
+            setting: "modern office",
+            medium: "editorial photography",
+            composition: "wide angle",
+            lighting: "window light",
+            mood: "focused",
+            avoid: [],
+          },
+        ],
+      });
+    }
+    return response(generated);
+  });
   vi.mocked(apiClient.put).mockResolvedValue(response(brand));
   vi.mocked(apiClient.patch).mockResolvedValue(response({ id: "draft-1", workspaceId: "studio", platforms: [] }));
 });
@@ -119,14 +141,29 @@ function copyButton() {
 
 function imageChoice() {
   visitStep("Visuals");
-  const button = screen.getByRole("button", { name: "Generate" });
-  fireEvent.click(button);
-  return button;
+}
+
+async function openVisualAdvanced(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByText("Advanced options"));
+}
+
+function creativeSetCall() {
+  return vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"));
+}
+
+function creativeSetPayload() {
+  return creativeSetCall()![1] as GenerateCreativeSetPayload;
 }
 
 function visualButton() {
   visitStep("Visuals");
   return screen.getByRole("button", { name: "Generate image" });
+}
+
+function imagePromptField() {
+  const advanced = screen.queryByText("Advanced options");
+  if (advanced) fireEvent.click(advanced);
+  return screen.getByLabelText(/Custom image prompt/i);
 }
 
 function writingOptions() {
@@ -140,7 +177,7 @@ async function attach(user: ReturnType<typeof userEvent.setup>, chosen = asset) 
   vi.spyOn(socialMediaApi, "uploadImage").mockResolvedValue({ imageUrl: chosen.url, assetId: chosen.id, source: "uploaded" });
   vi.spyOn(socialMediaApi, "uploadVideo").mockResolvedValue({ videoUrl: chosen.url, assetId: chosen.id, source: "uploaded" });
   vi.spyOn(socialMediaApi, "getMediaAsset").mockResolvedValue(chosen);
-  await user.click(screen.getByRole("button", { name: "Use my media" }));
+  await user.click(screen.getByRole("button", { name: "Upload image" }));
   await user.upload(screen.getByLabelText("Choose a media file"), new File(["media"], chosen.mediaType === "image" ? "photo.png" : "clip.mp4", { type: chosen.mimeType }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Choose media" })).toBeNull());
 }
@@ -161,7 +198,9 @@ describe("Studio shared media integration", () => {
     visitStep("Visuals");
     expect(screen.getByRole("img", { name: "Attached media" })).toBeTruthy();
     expect(apiClient.post).not.toHaveBeenCalledWith(expect.stringContaining("/generate-creative-set"), expect.anything(), expect.anything());
+    visitStep("Text");
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    visitStep("Visuals");
     expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ id: "saved", platforms: [] }));
     await user.click(screen.getByRole("button", { name: "Save draft" }));
@@ -171,7 +210,8 @@ describe("Studio shared media integration", () => {
     expect(savedPayload().generationOptions).toMatchObject({ visualsStale: false, visualIntent: false });
     expect(savedPayload().generationOptions?.copyApproval).toBeTruthy();
     await attach(user, { ...asset, id: "replacement", url: "https://example.test/replacement.png" });
-    expect(screen.getByRole("button", { name: "Approve copy" })).toBeTruthy();
+    visitStep("Text");
+    expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
     expect(screen.queryByText(/Visuals are out of date/)).toBeNull();
   });
 
@@ -213,7 +253,7 @@ describe("Studio shared media integration", () => {
     renderStudio();
     await user.click(screen.getByRole("button", { name: type }));
     visitStep("Visuals");
-    expect((screen.getByRole("button", { name: "Use my media" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Upload image" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("previews and saves video drafts while leaving publishing and scheduling disabled", async () => {
@@ -476,7 +516,9 @@ describe("AIStudioPage", () => {
     await user.click(await screen.findByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
-    const requests = vi.mocked(apiClient.post).mock.calls.map((call) => call[1]);
+    const requests = vi.mocked(apiClient.post).mock.calls
+      .filter(([url]) => !String(url).endsWith("/image-concepts"))
+      .map((call) => call[1]);
     expect(requests).toHaveLength(2);
     requests.forEach((request) => expect(request).not.toHaveProperty("cta"));
     await user.click(screen.getByRole("tab", { name: "Brand Profile" }));
@@ -527,8 +569,8 @@ describe("AIStudioPage", () => {
     await act(async () => { fireEvent.click(generateVisuals); });
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-    expect(status).toHaveBeenCalledExactlyOnceWith("studio", (vi.mocked(apiClient.post).mock.calls[1][1] as GenerateCreativeSetPayload).requestId, expect.any(AbortSignal));
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    expect(status).toHaveBeenCalledExactlyOnceWith("studio", creativeSetPayload().requestId, expect.any(AbortSignal));
+    expect(vi.mocked(apiClient.post).mock.calls.some(([url]) => String(url).endsWith("/generate-creative-set"))).toBe(true);
     expect(screen.getByRole("img", { name: "LinkedIn artwork" })).toBeTruthy();
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -551,7 +593,7 @@ describe("AIStudioPage", () => {
     status.mockResolvedValue(creativeSet as Awaited<ReturnType<typeof socialMediaApi.getCreativeSetStatus>>);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check visual status" })); });
     expect(status).toHaveBeenCalledTimes(61);
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(apiClient.post).mock.calls.filter(([url]) => String(url).endsWith("/generate-creative-set"))).toHaveLength(1);
     expect(screen.getByRole("img", { name: "LinkedIn artwork" })).toBeTruthy();
   });
 
@@ -573,7 +615,7 @@ describe("AIStudioPage", () => {
     else context.token = "new-session";
     await act(async () => { resolve(creativeSet as Awaited<ReturnType<typeof socialMediaApi.getCreativeSetStatus>>); });
     expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(apiClient.post).mock.calls.filter(([url]) => String(url).endsWith("/generate-creative-set"))).toHaveLength(1);
   });
 
   it("requires explicit credit consent for unavailable retries and new artwork", async () => {
@@ -585,13 +627,13 @@ describe("AIStudioPage", () => {
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ ...creativeSet, status: "failed", items: [], errors: [{ code: "CREATIVE_RETRY_UNAVAILABLE", message: "New artwork requires a new requestId" }] }));
     await user.click(visualButton());
     expect((await screen.findByRole("button", { name: "Retry visuals" }) as HTMLButtonElement).disabled).toBe(true);
-    const original = vi.mocked(apiClient.post).mock.calls[1][1] as GenerateCreativeSetPayload;
-    await user.click(screen.getByRole("button", { name: "Regenerate visuals" }));
+    const original = creativeSetPayload();
+    await user.click(screen.getByRole("button", { name: "Regenerate image" }));
     expect(screen.getByText(/may consume additional image credits/)).toBeTruthy();
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    const beforeConfirm = vi.mocked(apiClient.post).mock.calls.filter(([url]) => String(url).endsWith("/generate-creative-set")).length;
     await user.click(screen.getByRole("button", { name: "Keep editing" }));
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
-    await user.click(screen.getByRole("button", { name: "Regenerate visuals" }));
+    expect(vi.mocked(apiClient.post).mock.calls.filter(([url]) => String(url).endsWith("/generate-creative-set"))).toHaveLength(beforeConfirm);
+    await user.click(screen.getByRole("button", { name: "Regenerate image" }));
     await user.click(screen.getByRole("button", { name: "Confirm new artwork credits" }));
     await screen.findByRole("link", { name: "Download" });
     expect((vi.mocked(apiClient.post).mock.calls[2][1] as GenerateCreativeSetPayload).requestId).not.toBe(original.requestId);
@@ -605,11 +647,11 @@ describe("AIStudioPage", () => {
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     fireEvent.error(await screen.findByRole("img", { name: "LinkedIn artwork" }));
-    expect(screen.getByText(/Image preview unavailable/)).toBeTruthy();
+    expect(screen.getByText(/Preview unavailable/)).toBeTruthy();
     expect(screen.queryByRole("img", { name: "LinkedIn artwork" })).toBeNull();
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(apiClient.post).mock.calls.some(([url]) => String(url).endsWith("/generate-creative-set"))).toBe(true);
   });
 
   it.each([2, 3, 8])("sends the accessible %i-slide selection and Professional emoji-off defaults", async (count) => {
@@ -648,7 +690,7 @@ describe("AIStudioPage", () => {
     fireEvent.change(screen.getByLabelText("Slide 2 body"), { target: { value: "Edited slide body" } });
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
-    await user.click(screen.getByRole("button", { name: "Regenerate visuals" }));
+    await user.click(screen.getByRole("button", { name: "Regenerate image" }));
     await user.click(screen.getByRole("button", { name: "Confirm new artwork credits" }));
     await waitFor(() => expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(false));
     const requests = vi.mocked(apiClient.post).mock.calls.filter(([url]) => String(url).endsWith("/generate-creative-set")).map((call) => call[1] as GenerateCreativeSetPayload);
@@ -713,7 +755,7 @@ describe("AIStudioPage", () => {
     await screen.findByRole("img", { name: "LinkedIn slide 1 artwork" });
     fireEvent.change(screen.getByLabelText("Slide 1 body"), { target: { value: "Changed artwork copy" } });
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
-    await user.click(screen.getByRole("button", { name: "Regenerate visuals" }));
+    await user.click(screen.getByRole("button", { name: "Regenerate image" }));
     await user.click(screen.getByRole("button", { name: "Confirm new artwork credits" }));
     await screen.findByText(/Some visuals are missing/);
     await user.click(screen.getByRole("button", { name: "Retry visuals" }));
@@ -817,7 +859,7 @@ describe("AIStudioPage", () => {
   it("navigates the single-page workspace explicitly and focuses the requested heading", async () => {
     const user = userEvent.setup();
     renderStudio();
-    for (const [step, heading] of [["Text", "Review your text"], ["Visuals", "Choose your visuals"], ["Finish", "Finish your post"], ["Brief", "Your creative brief"]] as const) {
+    for (const [step, heading] of [["Text", "Review your text"], ["Visuals", "Generate image"], ["Finish", "Finish your post"], ["Brief", "Your creative brief"]] as const) {
       visitStep(step);
       expect(document.activeElement).toBe(screen.getByRole("heading", { name: heading }));
     }
@@ -913,6 +955,7 @@ describe("AIStudioPage", () => {
     renderStudio();
     expect(screen.queryByRole("combobox", { name: /^model$/i })).toBeNull();
     imageChoice();
+    await openVisualAdvanced(user);
     expect(await screen.findByRole("combobox", { name: "Provider" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Model" }).textContent).toMatch(/Nano Banana 2.1/);
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "Share our latest business update" } });
@@ -922,17 +965,23 @@ describe("AIStudioPage", () => {
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect(apiClient.post).toHaveBeenCalledTimes(1);
     await user.click(visualButton());
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(apiClient.post.mock.calls.some(([url]) => String(url).endsWith("/generate-creative-set"))).toBe(true));
     expect(apiClient.post).toHaveBeenNthCalledWith(1,
       "/api/v1/workspaces/studio/social/generate",
       expect.objectContaining({ platforms: ["linkedin", "facebook"] }),
       { timeout: 120_000 },
     );
-    expect(apiClient.post).toHaveBeenNthCalledWith(2,
-      "/api/v1/workspaces/studio/social/generate-creative-set",
-      expect.objectContaining({ requestId: expect.any(String), mode: "create", format: "post", platforms: ["linkedin", "facebook"], caption: expect.stringContaining(generated.platforms.linkedin!.caption), stylePreset: "clean_professional" }),
-      { timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-nano-banana-2.1" } },
-    );
+    const creativeCall = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"));
+    expect(creativeCall).toBeTruthy();
+    expect(creativeCall![1]).toEqual(expect.objectContaining({
+      requestId: expect.any(String),
+      mode: "create",
+      format: "post",
+      platforms: ["linkedin", "facebook"],
+      caption: expect.stringContaining(generated.platforms.linkedin!.caption),
+      stylePreset: "clean_professional",
+    }));
+    expect(creativeCall![2]).toEqual({ timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-nano-banana-2.1" } });
     expect((await screen.findByRole("link", { name: "Download" })).getAttribute("href")).toBe(generatedImage.imageUrl);
     expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => String(url).endsWith("/ai-models"))).toBe(true);
   });
@@ -942,6 +991,7 @@ describe("AIStudioPage", () => {
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
+    await openVisualAdvanced(user);
     const provider = await screen.findByRole("combobox", { name: "Provider" });
     provider.focus();
     await user.keyboard("{Enter}");
@@ -949,12 +999,9 @@ describe("AIStudioPage", () => {
     expect(screen.getByRole("combobox", { name: "Model" }).textContent).toMatch(/Stable Image Ultra/);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
-    expect(apiClient.post).toHaveBeenNthCalledWith(2,
-      "/api/v1/workspaces/studio/social/generate-creative-set",
-      expect.anything(),
-      { timeout: 600_000, headers: { "X-AI-Image-Model": "stability.stable-image-ultra-v1:1" } },
-    );
+    await waitFor(() => expect(apiClient.post.mock.calls.some(([url]) => String(url).endsWith("/generate-creative-set"))).toBe(true));
+    const creativeCall = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"));
+    expect(creativeCall![2]).toEqual({ timeout: 600_000, headers: { "X-AI-Image-Model": "stability.stable-image-ultra-v1:1" } });
   });
 
   it("does not allow image-only generation to bypass copy approval", async () => {
@@ -1005,35 +1052,35 @@ describe("AIStudioPage", () => {
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
-    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/latest business update/i);
-    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).not.toMatch(/chess|ink bottle/i);
-    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    expect((imagePromptField() as HTMLTextAreaElement).value).toBe("");
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
     const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
     expect(request.topic).toMatch(/latest business update/i);
     expect(`${request.topic} ${request.style} ${request.brief}`).not.toMatch(/chess|ink bottle|matches this post/i);
-    expect(request.concept).toBeUndefined();
+    expect(request.concept?.subject).toBeTruthy();
     expect(request.stylePreset).toBe("clean_professional");
   });
 
   it("sends all approved channel copy and art direction, without paid calls during approval", async () => {
     const user = userEvent.setup();
     renderStudio();
-    imageChoice();
-    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Watercolor desk lamp, warm light; avoid people" } });
+    visitStep("Visuals");
+    await user.click(screen.getByText("Advanced options"));
+    fireEvent.change(imagePromptField(), { target: { value: "Watercolor desk lamp, warm light; avoid people" } });
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect(apiClient.post).toHaveBeenCalledTimes(1);
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
-    const request = vi.mocked(apiClient.post).mock.calls[1][1] as GenerateCreativeSetPayload;
+    const request = creativeSetPayload();
     expect(request.caption).toContain(generated.platforms.linkedin!.caption);
     expect(request.caption).toContain(generated.platforms.facebook!.caption);
-    expect(request.topic).toContain("Watercolor desk lamp");
+    expect(request.topic).toMatch(/latest business update/i);
+    expect(request.concept?.subject).toContain("Watercolor desk lamp");
     expect(request.brief).toContain("Watercolor desk lamp");
-    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Minimal illustration" } });
+    fireEvent.change(imagePromptField(), { target: { value: "Minimal illustration" } });
     visitStep("Text");
     expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
   });
@@ -1043,8 +1090,10 @@ describe("AIStudioPage", () => {
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
+    await user.click(screen.getByText("Advanced options"));
     await user.click(screen.getByRole("radio", { name: "Campaign" }));
-    expect((screen.getByLabelText("Image prompt") as HTMLTextAreaElement).value).toMatch(/latest business update/i);
+    expect((imagePromptField() as HTMLTextAreaElement).value).toBe("");
+    visitStep("Text");
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
@@ -1058,6 +1107,27 @@ describe("AIStudioPage", () => {
     expect(`${request.topic} ${request.style}`).not.toMatch(/chess|ink bottle/i);
   });
 
+  it("locks a concrete campaign image prompt into the creative-set concept", async () => {
+    const user = userEvent.setup();
+    const scene =
+      "Two professionals collaborating at a modern conference table with open laptops and printed documents, one pointing at a screen while the other takes notes, wide angle, bright natural window light";
+    renderStudio();
+    await createCopy(user);
+    visitStep("Visuals");
+    await user.click(screen.getByText("Advanced options"));
+    await user.click(screen.getByRole("radio", { name: "Campaign" }));
+    fireEvent.change(imagePromptField(), { target: { value: scene } });
+    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    await user.click(visualButton());
+    await screen.findByRole("link", { name: "Download" });
+    const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
+    expect(request.visualTreatment).toBe("campaign_hero");
+    expect(request.stylePreset).toBe("clean_professional");
+    expect(request.topic).toMatch(/latest business update/i);
+    expect(request.concept?.conceptType).toBe("people");
+    expect(request.concept?.subject).toContain("Two professionals collaborating");
+  });
+
   it("lets the user pick a content-based image type, edit the prompt, and paste a reference photo", async () => {
     const user = userEvent.setup();
     vi.spyOn(socialMediaApi, "uploadImage").mockResolvedValue({ imageUrl: asset.url, assetId: asset.id, source: "uploaded" });
@@ -1065,10 +1135,11 @@ describe("AIStudioPage", () => {
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
-    expect(screen.getByRole("radio", { name: "Campaign" }).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByText("Advanced options"));
     await user.click(screen.getByRole("radio", { name: "Illustration" }));
-    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "A clean illustration of a founder sharing a notebook with a client" } });
-    fireEvent.paste(screen.getByLabelText("Image prompt"), { clipboardData: { files: [new File(["img"], "ref.png", { type: "image/png" })], getData: () => "" } });
+    const promptField = imagePromptField();
+    fireEvent.change(promptField, { target: { value: "A clean illustration of a founder sharing a notebook with a client" } });
+    fireEvent.paste(promptField, { clipboardData: { files: [new File(["img"], "ref.png", { type: "image/png" })], getData: () => "" } });
     await waitFor(() => expect(screen.getByRole("img", { name: "ref.png" })).toBeTruthy());
     visitStep("Text");
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
@@ -1076,7 +1147,8 @@ describe("AIStudioPage", () => {
     await screen.findByRole("link", { name: "Download" });
     const request = vi.mocked(apiClient.post).mock.calls.find(([url]) => String(url).endsWith("/generate-creative-set"))![1] as GenerateCreativeSetPayload;
     expect(request.concept?.conceptType).toBe("educational");
-    expect(request.topic).toContain("founder sharing");
+    expect(request.concept?.subject).toContain("founder sharing");
+    expect(request.topic).toMatch(/latest business update/i);
   });
 
   it("can remove artwork and approve text-only content without a visual dead end", async () => {
@@ -1088,10 +1160,11 @@ describe("AIStudioPage", () => {
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.getByRole("button", { name: "Text only" }).getAttribute("aria-pressed")).toBe("true");
+    expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
+    visitStep("Text");
     await user.click(screen.getByRole("button", { name: "Approve copy" }));
     expect((screen.getByText("Publish now", { selector: "button" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(apiClient.post).mock.calls.some(([url]) => String(url).endsWith("/generate-creative-set"))).toBe(true);
   });
 
   it("invalidates approval after version selection, even when switching back", async () => {
@@ -1148,7 +1221,7 @@ describe("AIStudioPage", () => {
     renderStudio("generate", "different-workspace");
     await act(async () => resolve(response(creativeSet)));
     expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
-    expect(apiClient.post).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(apiClient.post).mock.calls.filter(([url]) => String(url).endsWith("/generate-creative-set"))).toHaveLength(1);
   });
 
   it("restores an exact saved approval but rejects it when resumed copy was changed", async () => {
@@ -1380,9 +1453,11 @@ describe("guided Studio safety", () => {
     await user.click(screen.getByRole("button", { name: "Facebook" }));
     fireEvent.change(screen.getByLabelText("Facebook caption"), { target: { value: "Written for my community" } });
     await user.click(screen.getByRole("button", { name: "Approve & continue" }));
-    expect(screen.getByRole("heading", { name: "Choose your visuals" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Generate image" })).toBeTruthy();
+    visitStep("Text");
     expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
     for (const step of ["Brief", "Finish", "Text", "Visuals"] as const) visitStep(step);
+    visitStep("Text");
     expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
     expect(apiClient.post).not.toHaveBeenCalled();
     vi.mocked(apiClient.post).mockResolvedValueOnce(response({ id: "manual-draft", platforms: [] }));
@@ -1398,6 +1473,7 @@ describe("guided Studio safety", () => {
     await user.click(screen.getByRole("button", { name: "Promotional" }));
     fireEvent.change(screen.getByLabelText("What do you want to post?"), { target: { value: "A photo poster announcing our new product" } });
     visitStep("Visuals");
+    await user.click(screen.getByText("Advanced options"));
     expect(screen.getByRole("radio", { name: "Campaign" }).getAttribute("aria-checked")).toBe("true");
     expect(apiClient.post).not.toHaveBeenCalled();
     expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
@@ -1409,7 +1485,7 @@ describe("guided Studio safety", () => {
     await createCopy(user);
     await user.click(screen.getByRole("button", { name: "Approve & continue" }));
     const approvedCalls = vi.mocked(apiClient.post).mock.calls.length;
-    fireEvent.change(screen.getByLabelText("Image prompt"), { target: { value: "Minimal illustration" } });
+    fireEvent.change(imagePromptField(), { target: { value: "Minimal illustration" } });
     visitStep("Text");
     expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Approve copy" }));

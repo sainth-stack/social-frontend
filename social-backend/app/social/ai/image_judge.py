@@ -103,6 +103,51 @@ def pick_best_image(candidates: Sequence[bytes], *, brief: str) -> int:
     return best
 
 
+def review_image_against_brief(image: bytes, *, brief: str, prompt: str) -> list[str]:
+    """Vision QA: does the image match the brief? Never raises; returns [] when acceptable."""
+    import concurrent.futures
+
+    if not brief.strip():
+        return []
+    try:
+        from app.providers.llm.factory import _get_llm_client
+        from app.social.ai.generator import _message_text, _parse_json_content
+
+        model = _vision_model()
+        content: list[dict] = [
+            {
+                "text": (
+                    "Does this image show the scene in the brief (same people count, action, setting)? "
+                    "Is it generic stock imagery? Is any text, logo or UI label visible? Is anatomy malformed? "
+                    f'Brief: {brief[:1400]}\nGeneration prompt: {prompt[:800]}\n'
+                    'Reply with JSON only: {"issues": ["short problem", ...]}. '
+                    "Use an empty issues array when the image is acceptable."
+                )
+            },
+            {"image": {"format": "jpeg", "source": {"bytes": _thumbnail(image)}}},
+        ]
+        client = _get_llm_client(model, settings.resolved_bedrock_region)
+
+        def _call() -> list[str]:
+            response = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": content}],
+                max_completion_tokens=300,
+            )
+            data = _parse_json_content(_message_text(response.choices[0].message))
+            issues = data.get("issues") if isinstance(data, dict) else None
+            if not isinstance(issues, list):
+                return []
+            return [str(item).strip() for item in issues if str(item).strip()][:8]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(_call)
+            return future.result(timeout=25.0)
+    except Exception as exc:
+        logger.warning("Scene review unavailable type=%s: %s", type(exc).__name__, exc)
+        return []
+
+
 def describe_style(data: bytes) -> str:
     from app.providers.llm.factory import _get_llm_client
     from app.social.ai.caption_sanitize import normalize_generated_text

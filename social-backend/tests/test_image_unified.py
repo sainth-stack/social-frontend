@@ -42,36 +42,34 @@ def test_fallback_keeps_brief_or_slide_ahead_of_conflicting_caption(slide):
     spec = CreativeSpec(caption="A corporate team shaking hands in an office", slide_prompt=slide)
     concept = creative.fallback_concept("Baker kneading sourdough dough beside a stone oven", spec, {})
     assert concept.subject.startswith(slide or "Baker kneading sourdough dough")
-    assert concept.concept_type == "food"
+    assert concept.concept_type == "abstract"
     assert "shaking hands" not in concept.subject
 
 
 def test_fallback_uses_caption_only_when_brief_is_empty():
     concept = creative.fallback_concept("  ", CreativeSpec(caption="Baker shaping sourdough loaves"), {})
     assert concept.subject.startswith("Baker shaping sourdough")
-    assert concept.concept_type == "food"
+    assert concept.concept_type == "abstract"
 
 
 def test_art_direction_and_skill_follow_brief_not_caption(art_direction_response):
     creative.art_direct("Fresh sourdough loaves on a bakery counter", CreativeSpec(caption="Join our software team"), {}, None)
     system, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert "Suggested visual strategy 'food_drink'" in system
+    assert "SELECTED VISUAL TEMPLATE" in system
     assert user.index("Campaign brief (primary)") < user.index("Approved caption (context)")
     assert "caption is the primary" not in system
 
 
 def test_slide_direction_controls_skill_and_is_explicitly_prioritized(art_direction_response):
     creative.art_direct("Join our software team", CreativeSpec(slide_prompt="Fresh sourdough bread on a bakery counter"), {}, None)
-    system, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert "Suggested visual strategy 'food_drink'" in system
-    assert "takes priority over campaign context" in user
+    _, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
+    assert "Slide subject: Fresh sourdough bread on a bakery counter" in user
 
 
 def test_caption_is_primary_when_art_direction_has_no_brief(art_direction_response):
     creative.art_direct("", CreativeSpec(caption="Fresh sourdough loaves on a bakery counter"), {}, None)
-    system, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert "Suggested visual strategy 'food_drink'" in system
-    assert "Approved caption (primary; no brief supplied)" in user
+    _, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
+    assert "Approved caption (primary)" in user
 
 
 def test_direction_retries_twice_then_compiles_brief_fallback(pipeline):

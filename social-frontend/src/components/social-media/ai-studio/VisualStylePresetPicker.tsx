@@ -72,19 +72,15 @@ export default function VisualStylePresetPicker({
           {preset.id === recommended && <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-primary px-2 py-1 text-xs font-bold text-primary-foreground shadow"><Sparkles className="h-3 w-3" /> Brand default</span>}
           {selected && <span className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground shadow"><Check className="h-3.5 w-3.5" /></span>}
         </div>
-        <div className={cn("space-y-1 p-3", selected && "bg-primary/5")}>
+        <div className={cn("p-2.5", selected && "bg-primary/5")}>
           <div className="text-xs font-semibold text-foreground">{preset.name}</div>
-          <div className="text-xs leading-snug text-muted-foreground">{preset.description}</div>
         </div>
       </button>
     );
   };
   return (
     <fieldset className="space-y-2.5" disabled={disabled}>
-      <legend className="text-sm font-semibold text-foreground">Choose a visual template</legend>
-      <p className="text-xs text-muted-foreground">
-        Sample design directions, not fixed layouts. Your prompt, approved copy, brand and chosen format shape the final image.
-      </p>
+      <legend className="text-sm font-semibold text-foreground">Template</legend>
       <div
         role="radiogroup"
         aria-label="Visual template"
@@ -92,16 +88,21 @@ export default function VisualStylePresetPicker({
       >
         {featured.map((preset) => renderChoice(preset))}
       </div>
-      {selectedAdditional && <div className="flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3"><img src={selectedAdditional.previewUrl} width={120} height={80} alt="" className="w-24 rounded-md" /><div><p className="text-xs font-semibold">Selected: {selectedAdditional.name}</p><p className="text-xs text-muted-foreground">{selectedAdditional.description}</p></div></div>}
+      {selectedAdditional && (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          Selected: <span className="font-medium text-foreground">{selectedAdditional.name}</span>
+        </p>
+      )}
       <Dialog open={open && !disabled} onOpenChange={(next) => setOpen(next && !disabled)}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground" aria-live="polite">{selectedAdditional ? "Your additional template is selected." : "Six featured templates. More styles for every kind of story."}</p>
-          <DialogTrigger asChild><Button type="button" variant="outline" size="sm" disabled={disabled}>Show more ({additional.length} templates)</Button></DialogTrigger>
-        </div>
+        <DialogTrigger asChild>
+          <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" disabled={disabled}>
+            More templates ({additional.length})
+          </Button>
+        </DialogTrigger>
         <DialogContent className="max-w-5xl">
           <DialogHeader>
-            <DialogTitle>More visual templates</DialogTitle>
-            <DialogDescription>Choose from {additional.length} more design directions. Describe your subject and include any required facts, event details or approved quotes in your brief. Sample objects and wording are not copied; exact layout can vary by format and image model.</DialogDescription>
+            <DialogTitle>More templates</DialogTitle>
+            <DialogDescription>Pick a look. Your brief and copy shape the final image.</DialogDescription>
           </DialogHeader>
           <div role="radiogroup" aria-label="More visual templates" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {additional.map((preset) => renderChoice(preset, true))}

@@ -324,8 +324,15 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                 )
                 brief = payload.brief or ""
                 topic_text = payload.topic.strip()
-                topic = brief if topic_text and topic_text in brief else "\n\n".join(dict.fromkeys(value for value in (topic_text, brief) if value))
                 user_prompt = service._resolve_user_prompt(payload, brief, payload.topic)
+                if payload.concept and single and user_prompt:
+                    topic = user_prompt
+                    if brief and brief not in topic:
+                        topic = f"{user_prompt}\n\n{brief}"
+                elif topic_text and brief and topic_text in brief:
+                    topic = brief
+                else:
+                    topic = "\n\n".join(dict.fromkeys(value for value in (topic_text, brief) if value))
                 screenshot_bytes = None
                 if single and not base_bytes and getattr(payload, "screenshotAssetId", None):
                     try:
@@ -352,10 +359,12 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                         screenshot_bytes=screenshot_bytes,
                     )
                 if variants and not row.get("image_prompt"):
+                    user_scene = (payload.concept.subject.strip() if payload.concept else "") or (payload.topic or "").strip()
                     sample = next(iter(variants.values()))
                     compiled = (getattr(sample, "prompt", None) or "").strip()
-                    if compiled:
-                        row["image_prompt"] = compiled
+                    stored = user_scene or compiled
+                    if stored:
+                        row["image_prompt"] = stored
                         persist()
                 if slide_id not in row["bases"]:
                     sample = next(iter(variants.values()), None)

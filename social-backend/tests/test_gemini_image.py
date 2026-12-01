@@ -28,9 +28,10 @@ def test_banner_scene_prompt_describes_photo_only():
     concept = VisualConcept(subject="A founder at a sunlit desk using a laptop", setting="modern office", mood="professional")
     spec = CreativeSpec(visual_treatment="campaign_hero", text_overlay=True)
     prompt = _banner_scene_prompt(concept, spec)
-    # Should describe the scene
+    # Should describe the scene and lock it as the subject
+    assert prompt.startswith("Photograph this exact scene:")
     assert "founder" in prompt.lower() or "sunlit" in prompt.lower()
-    assert "photorealistic" in prompt.lower()
+    assert "do not replace the described subjects" in prompt.lower()
     # Must NOT contain left-panel layout instructions (compositor handles that)
     assert "left panel" not in prompt.lower()
     assert "white background" not in prompt.lower()
@@ -114,6 +115,8 @@ def test_selected_gemini_falls_back_to_bedrock_when_configured(monkeypatch):
         )
     assert result["provider"] == "bedrock"
     assert result["imageB64"] == image
+    assert result.get("warning")
+    assert "gemini" in str(result.get("warning")).lower()
     bedrock.assert_called_once()
 
 

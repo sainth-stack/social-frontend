@@ -44,16 +44,26 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.add_middleware(RequestLoggingMiddleware)
 
-    allow_origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
-    if "*" in allow_origins and not settings.debug:
-        logger.warning("CORS_ORIGINS contains '*' — restrict this in production.")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=allow_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
+    cors_allow_all = len(origins) == 1 and origins[0] in ("*", "all")
+    if cors_allow_all:
+        if not settings.debug:
+            logger.warning("CORS_ORIGINS allows any origin — use explicit hosts if you need a tighter policy.")
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origin_regex=r"https?://.*",
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    else:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.get("/health", tags=["health"])

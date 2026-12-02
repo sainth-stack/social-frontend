@@ -8,8 +8,8 @@
 <!-- ponytail: noindex while the page is a preview; remove at launch -->
 <meta name="robots" content="noindex">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<!-- Deploy: set to EarnedVoice API origin, e.g. https://peers.opsbrainai.com/api/v1 -->
-<meta name="ev-api" content="http://127.0.0.1:8000/api/v1">
+<!-- Deploy: EarnedVoice API (must be the host where /api/ proxies to FastAPI). Local dev: http://127.0.0.1:8000/api/v1 -->
+<meta name="ev-api" content="https://earnedvoiceai.com/api/v1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4h24v16l-8 8H4z' fill='%23F2A33A'/%3E%3C/svg%3E">
 <style>
 @font-face {

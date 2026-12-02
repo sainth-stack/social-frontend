@@ -37,7 +37,7 @@ Python's built-in server doesn't send an `Accept-Ranges` header, so the browser 
 Static files only: upload the `site/` directory, point nginx at it, terminate TLS, wire DNS.
 
 1. **Before upload**, edit `site/index.html`:
-   - Set `<meta name="ev-api" content="https://YOUR-API-HOST/api/v1">` to your live EarnedVoice/social-backend (same stack as Razorpay LaunchCut checkout).
+   - Production default: `https://earnedvoiceai.com/api/v1` (nginx must proxy `/api/` to FastAPI — see `social-backend/deploy/nginx/earnedvoiceai.com`).
    - Remove `<meta name="robots" content="noindex">` when you are ready to be indexed.
 2. **EC2**: Ubuntu 22.04/24.04 or Amazon Linux 2023, `t3.small` or larger if you serve the sample MP4 to traffic. Security group: **22** (your IP), **80**, **443** from `0.0.0.0/0`. Attach an **Elastic IP** so DNS does not break on reboot.
 3. **On the instance**:

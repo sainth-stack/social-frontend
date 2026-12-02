@@ -5,6 +5,8 @@
 | `peers.opsbrainai.com` | 5000 | FastAPI (`/api/`, `/health`, `/docs`) |
 | `peers.opsbrainai.com` | 5001 | Product app (`social-frontend`) |
 | `earnedvoice.opsbrainai.com` | 5002 | Marketing landing (`social-landing`) |
+| `earnedvoiceai.com` | 5002 | Landing pages at `/` |
+| `earnedvoiceai.com` | 5000 | FastAPI at `/api/` (LaunchCut checkout, public marketing API) |
 
 ## DNS
 
@@ -50,6 +52,28 @@ From `social-backend` on the server:
 sudo bash deploy/nginx/install-nginx.sh
 ```
 
+## `earnedvoiceai.com` + LaunchCut
+
+LaunchCut on `launch-cut.com` calls `https://earnedvoiceai.com/api/v1`. **Without** an `/api/` proxy, nginx sends those requests to Next.js and the browser shows a CORS error (404 HTML, no `Access-Control-Allow-Origin`).
+
+Install the combined vhost from this repo (or add the four `location` blocks for `/api/`, `/docs`, `/health`, `/openapi.json` **above** `location /`):
+
+```bash
+sudo cp /home/ubuntu/social-frontend/social-backend/deploy/nginx/earnedvoiceai.com \
+  /etc/nginx/sites-available/earnedvoiceai.com
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Verify:
+
+```bash
+curl -sI -X OPTIONS 'https://earnedvoiceai.com/api/v1/public/launchcut/checkout' \
+  -H 'Origin: https://launch-cut.com' \
+  -H 'Access-Control-Request-Method: POST' | grep -i access-control
+```
+
+Backend: `CORS_ORIGINS=*` and `pm2 restart social-media-api`.
+
 ## Build-time env (landing)
 
 In `social-landing` before `npm run build`:
@@ -61,9 +85,9 @@ NEXT_PUBLIC_APP_URL=https://peers.opsbrainai.com
 
 ## Backend / app `.env`
 
-Ensure CORS and OAuth redirect URLs include both hosts, e.g.:
+Ensure OAuth redirect URLs include your app hosts. For browser API calls from any marketing domain, set:
 
-- `CORS_ORIGINS=https://peers.opsbrainai.com,https://earnedvoice.opsbrainai.com`
+- `CORS_ORIGINS=*`
 - Meta/LinkedIn redirect URIs on `https://peers.opsbrainai.com/...`
 
 Frontend app:

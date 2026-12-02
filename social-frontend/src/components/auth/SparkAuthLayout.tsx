@@ -51,15 +51,18 @@ export default function SparkAuthLayout({
 export function GoogleButton({
   label = "Continue with Google",
   onClick,
+  disabled,
 }: {
   label?: string;
   onClick?: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
-      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
+      className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-input bg-background px-4 text-sm font-semibold transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
     >
       <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
         <path

@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import AuthCardShell from "@/components/auth/AuthCardShell";
 import { AuthFormField } from "@/components/auth/AuthFormFields";
+import GoogleSignInBlock from "@/components/auth/GoogleSignInBlock";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -128,6 +129,7 @@ export default function LoginForm() {
         </>
       }
     >
+      <GoogleSignInBlock mode="login" disabled={busy} />
       <form onSubmit={onSubmit} noValidate aria-busy={busy} className="space-y-5">
           {authError ? (
             <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">

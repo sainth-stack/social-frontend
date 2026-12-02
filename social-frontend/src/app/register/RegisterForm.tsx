@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import AuthCardShell from "@/components/auth/AuthCardShell";
 import { AuthFormField, AuthPasswordStrength } from "@/components/auth/AuthFormFields";
+import GoogleSignInBlock from "@/components/auth/GoogleSignInBlock";
 import { Button } from "@/components/ui/button";
 import {
   clearAuthError,
@@ -126,6 +127,7 @@ export default function RegisterForm() {
         </>
       }
     >
+      <GoogleSignInBlock mode="register" disabled={busy} />
       <form onSubmit={onSubmit} noValidate aria-busy={busy} className="space-y-5">
           {authError ? (
             <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">

@@ -1,6 +1,7 @@
 import { legalMeta } from "@/content/legal";
 
 export function ContactUsDetails() {
+  const supportPhone = legalMeta.supportPhone.trim();
   return (
     <section aria-labelledby="contact-us-details" className="container-page pb-8 pt-4">
       <div className="card-panel grid gap-4 p-6 sm:grid-cols-2 sm:gap-6 sm:p-8">
@@ -28,11 +29,11 @@ export function ContactUsDetails() {
             </a>
           </p>
         </div>
-        {legalMeta.supportPhone ? (
+        {supportPhone ? (
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Phone</p>
             <p className="mt-1 text-sm">
-              <a className="text-primary underline-offset-4 hover:underline" href={`tel:${legalMeta.supportPhone.replace(/\s+/g, "")}`}>
+              <a className="text-primary underline-offset-4 hover:underline" href={`tel:${supportPhone.replace(/\s+/g, "")}`}>
                 {legalMeta.supportPhone}
               </a>
             </p>

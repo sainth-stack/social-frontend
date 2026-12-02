@@ -14,7 +14,7 @@ export const legalMeta = {
   /** Confirm registered office with counsel before launch. */
   registeredOffice: "Bengaluru, Karnataka, India",
   supportEmail: "support@opsbrainai.com",
-  supportPhone: "",
+  supportPhone: "" as string,
   contactPath: "/contact",
   legalEmail: "legal@opsbrainai.com",
   grievanceOfficer: {

@@ -9,6 +9,7 @@ import type {
   BrandVoice,
   BrandVoicePayload,
   BrandVoiceTestResult,
+  WebsiteProfile,
   CalendarResponse,
   ContentPlanGeneratePayload,
   ContentPlanGenerateResponse,
@@ -21,8 +22,6 @@ import type {
   GeneratedTweet,
   GenerateImagePayload,
   GenerateCreativeSetPayload,
-  ImageConcept,
-  ImageConceptsPayload,
   GenerateCreativeSetResult,
   BrandLogo,
   GenerateImageResult,
@@ -442,6 +441,15 @@ export const socialMediaApi = {
     return data;
   },
 
+  async analyzeWebsite(orgId: string, url: string): Promise<WebsiteProfile> {
+    const { data } = await apiClient.post<WebsiteProfile>(
+      `${base(orgId)}/brand-voice/website-profile`,
+      { url },
+      modelConfig(90_000),
+    );
+    return data;
+  },
+
   async getAIModels(orgId: string): Promise<AIModelCatalog> {
     const { data } = await apiClient.get<AIModelCatalog>(`${base(orgId)}/ai-models`);
     return data;
@@ -507,15 +515,6 @@ export const socialMediaApi = {
       modelConfig(600_000, modelSelection),
     );
     return data;
-  },
-
-  async generateImageConcepts(orgId: string, payload: ImageConceptsPayload, modelSelection?: AIModelSelection): Promise<ImageConcept[]> {
-    const { data } = await apiClient.post<{ concepts: ImageConcept[] }>(
-      `${base(orgId)}/image-concepts`,
-      payload,
-      modelConfig(90_000, modelSelection),
-    );
-    return data.concepts;
   },
 
   async extractVisualStyle(orgId: string, file: File): Promise<string> {

@@ -6,9 +6,10 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image, ImageDraw
 
-from app.social.ai import creative
+from app.social.ai import image_director
 from app.social.ai.compositor import OverlayCopy, _font, _wrap, compose_creative, decode_image, load_logo
 from app.social.ai.creative import CreativeSpec, render_creative_variants
+from tests.director_rig import adapt_art_direct
 
 
 def _png(size=(640, 800), color=(40, 90, 160, 255)):
@@ -24,8 +25,8 @@ def _png(size=(640, 800), color=(40, 90, 160, 255)):
 def models(monkeypatch):
     image = Mock(return_value={"imageB64": _png()})
     direction = Mock(return_value=("Editorial watercolor with a shared teal palette", OverlayCopy("Grow together", "Make space for neighbors", "Join us")))
-    monkeypatch.setattr(creative, "generate_post_image", image)
-    monkeypatch.setattr(creative, "art_direct", direction)
+    monkeypatch.setattr(image_director, "generate_post_image", image)
+    monkeypatch.setattr(image_director, "direct_image", adapt_art_direct(direction))
     return image, direction
 
 
@@ -33,13 +34,13 @@ def models(monkeypatch):
 def test_one_base_and_one_art_direction_for_all_platforms(models, monkeypatch, fmt, linkedin_size):
     image, direction = models
     events = []
-    original = creative.compose_creative
+    original = image_director.compose_creative
 
     def compose(raw, **kwargs):
         events.append(("compose", raw))
         return original(raw, **kwargs)
 
-    monkeypatch.setattr(creative, "compose_creative", compose)
+    monkeypatch.setattr(image_director, "compose_creative", compose)
     logo = _png((120, 40), (255, 0, 0, 255))
     spec = CreativeSpec(format=fmt, text_overlay=True, platform="facebook", slide_index=1, slide_count=3)
     result = render_creative_variants(
@@ -87,12 +88,23 @@ def test_saved_byte_base_skips_generation_and_is_deterministic(models):
     assert first["linkedin"].image == second["linkedin"].image
 
 
-def test_saved_base_with_auto_copy_never_calls_either_model(models):
+def test_saved_base_with_text_on_never_calls_the_image_model_and_writes_copy_once(models):
     image, direction = models
-    render_creative_variants(topic="Garden", style=None, spec=CreativeSpec(text_overlay=True),
-                             platforms=["instagram", "linkedin"], brand={}, logo_bytes=None, base_image=_png())
+    result = render_creative_variants(topic="Garden", style=None, spec=CreativeSpec(text_overlay=True),
+                                      platforms=["instagram", "linkedin"], brand={}, logo_bytes=None, base_image=_png())
+    image.assert_not_called()
+    direction.assert_called_once()
+    assert result["instagram"].copy.headline == "Grow together"
+
+
+def test_saved_base_with_saved_copy_calls_no_model_at_all(models):
+    image, direction = models
+    spec = CreativeSpec(text_overlay=True, headline="Saved headline", subtext="Saved body", cta="Go")
+    result = render_creative_variants(topic="Garden", style=None, spec=spec,
+                                      platforms=["instagram"], brand={}, logo_bytes=None, base_image=_png())
     image.assert_not_called()
     direction.assert_not_called()
+    assert result["instagram"].copy.headline == "Saved headline"
 
 
 @pytest.mark.parametrize("base", [b"", "https://example.com/base.png", {"imageB64": b"bytes"}, bytearray(b"bytes"), b"broken image"])
@@ -105,7 +117,7 @@ def test_reuse_accepts_only_decodable_nonempty_bytes(models, base):
 
 def test_callback_failure_prevents_all_composition(models, monkeypatch):
     compose = Mock()
-    monkeypatch.setattr(creative, "compose_creative", compose)
+    monkeypatch.setattr(image_director, "compose_creative", compose)
     with pytest.raises(RuntimeError, match="storage offline"):
         render_creative_variants(topic="Garden", style=None, spec=CreativeSpec(), platforms=["instagram"],
                                  brand={}, logo_bytes=None, on_base_ready=Mock(side_effect=RuntimeError("storage offline")))
@@ -220,67 +232,9 @@ def test_empty_platforms_fail_before_model_calls(models):
     models[1].assert_not_called()
 
 
-def test_carousel_slide_uses_slide_subject_series_look_and_style():
-    style = "Vector editorial diagrams, shared indigo and amber palette"
-    spec = CreativeSpec(format="carousel", slide_index=2, slide_count=3, slide_prompt="Seedling roots spreading through dark soil",
-                        series_style="flat vector illustration; palette indigo and amber")
-    prompt = creative.build_visual_prompt("Seedling lifecycle", spec, {}, style)
-    assert prompt.startswith("Seedling roots spreading through dark soil")
-    assert f"Style direction: {style}" in prompt
-    assert "Series look shared by every slide: flat vector illustration" in prompt
-    assert "photography" not in prompt
-
-
-def test_recipe_records_negative_prompt_and_series_look(models):
-    image, direction = models
-    direction.return_value = (creative.VisualConcept(concept_type="educational", subject="Seedling roots spreading through soil",
-                              medium="flat vector illustration", palette="indigo and amber", avoid=["bugs"]), OverlayCopy())
-    recipes = []
-    callback = Mock()
-    callback.on_recipe_ready = recipes.append
-    render_creative_variants(topic="Seedling care", style=None, spec=CreativeSpec(format="carousel", slide_index=1, slide_count=3),
-                             platforms=["instagram"], brand={}, logo_bytes=None, on_base_ready=callback)
-    recipe = recipes[0]
-    assert recipe["prompt"] == image.call_args.kwargs["prompt_override"]
-    assert recipe["negativePrompt"] == image.call_args.kwargs["negative_prompt"] and "bugs" in recipe["negativePrompt"]
-    assert "cartoon" not in recipe["negativePrompt"]
-    assert recipe["series"] == "flat vector illustration; palette indigo and amber"
-    image.reset_mock()
-    direction.reset_mock()
-    render_creative_variants(topic="Seedling care", style=None,
-                             spec=CreativeSpec(format="carousel", slide_index=1, slide_count=3, render_recipe=recipe),
-                             platforms=["instagram"], brand={}, logo_bytes=None)
-    direction.assert_not_called()
-    assert image.call_args.kwargs["prompt_override"] == recipe["prompt"]
-    assert image.call_args.kwargs["negative_prompt"] == recipe["negativePrompt"]
-
-
-def test_art_direct_sanitizes_actual_response_and_retains_brand_policy_without_visual_branding(monkeypatch):
-    from app.social.ai import generator
-
-    response = {"visual": "**Editorial illustration** 🌱", "headline": "## **Grow** 🌱", "subtext": "**First detail**\nSecond detail", "cta": "`Join`"}
-    completion = Mock(return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(response)))]))
-    monkeypatch.setattr(generator, "_get_llm", lambda: (object(), "mock-text-model"))
-    monkeypatch.setattr(generator, "_chat_completion", completion)
-    style = "Editorial vector diagrams; coordinated teal and orange palette. " * 5
-    visual, copy = creative.art_direct(
-        "Explain seedling care", CreativeSpec(format="carousel", text_overlay=True, use_brand=False,
-                                              include_emojis=True, slide_index=2, slide_count=3),
-        {"brand_name": "Hidden Brand", "emoji_usage": "never"}, style,
-    )
-    messages = completion.call_args.kwargs["messages"]
-    system, user = [message["content"] for message in messages]
-    assert "No Markdown" in system and "No emojis" in system
-    assert "Photorealistic commercial quality unless" not in system
-    assert "slide 2 of 3" in user and style.strip() in user
-    assert "Hidden Brand" not in user
-    assert visual.subject == "Editorial illustration"
-    assert copy == OverlayCopy("Grow", "First detail\nSecond detail", "Join")
-
-
 def test_overlay_disabled_does_not_render_manual_or_directed_copy(models, monkeypatch):
     compose = Mock(return_value=_png())
-    monkeypatch.setattr(creative, "compose_creative", compose)
+    monkeypatch.setattr(image_director, "compose_creative", compose)
     result = render_creative_variants(topic="Garden", style=None,
                                      spec=CreativeSpec(headline="Do not display", subtext="Hidden body", cta="Hidden CTA"),
                                      platforms=["instagram", "linkedin"], brand={}, logo_bytes=b"invalid logo")

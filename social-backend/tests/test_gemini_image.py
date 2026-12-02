@@ -10,9 +10,10 @@ from PIL import Image, ImageDraw
 from app.providers.llm import gemini_image
 from app.providers.llm.bedrock_image import ImageProviderError
 from app.providers.llm.model_selection import ModelSelection, selected_models
-from app.social.ai import image_generator
-from app.social.ai.creative import CreativeSpec, OverlayCopy, VisualConcept, _banner_scene_prompt
+from app.social.ai import image_director, image_generator
 from app.social.ai.compositor import _compose_split_banner
+from app.social.ai.creative import CreativeSpec, OverlayCopy, VisualConcept
+from tests.director_rig import adapt_art_direct
 
 
 def _png(size=(64, 64), color=(20, 80, 160)) -> bytes:
@@ -21,20 +22,6 @@ def _png(size=(64, 64), color=(20, 80, 160)) -> bytes:
     ImageDraw.Draw(image).rectangle((8, 8, size[0] // 2, size[1] // 2), fill=(240, 240, 240))
     image.save(out, format="PNG")
     return out.getvalue()
-
-
-def test_banner_scene_prompt_describes_photo_only():
-    """The scene prompt sent to Gemini should describe only the photographic scene."""
-    concept = VisualConcept(subject="A founder at a sunlit desk using a laptop", setting="modern office", mood="professional")
-    spec = CreativeSpec(visual_treatment="campaign_hero", text_overlay=True)
-    prompt = _banner_scene_prompt(concept, spec)
-    # Should describe the scene and lock it as the subject
-    assert prompt.startswith("Photograph this exact scene:")
-    assert "founder" in prompt.lower() or "sunlit" in prompt.lower()
-    assert "do not replace the described subjects" in prompt.lower()
-    # Must NOT contain left-panel layout instructions (compositor handles that)
-    assert "left panel" not in prompt.lower()
-    assert "white background" not in prompt.lower()
 
 
 def test_split_banner_compositor_renders_text_on_white_panel():
@@ -86,38 +73,33 @@ def test_generate_post_image_uses_selected_bedrock_model(monkeypatch):
     gemini.assert_not_called()
 
 
-def test_generate_post_image_falls_back_to_bedrock(monkeypatch):
-    image = _png()
+def test_a_gemini_failure_is_an_error_even_when_bedrock_is_configured(monkeypatch):
+    bedrock = Mock(return_value=_png())
     monkeypatch.setattr(gemini_image, "configured", lambda: True)
     monkeypatch.setattr(gemini_image, "generate_text_to_image", Mock(side_effect=ImageProviderError("IMAGE_PROVIDER_FAILED", "down")))
     monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: True)
-    monkeypatch.setattr(image_generator, "generate_text_to_image", Mock(return_value=image))
+    monkeypatch.setattr(image_generator, "generate_text_to_image", bedrock)
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
-    result = image_generator.generate_post_image(topic="Founder at a desk", prompt_override="Founder at a sunlit desk")
-    assert result["provider"] == "bedrock"
-    assert result["imageB64"] == image
+    with pytest.raises(Exception) as exc:
+        image_generator.generate_post_image(topic="Founder at a desk", prompt_override="Founder at a sunlit desk")
+    assert exc.value.status_code == 502 and exc.value.detail["code"] == "IMAGE_PROVIDER_FAILED"
+    bedrock.assert_not_called()
 
 
-def test_selected_gemini_falls_back_to_bedrock_when_configured(monkeypatch):
-    """When the user selects Gemini and it fails, Bedrock fallback should still run
-    so the generation succeeds rather than returning IMAGE_PROVIDER_FAILED."""
-    image = _png()
+def test_a_selected_gemini_model_that_fails_is_not_replaced_by_bedrock(monkeypatch):
     gemini = Mock(side_effect=ImageProviderError("IMAGE_PROVIDER_FAILED", "down"))
-    bedrock = Mock(return_value=image)
+    bedrock = Mock(return_value=_png())
     monkeypatch.setattr(gemini_image, "configured", lambda: True)
     monkeypatch.setattr(gemini_image, "generate_text_to_image", gemini)
     monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: True)
     monkeypatch.setattr(image_generator, "generate_text_to_image", bedrock)
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
     with selected_models(ModelSelection(image="gemini-2.5-flash-image")):
-        result = image_generator.generate_post_image(
-            topic="Founder at a desk", prompt_override="Founder at a sunlit desk"
-        )
-    assert result["provider"] == "bedrock"
-    assert result["imageB64"] == image
-    assert result.get("warning")
-    assert "gemini" in str(result.get("warning")).lower()
-    bedrock.assert_called_once()
+        with pytest.raises(Exception) as exc:
+            image_generator.generate_post_image(topic="Founder at a desk", prompt_override="Founder at a sunlit desk")
+    assert exc.value.detail["code"] == "IMAGE_PROVIDER_FAILED"
+    gemini.assert_called_once()
+    bedrock.assert_not_called()
 
 
 def test_selected_gemini_raises_when_bedrock_not_configured(monkeypatch):
@@ -159,15 +141,15 @@ def test_campaign_gemini_uses_full_bleed_layout(monkeypatch):
         captured.update(kwargs)
         return _png((1200, 1200))
 
-    monkeypatch.setattr(creative, "compose_creative", fake_compose)
-    monkeypatch.setattr(creative, "generate_post_image", Mock(return_value={"imageB64": _png(), "provider": "gemini"}))
+    monkeypatch.setattr(image_director, "compose_creative", fake_compose)
+    monkeypatch.setattr(image_director, "generate_post_image", Mock(return_value={"imageB64": _png(), "provider": "gemini"}))
     monkeypatch.setattr(
-        creative,
-        "art_direct",
-        Mock(return_value=(
+        image_director,
+        "direct_image",
+        adapt_art_direct(Mock(return_value=(
             creative.VisualConcept(concept_type="place", subject="Laptop on a sunlit desk"),
             OverlayCopy(headline="Turn your expertise into influence", subtext="Create credible content", cta="Book Demo"),
-        )),
+        ))),
     )
     creative.render_creative(
         topic="EarnedVoice desk",

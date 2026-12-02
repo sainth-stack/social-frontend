@@ -16,6 +16,8 @@ from app.social.service import SocialMediaService
 from app.social.tasks.planner_runs import generate_planner_image
 from tests.test_creative_sets import _image, creative_sets
 from tests.test_planner_runs import approve, generated, image_result, selection, setup
+from app.social.ai import image_director
+from tests.director_rig import adapt_art_direct
 
 
 real_generate = SocialMediaService.generate_creative_set
@@ -289,8 +291,8 @@ def test_full_shared_pipeline_retry_reuses_base_recipe_and_quota(images, setup, 
     monkeypatch.setattr(SocialMediaService, "generate_creative_set", real_generate)
     image_model = Mock(return_value={"imageB64": _image()})
     concept = Mock(return_value=("A clear editorial visual", OverlayCopy()))
-    monkeypatch.setattr(creative, "generate_post_image", image_model)
-    monkeypatch.setattr(creative, "art_direct", concept)
+    monkeypatch.setattr(image_director, "generate_post_image", image_model)
+    monkeypatch.setattr(image_director, "direct_image", adapt_art_direct(concept))
     upload = media.upload_social_image_bytes
     failed = False
     stages = []
@@ -361,8 +363,8 @@ def test_dark_textured_artwork_remains_valid_with_low_visibility_advisory(images
     from tests.test_image_reliability import encoded, textured
 
     monkeypatch.setattr(SocialMediaService, "generate_creative_set", real_generate)
-    monkeypatch.setattr(creative, "generate_post_image", lambda **kwargs: {"imageB64": encoded(textured(dark=True))})
-    monkeypatch.setattr(creative, "art_direct", lambda *args, **kwargs: ("Intentional dark editorial illustration", OverlayCopy()))
+    monkeypatch.setattr(image_director, "generate_post_image", lambda **kwargs: {"imageB64": encoded(textured(dark=True))})
+    monkeypatch.setattr(image_director, "direct_image", adapt_art_direct(lambda *args, **kwargs: ("Intentional dark editorial illustration", OverlayCopy())))
     begin(images, setup, images[3].model_copy(update={"imageDirection": "Dark charcoal illustration"}))
     work(images)
     result = images[0].get(setup[0], images[1].id).items[0]

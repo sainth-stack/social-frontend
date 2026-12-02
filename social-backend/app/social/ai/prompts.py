@@ -324,17 +324,7 @@ def build_system_prompt(
         "The caption field must NEVER contain #hashtags or a hashtag line — hashtags go only in the hashtags JSON array.\n"
         "Plain text only — no markdown headings, no ## or ** formatting.\n"
         "Return ONLY valid JSON: "
-        '{"caption":"...","hashtags":["tag"],"first_comment":"","imagePrompt":"..."}\n'
-        "imagePrompt: 40-90 words. Write ONE photorealistic scene for the Visuals step and banner generation. "
-        "Follow this pattern: who or what is in frame, what they are doing, setting, camera angle (e.g. wide-angle at eye level), "
-        "lighting (e.g. bright natural window light from the left), atmosphere, then end with 'no text or logos visible'. "
-        "Do not use an em dash, an en dash, or a double hyphen. "
-        "Mirror the post promise and brand — derive the scene only from what the brief actually says (product, "
-        "workflow, outcome, setting). Do not default to stock layouts such as two professionals at a conference "
-        "table unless the brief explicitly describes people collaborating or meeting. "
-        "For product or launch topics: show the product or its benefit in a real scene. "
-        "Use people only when the brief names teams, customers, hiring, events, or similar. "
-        "Scene must be bright and inviting. No dark stage, podium, or on-image headline/CTA text.\n"
+        '{"caption":"...","hashtags":["tag"],"first_comment":""}\n'
         "No markdown fences."
     )
 

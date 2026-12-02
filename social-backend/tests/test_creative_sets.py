@@ -14,6 +14,8 @@ from app.social.media import SocialBlobUpload
 from app.social.models import SocialPlatform
 from app.social.schemas import GenerateCreativeSetRequest, StoredSlide
 from app.social.service import SocialMediaService
+from app.social.ai import image_director
+from tests.director_rig import adapt_art_direct
 
 
 def _image(mime="PNG"):
@@ -309,8 +311,8 @@ def test_creative_set_route_uses_real_renderer_and_complete_slide_copy(client, c
     workspace_id = registration["workspace"]["id"]
     service.db["social_brand_voices"].insert_one({"workspace_id": workspace_id, "emoji_usage": policy})
     image = Mock(return_value={"imageB64": _image()})
-    monkeypatch.setattr(creative, "generate_post_image", image)
-    original = creative.compose_creative
+    monkeypatch.setattr(image_director, "generate_post_image", image)
+    original = image_director.compose_creative
     copies = []
     body = ("Verify rollback readiness before expanding production traffic. " * 10)[:360]
 
@@ -322,7 +324,7 @@ def test_creative_set_route_uses_real_renderer_and_complete_slide_copy(client, c
         copies.append(kwargs["copy"])
         return original(raw, **kwargs)
 
-    monkeypatch.setattr(creative, "compose_creative", compose)
+    monkeypatch.setattr(image_director, "compose_creative", compose)
     request = {**payload.model_dump(mode="json"), "autoCopy": False, "textOverlay": True, "includeEmojis": include, "useBrand": use_brand,
                "slides": [{**slide.model_dump(), "headline": "Heading 🌱", "body": body} for slide in payload.slides]}
     response = client.post(f"{settings.api_v1_prefix}/workspaces/{workspace_id}/social/generate-creative-set",
@@ -347,10 +349,10 @@ def test_real_renderer_composition_retry_reuses_durable_base(creative_sets, monk
     service, _, payload, *_ = creative_sets
     monkeypatch.setattr(service, "render_brand_creative_variants", SocialMediaService.render_brand_creative_variants.__get__(service))
     image = Mock(return_value={"imageB64": _image()})
-    monkeypatch.setattr(creative, "generate_post_image", image)
-    original = creative.compose_creative
+    monkeypatch.setattr(image_director, "generate_post_image", image)
+    original = image_director.compose_creative
     compose = Mock(side_effect=RuntimeError("Temporary composition failure"))
-    monkeypatch.setattr(creative, "compose_creative", compose)
+    monkeypatch.setattr(image_director, "compose_creative", compose)
     request = payload.model_copy(update={"autoCopy": False, "platforms": payload.platforms[:1], "slides": payload.slides[:2]})
     first = _generate(creative_sets, request)
     assert first.status == "failed"
@@ -365,35 +367,36 @@ def test_real_renderer_composition_retry_reuses_durable_base(creative_sets, monk
     assert all(call.kwargs["copy"] is None for call in compose.call_args_list)
 
 
-def test_slides_get_own_subject_shared_series_look_and_fallback_warning(creative_sets, monkeypatch):
-    from app.social.ai import creative
-    from app.social.ai.compositor import OverlayCopy
+def test_slides_get_own_subject_share_the_first_look_and_a_failed_plan_fails_only_that_slide(creative_sets, monkeypatch):
+    from app.social.ai.image_director import Direction, ImagePipelineError
 
     service, _, payload, *_ = creative_sets
     monkeypatch.setattr(service, "render_brand_creative_variants", SocialMediaService.render_brand_creative_variants.__get__(service))
     image = Mock(return_value={"imageB64": _image()})
-    monkeypatch.setattr(creative, "generate_post_image", image)
+    monkeypatch.setattr(image_director, "generate_post_image", image)
     seen = []
+    look = "flat vector illustration; palette teal and sand"
 
-    def direct(topic, spec, brand, style, **kwargs):
-        seen.append((topic, spec))
+    def direct(**kwargs):
+        spec = kwargs["spec"]
+        seen.append((kwargs["topic"], spec))
         if spec.slide_index == 3:
-            raise RuntimeError("offline")
-        concept = creative.VisualConcept(concept_type="educational", subject=f"Subject for {spec.slide_prompt}",
-                                         medium="flat vector illustration", palette="teal and sand")
-        return concept, OverlayCopy()
+            raise ImagePipelineError("IMAGE_DIRECTION_FAILED", "concept", "We couldn't plan the image. Please try again.")
+        return Direction(prompt=f"Subject for {spec.slide_prompt} drawn as a clean flat illustration in teal and sand", subject=f"Subject for {spec.slide_prompt}", look=look)
 
-    monkeypatch.setattr(creative, "art_direct", direct)
+    monkeypatch.setattr(image_director, "direct_image", direct)
     result = _generate(creative_sets, payload.model_copy(update={"autoCopy": False, "platforms": payload.platforms[:1]}))
-    assert result.status == "completed", result.errors
+    assert result.status == "partial"
+    assert [(error["slideId"], error["code"], error["stage"]) for error in result.errors] == [("slide-2", "IMAGE_DIRECTION_FAILED", "concept")]
+    assert len(result.items) == 2
     assert list(dict.fromkeys(spec.slide_prompt for _, spec in seen)) == ["Visual 0", "Visual 1", "Visual 2"]
     assert seen[0][1].series_style == ""
-    assert all(spec.series_style == "flat vector illustration; palette teal and sand" for _, spec in seen[1:])
+    assert all(spec.series_style == look for _, spec in seen[1:])
     assert all("Visual" not in topic and payload.topic in topic for topic, _ in seen)
     prompts = [call.kwargs["prompt_override"] for call in image.call_args_list]
-    assert prompts[0].startswith("Subject for Visual 0") and prompts[2].startswith("Visual 2")
-    assert "Series look shared by every slide: flat vector illustration" in prompts[2]
-    assert result.warnings == [creative.FALLBACK_WARNING]
+    assert len(prompts) == 2 and prompts[0].startswith("Subject for Visual 0") and prompts[1].startswith("Subject for Visual 1")
+    assert result.warnings == []
+    assert service.db["plans_ai_usage"].count_documents({}) == 2
 
 
 def test_status_lookup_is_workspace_scoped_and_does_no_generation(creative_sets):
@@ -495,7 +498,7 @@ def test_black_base_is_never_saved_or_retried_as_paid_artwork(creative_sets, mon
     black = BytesIO()
     Image.new("RGB", (128, 128), "black").save(black, format="PNG")
     generate = Mock(return_value={"imageB64": black.getvalue()})
-    monkeypatch.setattr(creative, "generate_post_image", generate)
+    monkeypatch.setattr(image_director, "generate_post_image", generate)
     request = payload.model_copy(update={"autoCopy": False})
     first = _generate(creative_sets, request)
     second = _generate(creative_sets, request)
@@ -514,17 +517,17 @@ def test_invalid_export_keeps_good_base_and_retry_never_calls_models(creative_se
     monkeypatch.setattr(service, "render_brand_creative_variants", SocialMediaService.render_brand_creative_variants.__get__(service))
     generate = Mock(return_value={"imageB64": _image()})
     direction = Mock(return_value=("Editorial workshop", creative.OverlayCopy("Repair together")))
-    monkeypatch.setattr(creative, "generate_post_image", generate)
-    monkeypatch.setattr(creative, "art_direct", direction)
-    original = creative.compose_creative
+    monkeypatch.setattr(image_director, "generate_post_image", generate)
+    monkeypatch.setattr(image_director, "direct_image", adapt_art_direct(direction))
+    original = image_director.compose_creative
     black = BytesIO()
     Image.new("RGB", (128, 128), "black").save(black, format="JPEG")
-    monkeypatch.setattr(creative, "compose_creative", lambda *args, **kwargs: black.getvalue())
+    monkeypatch.setattr(image_director, "compose_creative", lambda *args, **kwargs: black.getvalue())
     first = _generate(creative_sets)
     assert first.status == "failed"
     assert all(error["code"] == "IMAGE_NEAR_BLACK" and error["stage"] == "export" for error in first.errors)
     assert len(service.db["social_creative_sets"].find_one()["recipes"]) == 3
-    monkeypatch.setattr(creative, "compose_creative", original)
+    monkeypatch.setattr(image_director, "compose_creative", original)
     second = _generate(creative_sets)
     assert second.status == "completed"
     assert generate.call_count == direction.call_count == 3

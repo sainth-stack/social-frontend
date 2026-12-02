@@ -39,6 +39,37 @@ def _single_image_candidate(monkeypatch):
     monkeypatch.setattr(settings, "image_candidates", 1)
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_director: run the real image director instead of the default test direction")
+
+
+@pytest.fixture(autouse=True)
+def _default_image_direction(monkeypatch, request):
+    if "art_direction_response" in request.fixturenames or request.node.get_closest_marker("real_director"):
+        return
+    from app.social.ai import image_director
+    from app.social.ai.compositor import OverlayCopy
+    from tests.director_rig import SCENE
+
+    def direct(**kwargs):
+        wants_text = kwargs["spec"].text_overlay or kwargs["spec"].format == "quote"
+        copy = OverlayCopy("Test headline", "Test body", "Test CTA") if wants_text else OverlayCopy()
+        locked = str((kwargs["spec"].concept_override or {}).get("subject") or "").strip()
+        if locked:
+            return image_director.Direction(prompt=f"{locked}. {SCENE}", subject=locked, copy=copy)
+        return image_director.Direction(prompt=f"{SCENE} {kwargs['topic'][:120]}", subject="Test scene", copy=copy)
+
+    monkeypatch.setattr(image_director, "direct_image", direct)
+
+
+@pytest.fixture(autouse=True)
+def _accepting_image_review(monkeypatch):
+    from app.social.ai import image_director
+    from tests.director_rig import accept_all
+
+    monkeypatch.setattr(image_director, "judge_images", accept_all)
+
+
 class FakeRedis:
     def __init__(self) -> None:
         self.store: dict[str, tuple[str, float | None]] = {}

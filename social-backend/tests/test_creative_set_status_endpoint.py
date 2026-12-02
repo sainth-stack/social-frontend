@@ -7,6 +7,8 @@ import pytest
 from app.core.config import settings
 from app.core.mongo_utils import utcnow
 from app.social.service import SocialMediaService
+from app.social.ai import image_director
+from tests.director_rig import adapt_art_direct
 
 
 @pytest.fixture()
@@ -27,7 +29,7 @@ def status_endpoint(client, db, monkeypatch):
     for target, name in (
         (SocialMediaService, "generate_creative_set"),
         (SocialMediaService, "render_brand_creative_variants"),
-        (creative, "generate_post_image"),
+        (image_director, "generate_post_image"),
         (generator, "generate_platform_content"),
         (media, "upload_social_image_bytes"),
     ):

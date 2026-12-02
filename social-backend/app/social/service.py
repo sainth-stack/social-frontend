@@ -52,8 +52,6 @@ from app.social.schemas import (
     CreateSocialPostRequest,
     GenerateImageResponse,
     ImageConcept,
-    ImageConceptsRequest,
-    ImageConceptsResponse,
     VisualStyleResponse,
     GeneratePostRequest,
     GeneratePostResponse,
@@ -1247,8 +1245,6 @@ class SocialMediaService:
             updates["accent_color"] = payload.accentColor or None
         if payload.visualStyle is not None:
             updates["visual_style"] = " ".join(payload.visualStyle.split())
-        if payload.visualStylePreset is not None:
-            updates["visual_style_preset"] = payload.visualStylePreset
         for field, key in (("tones", "tones"), ("emojiUsage", "emoji_usage")):
             if field not in payload.model_fields_set and existing.get(key) is not None:
                 updates[key] = existing[key]
@@ -1889,7 +1885,6 @@ class SocialMediaService:
             "primary_color": row.get("primary_color"),
             "accent_color": row.get("accent_color"),
             "visual_style": row.get("visual_style") or "",
-            "visual_style_preset": row.get("visual_style_preset") or "clean_professional",
         }
 
     def _load_logo_bytes(self, workspace_id: str, logo_url: Optional[str] = None, key: Optional[str] = None) -> Optional[bytes]:
@@ -1961,8 +1956,6 @@ class SocialMediaService:
         base_image: Optional[bytes] = None,
         on_base_ready=None,
         product_image: Optional[bytes] = None,
-        user_prompt: str = "",
-        screenshot_bytes: Optional[bytes] = None,
     ) -> dict:
         from app.social.ai.creative import render_creative_variants
 
@@ -1977,8 +1970,6 @@ class SocialMediaService:
             logo_bytes=logo_bytes,
             base_image=base_image,
             on_base_ready=on_base_ready,
-            user_prompt=user_prompt,
-            screenshot_bytes=screenshot_bytes,
             **context,
         )
         if base_image is None and results:
@@ -2032,32 +2023,6 @@ class SocialMediaService:
                 detail={"code": "PRODUCT_DOWNLOAD_FAILED", "stage": "product", "message": "Product photo could not be loaded"},
             ) from exc
 
-    def suggest_image_concepts(self, workspace: dict, user: dict, payload: "ImageConceptsRequest") -> "ImageConceptsResponse":
-        from app.social.ai.creative import CreativeSpec, explore_concepts
-        from app.social.models import SocialPermission
-        from app.social.permissions import require_permission
-
-        require_permission(self.db, workspace, user, SocialPermission.EDITOR)
-        ws_id = workspace["id"]
-        style = payload.style
-        if not style:
-            org_settings = self.db["social_settings"].find_one({"workspace_id": ws_id}) or {}
-            style = org_settings.get("image_generation_style")
-        spec = CreativeSpec(
-            format=payload.format or "post",
-            platform=payload.platform.value if payload.platform else None,
-            caption=payload.caption or "",
-            use_brand=payload.useBrand,
-            text_overlay=False,
-            product_scene=payload.productPhoto,
-        )
-        brief = (payload.brief or "").strip()
-        topic = brief or (payload.topic or "").strip()
-        concepts = explore_concepts(
-            topic, spec, self._brand_voice_dict(ws_id), style, recent_subjects=self._recent_visual_subjects(ws_id),
-        )
-        return ImageConceptsResponse(concepts=[ImageConcept(**item) for item in concepts])
-
     def describe_visual_style(self, workspace: dict, user: dict, image_bytes: bytes) -> "VisualStyleResponse":
         from app.social.ai.image_judge import describe_style
         from app.social.models import SocialPermission
@@ -2078,6 +2043,28 @@ class SocialMediaService:
             logger.warning("Visual style extraction failed: %s", exc)
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Image style could not be read from this picture") from exc
         return VisualStyleResponse(visualStyle=text)
+
+    def analyze_website_profile(self, workspace: dict, user: dict, url: str):
+        from app.plans.service import record_ai_usage
+        from app.social import brand_site
+        from app.social.limits import enforce_ai_text_limit
+        from app.social.models import SocialPermission
+        from app.social.permissions import require_permission
+        from app.social.schemas import WebsiteProfileResponse
+
+        require_permission(self.db, workspace, user, SocialPermission.EDITOR)
+        enforce_ai_text_limit(self.db, workspace)
+        try:
+            profile = brand_site.analyze_website(url)
+        except brand_site.SiteFetchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except brand_site.ProfileError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="We couldn't build a profile from that website. Please try again.",
+            ) from exc
+        record_ai_usage(self.db, workspace["id"], "text", user_id=user["id"])
+        return WebsiteProfileResponse(**profile)
 
     def generate_creative_set(self, workspace: dict, user: dict, payload):
         from app.social.creative_sets import generate_creative_set
@@ -2106,7 +2093,6 @@ class SocialMediaService:
             primaryColor=row.get("primary_color"),
             accentColor=row.get("accent_color"),
             visualStyle=row.get("visual_style") or "",
-            visualStylePreset=row.get("visual_style_preset") or "clean_professional",
             updatedAt=_iso(row.get("updated_at")),
         )
 

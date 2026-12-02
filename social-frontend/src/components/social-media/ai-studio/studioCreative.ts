@@ -25,12 +25,35 @@ export function mergeCreativeItems(previous: CreativeSetItem[], incoming: Creati
   return [...items.values()];
 }
 
+const STEP_LABELS: Record<string, string> = {
+  concept: "planning the image",
+  generate: "creating the image",
+  format: "preparing the image",
+  save: "preparing the image",
+  review: "checking the image",
+  provider: "creating the image",
+  base: "creating the image",
+  compose: "preparing the image",
+  base_download: "preparing the image",
+  base_upload: "preparing the image",
+  export_validation: "preparing the image",
+  export_upload: "preparing the image",
+};
+
+export function creativeStepLabel(stage: string | null | undefined): string {
+  return STEP_LABELS[stage ?? ""] ?? "creating the image";
+}
+
+export function creativeResultError(result: GenerateCreativeSetResult): { step: string; message: string } | null {
+  if (result.status === "processing" || result.status === "completed" || !result.errors.length) return null;
+  const first = result.errors[0];
+  return { step: creativeStepLabel(first.stage), message: first.message?.trim() || "We couldn't finish your image. Please try again." };
+}
+
 export function creativeResultMessage(result: GenerateCreativeSetResult): string | null {
   if (result.status === "processing") return "This creative set is still processing. Check again using Retry visuals; do not start another set.";
   if (result.status === "failed" && result.errors.length) {
-    const first = result.errors[0];
-    const detail = first.message?.trim();
-    return detail ? `${detail} Try Regenerate for a new run, or Retry visuals with the same request if artwork was partially saved.` : "Visual generation failed. Regenerate to try again.";
+    return creativeResultError(result)?.message ?? null;
   }
   if (result.status !== "completed") return "Some visuals are missing. Retry visuals reuses this request and saved artwork.";
   return result.warnings.length ? result.warnings.join(" ") : null;

@@ -2,6 +2,15 @@ from __future__ import annotations
 
 import re
 
+_PLATFORM_LABEL_RE = re.compile(
+    r"^(linkedin|facebook|instagram|twitter|x|threads|pinterest)\s*:\s*\n+",
+    re.I | re.M,
+)
+
+
+def strip_platform_labels(caption: str) -> str:
+    return _PLATFORM_LABEL_RE.sub("", caption or "").strip()
+
 
 def compact_context(value: str | None, budget: int) -> str:
     text = " ".join((value or "").split())

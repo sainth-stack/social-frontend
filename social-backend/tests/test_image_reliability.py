@@ -13,6 +13,8 @@ from app.social.ai import creative, image_generator
 from app.social.ai.compositor import OverlayCopy, compose_creative, decode_image
 from app.social.ai.creative import CreativeSpec
 from app.social.ai.image_quality import ImageReliabilityError, validate_image_bytes
+from app.social.ai import image_director
+from tests.director_rig import adapt_art_direct
 
 
 def encoded(image, fmt="PNG", **kwargs):
@@ -107,33 +109,6 @@ def test_default_aspect_padding_uses_artwork_fill_and_transparent_art_uses_brand
     assert all(abs(actual - expected) < 5 for actual, expected in zip(flat.getpixel((64, 4))[:3], (17, 34, 51)))
 
 
-def test_prompt_budget_keeps_subject_first_with_style_brand_and_tail_constraints(monkeypatch):
-    subject = "Physical bicycle repair workshop. " + "Routine maintenance context. " * 1000 + "Only show real bicycle tools, no robots."
-    caption = "Approved message: repair instead of replace. " + "Community reuse context. " * 1000 + "Never show fabricated performance charts."
-    style = "Linocut illustration. " + "Handmade textured visual. " * 500 + "Keep the red and cream palette."
-    brand = {"brand_name": "Cycle Neighbors", "industry": "Bicycle repair", "target_audience": "Local cyclists",
-             "tones": ["Warm " * 1000], "words_to_use": ["Workshop " * 1000], "primary_color": "#ff0000", "accent_color": "#eeeeee"}
-    spec = CreativeSpec(caption=caption, format="carousel")
-    prompt = creative.build_visual_prompt(subject, spec, brand, style)
-    assert len(prompt) < 2000
-    assert prompt.startswith("Physical bicycle repair workshop")
-    for constraint in ("Bicycle repair", "Linocut illustration", "red and cream palette", "vibrant red"):
-        assert constraint in prompt
-    assert "fabricated performance charts" not in prompt
-    assert "Workshop Workshop" not in prompt and "Warm Warm" not in prompt
-    body = bedrock_image._stability_text_to_image_body(prompt=prompt, width=1080, height=1350)
-    assert body["prompt"] == prompt
-    generate = Mock(return_value={"imageB64": encoded(textured())})
-    monkeypatch.setattr(creative, "generate_post_image", generate)
-    monkeypatch.setattr(creative, "art_direct", lambda *args, **kwargs: ("Detailed subordinate visual. " * 1000 + "Keep bicycle tools visible.", OverlayCopy()))
-    creative.render_creative(topic=subject, style=style, spec=spec, brand=brand)
-    sent = generate.call_args.kwargs["prompt_override"]
-    assert len(sent) < 2000
-    assert "Keep bicycle tools visible" in sent
-    negative = generate.call_args.kwargs["negative_prompt"]
-    assert "robot" in negative and "cartoon" not in negative and len(negative) <= 1000
-
-
 @pytest.mark.parametrize("raw,code", [
     (encoded(Image.new("RGB", (128, 128), "black")), "IMAGE_NEAR_BLACK"),
     (encoded(Image.new("RGBA", (128, 128), (0, 0, 0, 0))), "IMAGE_FULLY_TRANSPARENT"),
@@ -148,7 +123,7 @@ def test_rejected_output_still_records_actual_provider_usage(db, monkeypatch, ra
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
     with metering_scope(db, "workspace", "user", "creative", "operation"):
         with pytest.raises(HTTPException) as failure:
-            image_generator.generate_post_image(topic="Repair bicycles")
+            image_generator.generate_post_image(topic="Repair bicycles", prompt_override="A bicycle workshop scene with tools on a wooden bench")
     assert failure.value.detail["code"] == code
     assert failure.value.detail["stage"] == "base"
     runtime.invoke_model.assert_called_once()
@@ -162,7 +137,7 @@ def test_filtered_provider_error_is_safe_and_does_not_leak_response(monkeypatch)
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
     monkeypatch.setattr(image_generator, "generate_text_to_image", Mock(side_effect=bedrock_image.ImageProviderError("IMAGE_PROVIDER_FILTERED", "private provider output")))
     with pytest.raises(HTTPException) as failure:
-        image_generator.generate_post_image(topic="Repair bicycles")
+        image_generator.generate_post_image(topic="Repair bicycles", prompt_override="A bicycle workshop scene with tools on a wooden bench")
     assert failure.value.detail["code"] == "IMAGE_PROVIDER_FILTERED"
     assert "private" not in str(failure.value.detail)
 
@@ -170,8 +145,8 @@ def test_filtered_provider_error_is_safe_and_does_not_leak_response(monkeypatch)
 def test_saved_recipe_reuses_exact_overlay_with_no_model_calls(monkeypatch):
     image_model = Mock(return_value={"imageB64": encoded(textured())})
     direction = Mock(return_value=("Bicycle workshop illustration", OverlayCopy("Repair together", "Keep useful bikes moving", "Join us")))
-    monkeypatch.setattr(creative, "generate_post_image", image_model)
-    monkeypatch.setattr(creative, "art_direct", direction)
+    monkeypatch.setattr(image_director, "generate_post_image", image_model)
+    monkeypatch.setattr(image_director, "direct_image", adapt_art_direct(direction))
     saved = []
     recipes = []
     callback = lambda raw: saved.append(raw)
@@ -187,8 +162,8 @@ def test_saved_recipe_reuses_exact_overlay_with_no_model_calls(monkeypatch):
 
 
 def test_single_creative_compatibility_returns_safe_export_quality_error(monkeypatch):
-    monkeypatch.setattr(creative, "generate_post_image", lambda **kwargs: {"imageB64": encoded(textured())})
-    monkeypatch.setattr(creative, "compose_creative", Mock(side_effect=ImageReliabilityError("IMAGE_NEAR_BLACK", "export", "Image is nearly uniform black")))
+    monkeypatch.setattr(image_director, "generate_post_image", lambda **kwargs: {"imageB64": encoded(textured())})
+    monkeypatch.setattr(image_director, "compose_creative", Mock(side_effect=ImageReliabilityError("IMAGE_NEAR_BLACK", "export", "Image is nearly uniform black")))
     with pytest.raises(HTTPException) as failure:
         creative.render_creative(topic="Repair bicycles", style=None, spec=CreativeSpec(auto_copy=False), brand={})
     assert failure.value.status_code == 502

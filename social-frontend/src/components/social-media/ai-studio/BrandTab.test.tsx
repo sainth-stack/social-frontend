@@ -9,7 +9,7 @@ import { BrandTab } from "./AIStudioPage";
 const mocks = vi.hoisted(() => ({ saved: vi.fn(), logos: vi.fn(), reload: vi.fn(), success: vi.fn() }));
 vi.mock("@/api/endpoints/social-media.api", () => ({ default: {
   getBrandVoice: vi.fn(), saveBrandVoice: vi.fn(), testBrandVoice: vi.fn(),
-  getAIModels: vi.fn(), listBrandLogos: vi.fn(), uploadLogo: vi.fn(), setDefaultBrandLogo: vi.fn(), deleteBrandLogo: vi.fn(), extractVisualStyle: vi.fn(),
+  getAIModels: vi.fn(), listBrandLogos: vi.fn(), uploadLogo: vi.fn(), setDefaultBrandLogo: vi.fn(), deleteBrandLogo: vi.fn(), extractVisualStyle: vi.fn(), analyzeWebsite: vi.fn(),
 } }));
 vi.mock("sonner", () => ({ toast: { success: mocks.success, error: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: vi.fn(), useSearchParams: vi.fn() }));
@@ -67,6 +67,68 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+const siteProfile = {
+  brandName: "Site Name", industry: "Dentistry", whatYouDo: "Gentle family dentistry in Pune.", targetAudience: "Families",
+  tones: ["Luxury"], keywords: ["Braces", "Whitening"], ctaPhrases: ["Book a free consultation"], primaryColor: "#00aa77",
+  sourceUrl: "https://acme.test", pageTitle: "Acme",
+};
+
+describe("BrandTab website import", () => {
+  const empty = { ...brand, brandName: "", industry: "", tagline: "", targetAudience: "", tones: ["Professional"], wordsToUse: [], ctaPhrases: [], primaryColor: "", systemPromptOverride: null };
+
+  it("fills only empty fields from the website, marks the form unsaved and never saves by itself", async () => {
+    vi.mocked(socialMediaApi.getBrandVoice).mockResolvedValueOnce(empty);
+    vi.mocked(socialMediaApi.analyzeWebsite).mockResolvedValue(siteProfile);
+    mount();
+    await ready();
+    change("Business name", "Typed Name");
+    change("Website", "acme.test");
+    fireEvent.click(screen.getByRole("button", { name: "Fill from website" }));
+    await screen.findByText(/Filled .* from your website\. Review, then save\./);
+    expect(socialMediaApi.analyzeWebsite).toHaveBeenCalledWith("org-a", "acme.test");
+    expect((screen.getByLabelText("Business name") as HTMLInputElement).value).toBe("Typed Name");
+    expect((screen.getByLabelText("Industry") as HTMLInputElement).value).toBe("Dentistry");
+    expect((screen.getByLabelText("What you do") as HTMLTextAreaElement).value).toBe("Gentle family dentistry in Pune.");
+    expect((screen.getByLabelText("Default call to action") as HTMLInputElement).value).toBe("Book a free consultation");
+    expect(socialMediaApi.saveBrandVoice).not.toHaveBeenCalled();
+    expect(disabled("Save brand profile")).toBe(false);
+    submit();
+    await waitFor(() => expect(socialMediaApi.saveBrandVoice).toHaveBeenCalledWith("org-a", expect.objectContaining({ brandName: "Typed Name", industry: "Dentistry", tones: ["Luxury"], primaryColor: "#00aa77" })));
+  });
+
+  it("shows the failure with a Try again action, keeps the draft, and recovers on retry", async () => {
+    vi.mocked(socialMediaApi.analyzeWebsite)
+      .mockRejectedValueOnce(Object.assign(new Error("x"), { response: { data: { detail: "That address can't be analysed. Use your public website." } } }))
+      .mockResolvedValueOnce(siteProfile);
+    mount();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Fill from website" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("public website");
+    expect((screen.getByLabelText("Business name") as HTMLInputElement).value).toBe("Acme");
+    expect(disabled("Save brand profile")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Your profile already covers what we found. Nothing was changed.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(socialMediaApi.analyzeWebsite).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables the action without an address and while reading", async () => {
+    vi.mocked(socialMediaApi.getBrandVoice).mockResolvedValueOnce({ ...brand, systemPromptOverride: null });
+    const pending = deferred<typeof siteProfile>();
+    vi.mocked(socialMediaApi.analyzeWebsite).mockReturnValueOnce(pending.promise);
+    mount();
+    await ready();
+    expect(disabled("Fill from website")).toBe(true);
+    change("Website", "acme.test");
+    fireEvent.click(screen.getByRole("button", { name: "Fill from website" }));
+    expect(((await screen.findByRole("button", { name: "Reading site…" })) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText("Business name").matches(":disabled")).toBe(true);
+    await act(async () => { pending.resolve(siteProfile); });
+    await screen.findByText("Your profile already covers what we found. Nothing was changed.");
+    expect(screen.getByRole("button", { name: "Fill from website" })).toBeTruthy();
+  });
+});
 
 describe("BrandTab", () => {
   it("fills the image style from an example image and saves it", async () => {

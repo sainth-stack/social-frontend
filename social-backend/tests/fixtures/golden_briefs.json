@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "purpose": "Fixed briefs for comparing image quality, cost and failures between the current and the new LLM-only image path. Judge by looking at the output; none of these assert on keywords.",
+  "brands": {
+    "pune_dental": {
+      "brandName": "Acme Dental", "industry": "Dentistry", "tagline": "Gentle family dentistry in Pune.",
+      "targetAudience": "Families in Pune", "tones": ["Friendly"], "wordsToUse": ["check-ups", "braces", "whitening"],
+      "wordsToAvoid": ["cheap", "painless guarantee"], "ctaPhrases": ["Book a free consultation"],
+      "website": "https://acme-dental.example", "primaryColor": "#0e7490"
+    },
+    "b2b_saas": {
+      "brandName": "Northstar", "industry": "Software", "tagline": "Launch planning workspace for product teams.",
+      "targetAudience": "Product leads and engineers", "tones": ["Professional"], "wordsToUse": ["launch plan", "release checklist"],
+      "wordsToAvoid": ["revolutionary"], "ctaPhrases": ["See the walkthrough"],
+      "website": "https://northstar.example", "primaryColor": "#4f46e5"
+    },
+    "neighbourhood_bakery": {
+      "brandName": "Crumb & Co", "industry": "Bakery", "tagline": "Sourdough and pastries baked every morning.",
+      "targetAudience": "Local neighbourhood customers", "tones": ["Casual"], "wordsToUse": ["sourdough", "croissant"],
+      "wordsToAvoid": [], "ctaPhrases": ["Visit us this weekend"],
+      "website": "", "primaryColor": "#b45309"
+    },
+    "boutique_fitness": {
+      "brandName": "Stride Studio", "industry": "Fitness", "tagline": "Small-group strength training.",
+      "targetAudience": "Busy professionals", "tones": ["Friendly", "Professional"], "wordsToUse": ["strength", "small group"],
+      "wordsToAvoid": ["shred", "burn"], "ctaPhrases": ["Try a free class"],
+      "website": "https://stride.example", "primaryColor": ""
+    },
+    "luxury_jeweller": {
+      "brandName": "Aurel", "industry": "Jewellery", "tagline": "Handmade gold and diamond pieces.",
+      "targetAudience": "Gift buyers and collectors", "tones": ["Luxury"], "wordsToUse": ["handmade", "heirloom"],
+      "wordsToAvoid": ["discount", "sale"], "ctaPhrases": ["Book a private viewing"],
+      "website": "https://aurel.example", "primaryColor": "#1c1917"
+    }
+  },
+  "briefs": [
+    { "id": "dental-tip", "brand": "pune_dental", "brief": "One simple habit that keeps children's teeth healthy between check-ups.", "textOnImage": false },
+    { "id": "dental-offer", "brand": "pune_dental", "brief": "Free first consultation this month for new families. Add a headline and the call to action on the image.", "textOnImage": true },
+    { "id": "dental-team", "brand": "pune_dental", "brief": "Introduce our new paediatric dentist and what a first visit feels like.", "textOnImage": false },
+    { "id": "dental-quote", "brand": "pune_dental", "brief": "A short reassurance for anxious patients: we go at your pace.", "textOnImage": false },
+    { "id": "saas-launch", "brand": "b2b_saas", "brief": "We launched release checklists. Show how a team tracks owners and handoffs in one place.", "textOnImage": false },
+    { "id": "saas-leadership", "brand": "b2b_saas", "brief": "Why most launch delays come from unclear handoffs, not slow engineering.", "textOnImage": false },
+    { "id": "saas-ad", "brand": "b2b_saas", "brief": "Promote the walkthrough for product leads. Put a short headline and the call to action on the image.", "textOnImage": true },
+    { "id": "saas-hiring", "brand": "b2b_saas", "brief": "We are hiring a senior designer to join our product team.", "textOnImage": false },
+    { "id": "bakery-opening", "brand": "neighbourhood_bakery", "brief": "Grand opening of our second shop this Saturday with free croissants for the first fifty visitors.", "textOnImage": false },
+    { "id": "bakery-product", "brand": "neighbourhood_bakery", "brief": "Our overnight sourdough is back in stock, baked fresh each morning.", "textOnImage": false },
+    { "id": "bakery-story", "brand": "neighbourhood_bakery", "brief": "Meet the baker who starts at 3am so the bread is warm by 7.", "textOnImage": false },
+    { "id": "bakery-event", "brand": "neighbourhood_bakery", "brief": "Sunday family baking morning for kids. Add the date and time as text on the image.", "textOnImage": true },
+    { "id": "fitness-class", "brand": "boutique_fitness", "brief": "A beginner-friendly strength class that teaches good form in a small group.", "textOnImage": false },
+    { "id": "fitness-tip", "brand": "boutique_fitness", "brief": "Three mistakes people make with their first deadlift, and how to avoid them.", "textOnImage": false },
+    { "id": "fitness-community", "brand": "boutique_fitness", "brief": "Celebrate the members who just completed our six-week strength programme.", "textOnImage": false },
+    { "id": "fitness-promo", "brand": "boutique_fitness", "brief": "Try a free class this week. Add a headline and the call to action on the image.", "textOnImage": true },
+    { "id": "jewel-product", "brand": "luxury_jeweller", "brief": "A handmade diamond pendant finished by our master setter.", "textOnImage": false },
+    { "id": "jewel-craft", "brand": "luxury_jeweller", "brief": "The hours of hand finishing behind every heirloom piece.", "textOnImage": false },
+    { "id": "jewel-gift", "brand": "luxury_jeweller", "brief": "Choosing a meaningful anniversary gift without the pressure.", "textOnImage": false },
+    { "id": "jewel-private", "brand": "luxury_jeweller", "brief": "Invite clients to a private viewing. Add a headline and the call to action on the image.", "textOnImage": true }
+  ],
+  "failureCases": [
+    { "id": "model-unavailable", "inject": "language model raises on art direction", "expect": "typed error naming the concept step, retry offered, no image charge" },
+    { "id": "malformed-json", "inject": "art direction returns text that is not JSON", "expect": "typed error, retry offered, no simplified prompt used" },
+    { "id": "image-provider-error", "inject": "image provider raises", "expect": "typed error naming the image step, retry offered, no silent provider switch" },
+    { "id": "blank-image", "inject": "provider returns an almost black image", "expect": "rejected before judging, retry offered" },
+    { "id": "qa-fail-after-retry", "inject": "judge flags the image twice", "expect": "error with retry, flagged image is not attached to the post" },
+    { "id": "website-unreadable", "inject": "website fetch fails or has too little text", "expect": "clear message, existing profile untouched, retry offered" }
+  ]
+}

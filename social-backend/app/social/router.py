@@ -65,8 +65,6 @@ from app.social.schemas import (
     GeneratePostResponse,
     GenerateVideoRequest,
     GenerateVideoResponse,
-    ImageConceptsRequest,
-    ImageConceptsResponse,
     MediaAssetListParams,
     MediaAssetListResponse,
     MediaAssetOut,
@@ -87,6 +85,8 @@ from app.social.schemas import (
     UploadLogoResponse,
     UploadVideoResponse,
     VisualStyleResponse,
+    WebsiteProfileRequest,
+    WebsiteProfileResponse,
 )
 from app.social.service import SocialMediaService
 from app.social.planner_router import router as planner_router
@@ -821,7 +821,6 @@ def generate_image(
             visual_treatment=payload.visualTreatment,
             concept_override=payload.concept.model_dump() if payload.concept else None,
             product_asset_id=payload.productAssetId or None,
-            style_preset=payload.stylePreset or "auto",
         )
     with selected_models(models), metering_scope(db, workspace["id"], user["id"], "image"):
         return SocialMediaService(db).generate_image(
@@ -836,16 +835,16 @@ def generate_image(
         )
 
 
-@router.post("/image-concepts", response_model=ImageConceptsResponse)
-def suggest_image_concepts(
-    payload: ImageConceptsRequest,
+@router.post("/brand-voice/website-profile")
+def analyze_brand_website(
+    payload: WebsiteProfileRequest,
     workspace: dict = Depends(require_workspace_access),
     db: Database = Depends(get_db),
     user: dict = Depends(get_current_user),
     models: ModelSelection = Depends(validate_model_selection),
-) -> ImageConceptsResponse:
-    with selected_models(models), metering_scope(db, workspace["id"], user["id"], "image-concepts"):
-        return SocialMediaService(db).suggest_image_concepts(workspace, user, payload)
+) -> WebsiteProfileResponse:
+    with selected_models(models), metering_scope(db, workspace["id"], user["id"], "brand-site"):
+        return SocialMediaService(db).analyze_website_profile(workspace, user, payload.url)
 
 
 @router.post("/brand-voice/visual-style", response_model=VisualStyleResponse)

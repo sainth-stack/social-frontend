@@ -704,11 +704,12 @@ function handle(path: string, method: string, params: Record<string, string>, bo
     const result: BrandVoiceTestResult = { platform: "linkedin", caption: `Demo example from ${text(body.brandName, brand.brandName)}: one clear idea, one practical step, and a conversation worth having. No AI provider was used.`, hashtags: ["Demo", "PracticalIdeas"], firstComment: "Demo question: what would you try first?" };
     return result;
   }
-  if (route === "brand-voice/visual-style" && verb === "POST") return { visualStyle: "Warm natural-light photography with soft shadows, earthy tones, and calm uncluttered compositions." };
-  if (route === "image-concepts" && verb === "POST") {
-    const topic = text(body.topic, "your post");
-    return { concepts: ["Real moment", "Close detail", "Bold graphic"].map((title, index) => ({ conceptType: "lifestyle", title, subject: `Demo concept ${index + 1} for ${topic}`, setting: "Bright everyday space", medium: index === 2 ? "Flat illustration" : "Natural photography", composition: "Clear subject with open space", lighting: "Soft daylight", palette: "Warm brand tones", mood: "Welcoming", avoid: [] })) };
+  if (route === "brand-voice/website-profile" && verb === "POST") {
+    textGenerations++;
+    const address = text(body.url, "example.com");
+    return { brandName: "Demo Business", industry: "Professional services", whatYouDo: "Demo profile. No website was read and no AI provider was used.", targetAudience: "Local customers", tones: ["Friendly"], keywords: ["Consultations", "Support"], ctaPhrases: ["Get in touch"], primaryColor: "", sourceUrl: address.includes("://") ? address : `https://${address}`, pageTitle: "Demo" };
   }
+  if (route === "brand-voice/visual-style" && verb === "POST") return { visualStyle: "Warm natural-light photography with soft shadows, earthy tones, and calm uncluttered compositions." };
   if (route === "brand-logos" && verb === "GET") return { items: logos };
   const logoMatch = /^brand-logos\/([^/]+)(\/default)?$/.exec(route);
   if (logoMatch && ((!logoMatch[2] && verb === "DELETE") || (logoMatch[2] && verb === "POST"))) {

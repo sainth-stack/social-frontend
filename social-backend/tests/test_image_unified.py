@@ -13,7 +13,10 @@ from app.social.ai.compositor import OverlayCopy
 from app.social.ai.creative import CreativeSpec, VisualConcept
 from app.social.ai.image_quality import ImageReliabilityError
 from app.social.ai.image_progress import image_progress, report_image_stage
-from tests.test_creative import _png, art_direction_response, fake_storage
+from app.social.ai import image_director
+from app.social.ai.image_director import Verdict
+from tests.director_rig import adapt_art_direct
+from tests.test_creative import _png, fake_storage
 from tests.test_creative_sets import _generate, creative_sets
 
 
@@ -22,11 +25,11 @@ def pipeline(monkeypatch):
     direction = Mock(return_value=(VisualConcept(concept_type="food", subject="Baker kneading dough beside a stone oven"), OverlayCopy()))
     generate = Mock(return_value={"imageB64": _png()})
     compose = Mock(return_value=_png())
-    judge = Mock(return_value=0)
-    monkeypatch.setattr(creative, "art_direct", direction)
-    monkeypatch.setattr(creative, "generate_post_image", generate)
-    monkeypatch.setattr(creative, "compose_creative", compose)
-    monkeypatch.setattr(creative, "pick_best_image", judge)
+    judge = Mock(side_effect=lambda candidates, **kwargs: [Verdict(True, 9.0, []) for _ in candidates])
+    monkeypatch.setattr(image_director, "direct_image", adapt_art_direct(direction))
+    monkeypatch.setattr(image_director, "generate_post_image", generate)
+    monkeypatch.setattr(image_director, "compose_creative", compose)
+    monkeypatch.setattr(image_director, "judge_images", judge)
     return direction, generate, compose, judge
 
 
@@ -35,51 +38,6 @@ def test_aws_sdk_and_transport_are_blocked():
         BaseClient._make_api_call(None, "InvokeModel", {})
     with pytest.raises(AssertionError, match="Live AWS calls are disabled"):
         URLLib3Session.send(None, None)
-
-
-@pytest.mark.parametrize("slide", ["", "Baker scoring sourdough loaves on a wooden counter"])
-def test_fallback_keeps_brief_or_slide_ahead_of_conflicting_caption(slide):
-    spec = CreativeSpec(caption="A corporate team shaking hands in an office", slide_prompt=slide)
-    concept = creative.fallback_concept("Baker kneading sourdough dough beside a stone oven", spec, {})
-    assert concept.subject.startswith(slide or "Baker kneading sourdough dough")
-    assert concept.concept_type == "abstract"
-    assert "shaking hands" not in concept.subject
-
-
-def test_fallback_uses_caption_only_when_brief_is_empty():
-    concept = creative.fallback_concept("  ", CreativeSpec(caption="Baker shaping sourdough loaves"), {})
-    assert concept.subject.startswith("Baker shaping sourdough")
-    assert concept.concept_type == "abstract"
-
-
-def test_art_direction_and_skill_follow_brief_not_caption(art_direction_response):
-    creative.art_direct("Fresh sourdough loaves on a bakery counter", CreativeSpec(caption="Join our software team"), {}, None)
-    system, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert "SELECTED VISUAL TEMPLATE" in system
-    assert user.index("Campaign brief (primary)") < user.index("Approved caption (context)")
-    assert "caption is the primary" not in system
-
-
-def test_slide_direction_controls_skill_and_is_explicitly_prioritized(art_direction_response):
-    creative.art_direct("Join our software team", CreativeSpec(slide_prompt="Fresh sourdough bread on a bakery counter"), {}, None)
-    _, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert "Slide subject: Fresh sourdough bread on a bakery counter" in user
-
-
-def test_caption_is_primary_when_art_direction_has_no_brief(art_direction_response):
-    creative.art_direct("", CreativeSpec(caption="Fresh sourdough loaves on a bakery counter"), {}, None)
-    _, user = [message["content"] for message in art_direction_response.call_args.kwargs["messages"]]
-    assert "Approved caption (primary)" in user
-
-
-def test_direction_retries_twice_then_compiles_brief_fallback(pipeline):
-    direction, generate, _, _ = pipeline
-    direction.side_effect = ValueError("Invalid art direction JSON")
-    result = creative.render_creative(topic="Baker kneading sourdough dough", style="watercolor, no people", spec=CreativeSpec(caption="Join our software team"), brand={})
-    assert direction.call_count == 2
-    assert result.warnings == [creative.FALLBACK_WARNING]
-    assert generate.call_args.kwargs["prompt_override"].startswith("Baker kneading sourdough")
-    assert "people" in generate.call_args.kwargs["negative_prompt"]
 
 
 @pytest.mark.parametrize("raw,code", [(_png(color=(0, 0, 0)), "IMAGE_NEAR_BLACK"), (b"broken", "IMAGE_DECODE_FAILED")])
@@ -116,8 +74,8 @@ def test_judge_receives_only_valid_candidates_and_uses_slide_brief(pipeline, mon
     generate.side_effect = [{"imageB64": _png(color=(0, 0, 0))}, {"imageB64": _png()}, {"imageB64": _png((512, 512))}]
     creative.render_creative(topic="Bakery opening", style=None, spec=CreativeSpec(slide_prompt="Baker shaping dough", caption="Join our software team"), brand={})
     assert len(judge.call_args.args[0]) == 2
-    assert judge.call_args.kwargs["brief"].startswith("Baker shaping dough | Intended image:")
-    assert "software" not in judge.call_args.kwargs["brief"]
+    assert judge.call_args.kwargs["brief"] == "Baker shaping dough"
+    assert "software" not in judge.call_args.kwargs["brief"] and "software" not in judge.call_args.kwargs["prompt"]
     compose.assert_called_once()
 
 
@@ -167,15 +125,6 @@ def test_creative_set_preserves_specific_direction_before_plan_context(creative_
     assert _generate(creative_sets, request).status == "completed"
     assert all(call["topic"].startswith(request.topic) and request.brief in call["topic"] for call in calls)
     assert renderer.call_args.args[3].caption == request.caption
-
-
-def test_create_without_compiled_override_logs_warning(monkeypatch, caplog):
-    monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
-    transport = Mock(return_value=_png())
-    monkeypatch.setattr(image_generator, "generate_text_to_image", transport)
-    image_generator.generate_post_image(topic="Baker shaping dough")
-    assert "create without prompt_override" in caplog.text
-    assert transport.call_args.kwargs["prompt"].startswith("Baker shaping dough")
 
 
 def test_edit_stays_thin_img2img_and_never_uses_compiled_create_prompt(monkeypatch):

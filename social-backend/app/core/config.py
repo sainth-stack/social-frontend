@@ -97,9 +97,6 @@ class Settings(BaseSettings):
         validation_alias="BEDROCK_IMAGE_REGION",
     )
     image_candidates: int = Field(default=2, ge=1, le=4, validation_alias="IMAGE_CANDIDATES")
-    # Creative pipeline version: "v1" (default, legacy monolith) | "v2" (LangGraph multi-agent)
-    image_pipeline_version: str = Field(default="v1", validation_alias="IMAGE_PIPELINE_VERSION")
-    image_scene_qa: bool = Field(default=False, validation_alias="IMAGE_SCENE_QA")
     bedrock_vision_model_id: str = Field(default="", validation_alias="BEDROCK_VISION_MODEL_ID")
     bedrock_image_services_region: str = Field(default="us-west-2", validation_alias="BEDROCK_IMAGE_SERVICES_REGION")
     gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY", repr=False)

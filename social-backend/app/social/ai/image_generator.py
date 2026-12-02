@@ -1,4 +1,4 @@
-"""AI image transport: Gemini Nano Banana 2.1 first, Bedrock Stability as fallback."""
+"""AI image transport: one provider per request (Gemini or Bedrock). A failure is raised, never retried on another provider."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _selected_image_model() -> str:
     return (current_models().image or "").strip()
 
 
-def _generate_with_fallback(
+def _generate_image(
     *,
     mode: ImageGenerationMode,
     prompt: str,
@@ -43,113 +43,48 @@ def _generate_with_fallback(
     quality: str,
     negative_prompt: Optional[str] = None,
     source_image_bytes: Optional[bytes] = None,
-) -> tuple[bytes, str, str, Optional[str]]:
-    """Return (image_bytes, provider, model_id, optional_user_warning)."""
+) -> tuple[bytes, str, str]:
+    """Return (image_bytes, provider, model_id). One provider is chosen; a failure is raised, never retried elsewhere."""
     from app.providers.llm.bedrock_image import _requested_bedrock_model
 
     selected = _selected_image_model()
-    gemini_requested = is_gemini_image_model(selected)
-    force_bedrock = bool(selected) and not gemini_requested
-    gemini_error: Optional[Exception] = None
-    user_warning: Optional[str] = None
-    gemini_model = ""
-    if gemini_requested and not gemini_image.configured():
-        raise ImageProviderError(
-            "IMAGE_NOT_CONFIGURED",
-            "GEMINI_API_KEY is not loaded in this process. Restart the API after updating .env.",
-        )
-    if not force_bedrock and gemini_image.configured():
-        try:
-            gemini_model = gemini_image._model_id()
-            if mode == "edit":
-                return (
-                    gemini_image.generate_image_variation(
-                        prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
-                    ),
-                    "gemini",
-                    gemini_model,
-                    None,
-                )
-            return (
-                gemini_image.generate_text_to_image(
-                    prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
-                ),
-                "gemini",
-                gemini_model,
-                None,
+    use_gemini = is_gemini_image_model(selected) or (not selected and gemini_image.configured())
+    if use_gemini:
+        if not gemini_image.configured():
+            raise ImageProviderError(
+                "IMAGE_NOT_CONFIGURED",
+                "GEMINI_API_KEY is not loaded in this process. Restart the API after updating .env.",
             )
-        except Exception as exc:
-            gemini_error = exc
-            if gemini_requested:
-                if bedrock_image_generation_configured():
-                    logger.warning(
-                        "Gemini image %s failed (%s: %s); Gemini was selected but falling back to "
-                        "Bedrock so the generation can still complete. Check GEMINI_API_KEY.",
-                        mode, type(exc).__name__, exc,
-                    )
-                    user_warning = (
-                        f"Selected image model {gemini_model or selected} was unavailable "
-                        f"({type(exc).__name__}); generated with Bedrock instead."
-                    )
-                    # fall through to Bedrock — do NOT raise here
-                else:
-                    logger.warning(
-                        "Gemini image %s failed (%s) and Bedrock is not configured; raising.",
-                        mode, type(exc).__name__,
-                    )
-                    raise
-            else:
-                logger.warning("Gemini image %s failed (%s); falling back to Bedrock", mode, type(exc).__name__)
-                if not bedrock_image_generation_configured():
-                    raise
-    elif not force_bedrock:
-        logger.warning("Gemini image skipped: GEMINI_API_KEY not loaded in this process; using Bedrock")
-        if gemini_requested:
-            user_warning = (
-                f"Selected image model {selected} requires GEMINI_API_KEY; "
-                "generated with Bedrock instead. Restart the API after updating .env."
-            )
-    bedrock_model = _requested_bedrock_model()
-    if mode == "edit":
-        return (
-            generate_image_variation(
+        model = gemini_image._model_id()
+        if mode == "edit":
+            image = gemini_image.generate_image_variation(
                 prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
-            ),
-            "bedrock",
-            bedrock_model,
-            user_warning,
+            )
+        else:
+            image = gemini_image.generate_text_to_image(
+                prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
+            )
+        return image, "gemini", model
+    if not bedrock_image_generation_configured():
+        raise ImageProviderError("IMAGE_NOT_CONFIGURED", "Bedrock image generation is not configured.")
+    model = _requested_bedrock_model()
+    if mode == "edit":
+        image = generate_image_variation(
+            prompt=prompt, source_image_bytes=source_image_bytes or b"", size=size, quality=quality,
         )
-    if gemini_error is not None and not bedrock_image_generation_configured():
-        raise gemini_error
-    return (
-        generate_text_to_image(
+    else:
+        image = generate_text_to_image(
             prompt=prompt, size=size, quality=quality, negative_prompt=negative_prompt,
-        ),
-        "bedrock",
-        bedrock_model,
-        user_warning,
-    )
-
-
-def _build_create_prompt(topic: str, style: Optional[str]) -> str:
-    parts = [
-        compact_context(topic, 600),
-        f"Style: {compact_context(style, 400)}" if style else "Medium: the photography or editorial illustration style that best fits this subject",
-        "Single clear focal subject, generic models rather than identifiable real people",
-        "No text, letters, numbers, logos or watermarks anywhere in the image",
-        "High detail, professional finish",
-    ]
-    return ". ".join(part.rstrip(". ") for part in parts if part) + "."
+        )
+    return image, "bedrock", model
 
 
 def _build_edit_prompt(topic: str, style: Optional[str]) -> str:
-    return (
-        "Refine this social marketing image with a premium commercial finish. "
-        f"Change: {compact_context(topic, 4000)}. "
-        f"Style: {compact_context(style or 'modern, minimal, professional, high-end lighting', 900)}. "
-        "Keep composition brand-safe. No watermarks, no garbled text."
-    )
-
+    parts = [f"Change: {compact_context(topic, 4000)}."]
+    if style:
+        parts.append(f"Style: {compact_context(style, 900)}.")
+    parts.append("Keep the rest of the image intact. No watermarks, no garbled text.")
+    return " ".join(parts)
 
 def _download_source_image(url: str) -> bytes:
     try:
@@ -206,7 +141,7 @@ def generate_post_image(
         if mode == "edit":
             prompt = _build_edit_prompt(topic, style)
             with metering_metadata(stage="image-generate", mode=mode, input_text=prompt, size=size, topic=topic):
-                image_bytes, provider, actual_model_id, fallback_warning = _generate_with_fallback(
+                image_bytes, provider, actual_model_id = _generate_image(
                     mode="edit",
                     prompt=prompt,
                     size=size,
@@ -214,11 +149,12 @@ def generate_post_image(
                     source_image_bytes=source_image_bytes,
                 )
         else:
-            if not prompt_override:
-                logger.warning(
-                    "generate_post_image create without prompt_override; use render_creative with a compiled prompt"
+            prompt = (prompt_override or "").strip()
+            if not prompt:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"code": "IMAGE_PROMPT_REQUIRED", "stage": "concept", "message": "An image prompt is required."},
                 )
-            prompt = prompt_override or _build_create_prompt(topic, style)
             with metering_metadata(
                 stage="image-generate",
                 mode=mode,
@@ -227,7 +163,7 @@ def generate_post_image(
                 size=size,
                 topic=topic,
             ):
-                image_bytes, provider, actual_model_id, fallback_warning = _generate_with_fallback(
+                image_bytes, provider, actual_model_id = _generate_image(
                     mode="create",
                     prompt=prompt,
                     size=size,
@@ -241,8 +177,6 @@ def generate_post_image(
             "provider": provider,
             "modelId": actual_model_id,
         }
-        if fallback_warning:
-            out["warning"] = fallback_warning
         if selected := _selected_image_model():
             out["requestedModelId"] = selected
         return out

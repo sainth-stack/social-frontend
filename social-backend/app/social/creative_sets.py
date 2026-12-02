@@ -155,11 +155,6 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
             "request_id": payload.requestId, "fingerprint": fingerprint,
             "request": payload.model_dump(mode="json"), "brand": brand, "logo_key": logo_key,
             "style": payload.style or settings.get("image_generation_style"),
-            "style_preset": (
-                payload.stylePreset
-                if payload.stylePreset and payload.stylePreset != "auto"
-                else brand.get("visual_style_preset") or "clean_professional"
-            ),
             "slides": slides, "platforms": platforms, "bases": {}, "items": [],
             "errors": [], "warnings": [], "status": "pending", "created_at": utcnow(), "updated_at": utcnow(),
         }
@@ -319,8 +314,6 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     slide_prompt=slide.get("imagePrompt") or "",
                     series_style=(row["recipes"].get(row["slides"][0]["id"]) or {}).get("series", "") if index > 1 else "",
                     concept_override=payload.concept.model_dump() if payload.concept and single else None,
-                    screenshot_asset_id=getattr(payload, "screenshotAssetId", None),
-                    style_preset=row.get("style_preset") or "clean_professional",
                 )
                 brief = payload.brief or ""
                 topic_text = payload.topic.strip()
@@ -333,12 +326,6 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     topic = brief
                 else:
                     topic = "\n\n".join(dict.fromkeys(value for value in (topic_text, brief) if value))
-                screenshot_bytes = None
-                if single and not base_bytes and getattr(payload, "screenshotAssetId", None):
-                    try:
-                        screenshot_bytes = service._load_product_image(workspace["id"], payload.screenshotAssetId)
-                    except HTTPException:
-                        screenshot_bytes = None
                 stage = "compose" if base else "provider"
                 if not base:
                     row["attempts"][slide_id] = {"state": "started", "code": "CREATIVE_PROVIDER_UNCERTAIN"}
@@ -355,8 +342,6 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                         workspace, topic, row["style"], spec, missing,
                         brand=brand, logo_bytes=logo, base_image=base_bytes, on_base_ready=save_base,
                         product_image=product if not base_bytes else None,
-                        user_prompt=user_prompt,
-                        screenshot_bytes=screenshot_bytes,
                     )
                 if variants and not row.get("image_prompt"):
                     user_scene = (payload.concept.subject.strip() if payload.concept else "") or (payload.topic or "").strip()
@@ -425,7 +410,10 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     exc_info=True,
                 )
                 if slide_id not in row["bases"] and slide_id in row["attempts"]:
-                    row["attempts"][slide_id] = {"state": "failed", "code": error["code"]}
+                    if getattr(exc, "retryable", False):
+                        row["attempts"].pop(slide_id, None)
+                    else:
+                        row["attempts"][slide_id] = {"state": "failed", "code": error["code"]}
                     persist()
                 errors.extend({"slideId": slide_id, "platform": platform, **error} for platform in missing)
         row["status"] = "completed" if len(completed) == len(slides) * len(platforms) else "partial" if row["items"] else "failed"

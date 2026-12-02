@@ -7,7 +7,6 @@ from uuid import uuid4
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field
-from app.social.ai.style_presets import IMAGE_STYLE_PRESET_PATTERN, STYLE_PRESET_PATTERN
 
 from app.social.models import (
     EmojiUsage,
@@ -261,7 +260,6 @@ class BrandVoiceOut(BaseModel):
     primaryColor: Optional[str] = None
     accentColor: Optional[str] = None
     visualStyle: str = ""
-    visualStylePreset: str = "clean_professional"
     updatedAt: Optional[str] = None
 
 
@@ -282,10 +280,7 @@ class BrandVoiceUpdateRequest(BaseModel):
     primaryColor: Optional[str] = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
     accentColor: Optional[str] = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
     visualStyle: Optional[str] = Field(default=None, max_length=600)
-    visualStylePreset: Optional[str] = Field(
-        default=None,
-        pattern=STYLE_PRESET_PATTERN,
-    )
+    visualStylePreset: Optional[str] = Field(default=None, max_length=40, deprecated=True)
 
 
 class UploadLogoResponse(BaseModel):
@@ -399,30 +394,28 @@ class GenerateImageRequest(BaseModel):
     concept: Optional[ImageConcept] = None
     productAssetId: Optional[str] = Field(default=None, max_length=64)
     userPrompt: Optional[str] = Field(default=None, max_length=8000)
-    screenshotAssetId: Optional[str] = Field(default=None, max_length=64)
-    stylePreset: Optional[str] = Field(
-        default=None,
-        pattern=IMAGE_STYLE_PRESET_PATTERN,
-    )
-
-
-class ImageConceptsRequest(BaseModel):
-    topic: str = Field(min_length=3, max_length=8000)
-    caption: Optional[str] = Field(default=None, max_length=8000)
-    brief: Optional[str] = Field(default=None, max_length=8000)
-    style: Optional[str] = Field(default=None, max_length=1000)
-    format: Optional[str] = Field(default=None, pattern=r"^(post|banner|story|carousel|quote|product)$")
-    platform: Optional[SocialPlatform] = None
-    useBrand: bool = True
-    productPhoto: bool = False
-
-
-class ImageConceptsResponse(BaseModel):
-    concepts: List[ImageConcept] = Field(default_factory=list)
+    stylePreset: Optional[str] = Field(default=None, max_length=40, deprecated=True)
 
 
 class VisualStyleResponse(BaseModel):
     visualStyle: str
+
+
+class WebsiteProfileRequest(BaseModel):
+    url: str = Field(min_length=3, max_length=2048)
+
+
+class WebsiteProfileResponse(BaseModel):
+    brandName: str = ""
+    industry: str = ""
+    whatYouDo: str = ""
+    targetAudience: str = ""
+    tones: List[str] = Field(default_factory=list)
+    keywords: List[str] = Field(default_factory=list)
+    ctaPhrases: List[str] = Field(default_factory=list)
+    primaryColor: str = ""
+    sourceUrl: str = ""
+    pageTitle: str = ""
 
 
 class GenerateImageResponse(BaseModel):

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CreativeSetItem, StoredSlide } from "@/types/social-media.types";
-import { approvedCaptionContext, copyFingerprint, carouselReady, creativeMedia, creativeResultMessage, mergeCreativeItems } from "./studioCreative";
+import { approvedCaptionContext, copyFingerprint, carouselReady, creativeMedia, creativeResultError, creativeResultMessage, creativeStepLabel, mergeCreativeItems } from "./studioCreative";
 
 const slides: StoredSlide[] = ["one", "two", "three"].map((id) => ({ id, headline: id, body: "Copy", imagePrompt: "Artwork" }));
 const item = (slideId: string, platform: "linkedin" | "instagram" = "linkedin"): CreativeSetItem => ({ slideId, platform, imageUrl: `https://example.test/${platform}/${slideId}.jpg`, assetId: `${platform}-${slideId}`, blobKey: `social/studio/${platform}/${slideId}.jpg`, width: 1080, height: platform === "instagram" ? 1350 : 1080, mimeType: "image/jpeg" });
@@ -55,5 +55,31 @@ describe("coordinated creative exports", () => {
     expect(creativeResultMessage({ ...result, status: "processing" })).toContain("still processing");
     expect(creativeResultMessage({ ...result, status: "completed", warnings: ["Layout warning"] })).toBe("Layout warning");
     expect(creativeResultMessage({ ...result, status: "failed", errors: [{ code: "IMAGE_NOT_CONFIGURED", message: "AI image generation is not configured.", slideId: "single", platform: "linkedin" }] })).toContain("not configured");
+  });
+
+  it("names the failed step in plain language and shows only the model's message", () => {
+    const base = { creativeSetId: "set", status: "failed", items: [], warnings: [] };
+    const failure = (stage: string, message = "Please try again.") => ({ ...base, errors: [{ code: "X", stage, message, slideId: "single", platform: "linkedin" }] });
+    expect(creativeResultError(failure("concept", "We couldn't plan the image. Please try again."))).toEqual({ step: "planning the image", message: "We couldn't plan the image. Please try again." });
+    expect(creativeResultError(failure("review"))?.step).toBe("checking the image");
+    expect(creativeResultError(failure("provider"))?.step).toBe("creating the image");
+    expect(creativeResultError(failure("export_upload"))?.step).toBe("preparing the image");
+    expect(creativeResultError(failure("something_new"))?.step).toBe("creating the image");
+    expect(creativeResultMessage(failure("review", "The image didn't match your brief. Please try again."))).toBe("The image didn't match your brief. Please try again.");
+    expect(creativeResultMessage(failure("review"))).not.toMatch(/Regenerate/);
+  });
+
+  it("reports no error for processing, completed and error-free sets", () => {
+    const base = { creativeSetId: "set", items: [], warnings: [], errors: [{ code: "X", stage: "review", message: "m" }] };
+    expect(creativeResultError({ ...base, status: "processing" })).toBeNull();
+    expect(creativeResultError({ ...base, status: "completed" })).toBeNull();
+    expect(creativeResultError({ ...base, status: "failed", errors: [] })).toBeNull();
+    expect(creativeResultError({ ...base, status: "partial" })?.message).toBe("m");
+    expect(creativeResultError({ ...base, status: "failed", errors: [{ code: "X", message: "  " }] })?.message).toMatch(/try again/i);
+  });
+
+  it("falls back to a safe step label", () => {
+    expect(creativeStepLabel(undefined)).toBe("creating the image");
+    expect(creativeStepLabel(null)).toBe("creating the image");
   });
 });

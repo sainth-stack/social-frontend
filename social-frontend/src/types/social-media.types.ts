@@ -208,7 +208,6 @@ export type GenerationOptions = {
   variationsWanted?: 1 | 2 | 3;
   artDirection?: string;
   imageType?: string;
-  stylePreset?: import("@/data/visual-style-presets").VisualStylePresetId;
   cta?: string;
   visualFormat?: "auto" | CreativeFormat;
   headlineOnImage?: boolean;
@@ -240,12 +239,24 @@ export type BrandVoice = {
   primaryColor?: string | null;
   accentColor?: string | null;
   visualStyle?: string | null;
-  visualStylePreset?: import("@/data/visual-style-presets").VisualStylePresetId | null;
   updatedAt: string | null;
 };
 
 export type BrandVoicePayload = Omit<BrandVoice, "id" | "orgId" | "updatedAt" | "logoUrl"> & {
   logoUrl?: string | null;
+};
+
+export type WebsiteProfile = {
+  brandName: string;
+  industry: string;
+  whatYouDo: string;
+  targetAudience: string;
+  tones: string[];
+  keywords: string[];
+  ctaPhrases: string[];
+  primaryColor: string;
+  sourceUrl: string;
+  pageTitle: string;
 };
 
 export type CreativeFormat = "post" | "banner" | "story" | "carousel" | "quote" | "product";
@@ -286,7 +297,6 @@ export type GenerateImagePayload = {
   productAssetId?: string | null;
   userPrompt?: string;
   screenshotAssetId?: string | null;
-  stylePreset?: import("@/data/visual-style-presets").VisualStylePresetId | "auto";
 };
 
 export type ImageConcept = {
@@ -301,17 +311,6 @@ export type ImageConcept = {
   mood?: string;
   avoid?: string[];
   sceneFromBrief?: boolean;
-};
-
-export type ImageConceptsPayload = {
-  topic: string;
-  caption?: string;
-  brief?: string;
-  style?: string;
-  format?: CreativeFormat;
-  platform?: SocialPlatform;
-  useBrand?: boolean;
-  productPhoto?: boolean;
 };
 
 export type GenerateImageResult = {

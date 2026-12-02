@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { authApi } from "@/api/endpoints/auth.api";
 import { loginSuccess } from "@/features/auth/authSlice";
 import { mapMeResponseToUser } from "@/lib/auth/mapUser";
-import { getHomeRoute } from "@/lib/auth/users";
+import { getHomeRoute, resolvePostLoginPath } from "@/lib/auth/users";
 import { useAppDispatch } from "@/store/hooks";
 
 function GoogleCallbackInner() {
@@ -40,7 +40,14 @@ function GoogleCallbackInner() {
         if (cancelled) return;
         const user = mapMeResponseToUser(me);
         dispatch(loginSuccess({ user, accessToken: token }));
-        router.replace(getHomeRoute(user));
+        const redirect = searchParams.get("redirect");
+        const isNew = searchParams.get("new") === "1";
+        const home = user.isPlatformAdmin
+          ? getHomeRoute(user)
+          : isNew
+            ? "/dashboard/onboarding"
+            : getHomeRoute(user);
+        router.replace(redirect ? resolvePostLoginPath(user, redirect) : home);
       } catch {
         if (cancelled) return;
         toast.error("Could not complete Google sign-in");

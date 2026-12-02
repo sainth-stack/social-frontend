@@ -99,6 +99,13 @@ def create_app() -> FastAPI:
         except Exception as exc:
             print(f"[bootstrap] platform admin seed failed (non-fatal): {exc}")
 
+        from app.auth.google import google_oauth_configured
+
+        print(
+            "[auth] Google sign-in:",
+            "enabled" if google_oauth_configured() else "disabled (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)",
+        )
+
     app.include_router(auth_router, prefix=settings.api_v1_prefix)
     app.include_router(workspaces_router, prefix=settings.api_v1_prefix)
     app.include_router(plans_router, prefix=settings.api_v1_prefix)

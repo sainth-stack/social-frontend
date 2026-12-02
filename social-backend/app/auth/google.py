@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import logging
 import secrets
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
+
+from dotenv import dotenv_values
 
 import httpx
 from fastapi import HTTPException, status
@@ -21,10 +25,38 @@ logger = logging.getLogger(__name__)
 
 GOOGLE_AUTH_STATE_TTL = 600
 GOOGLE_AUTH_STATE_PREFIX = "google_auth_state:"
+_ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+
+
+@lru_cache(maxsize=1)
+def _dotenv_google() -> dict[str, str]:
+    if not _ENV_PATH.is_file():
+        return {}
+    raw = dotenv_values(_ENV_PATH)
+    return {
+        key: value.strip()
+        for key, value in raw.items()
+        if key and isinstance(value, str) and value.strip()
+    }
+
+
+def _google_client_id() -> str:
+    return (settings.google_client_id or _dotenv_google().get("GOOGLE_CLIENT_ID") or "").strip()
+
+
+def _google_client_secret() -> str:
+    return (settings.google_client_secret or _dotenv_google().get("GOOGLE_CLIENT_SECRET") or "").strip()
+
+
+def _google_redirect_uri() -> str:
+    file_uri = (_dotenv_google().get("GOOGLE_REDIRECT_URI") or "").strip()
+    if settings.google_client_id and settings.google_client_secret:
+        return settings.resolved_google_redirect_uri
+    return file_uri or settings.resolved_google_redirect_uri
 
 
 def google_oauth_configured() -> bool:
-    return bool(settings.google_client_id and settings.google_client_secret)
+    return bool(_google_client_id() and _google_client_secret())
 
 
 def build_google_auth_url() -> str:
@@ -36,9 +68,10 @@ def build_google_auth_url() -> str:
     state = secrets.token_urlsafe(24)
     redis = get_redis_client()
     redis.setex(f"{GOOGLE_AUTH_STATE_PREFIX}{state}", GOOGLE_AUTH_STATE_TTL, "1")
+    redirect_uri = _google_redirect_uri()
     params = {
-        "client_id": settings.google_client_id,
-        "redirect_uri": settings.resolved_google_redirect_uri,
+        "client_id": _google_client_id(),
+        "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": "openid email profile",
         "state": state,
@@ -71,9 +104,9 @@ def exchange_google_code(code: str) -> dict[str, Any]:
                 "https://oauth2.googleapis.com/token",
                 data={
                     "code": code,
-                    "client_id": settings.google_client_id,
-                    "client_secret": settings.google_client_secret,
-                    "redirect_uri": settings.resolved_google_redirect_uri,
+                    "client_id": _google_client_id(),
+                    "client_secret": _google_client_secret(),
+                    "redirect_uri": _google_redirect_uri(),
                     "grant_type": "authorization_code",
                 },
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -90,7 +123,7 @@ def exchange_google_code(code: str) -> dict[str, Any]:
                     "Google token exchange failed: %s %s (redirect_uri=%s)",
                     err_code,
                     err_desc,
-                    settings.resolved_google_redirect_uri,
+                    _google_redirect_uri(),
                 )
                 if err_code == "redirect_uri_mismatch":
                     raise HTTPException(
@@ -99,7 +132,7 @@ def exchange_google_code(code: str) -> dict[str, Any]:
                             "Google redirect URI mismatch. Add this exact URL under "
                             "Google Cloud Console → APIs & Services → Credentials → "
                             "OAuth client → Authorized redirect URIs: "
-                            f"{settings.resolved_google_redirect_uri}"
+                            f"{_google_redirect_uri()}"
                         ),
                     )
                 raise HTTPException(
@@ -132,7 +165,7 @@ def exchange_google_code(code: str) -> dict[str, Any]:
         ) from exc
 
 
-def find_or_create_google_user(db: Database, profile: dict[str, Any]) -> dict:
+def find_or_create_google_user(db: Database, profile: dict[str, Any]) -> tuple[dict, bool]:
     google_id = str(profile.get("sub") or "").strip()
     email = str(profile.get("email") or "").lower().strip()
     full_name = (profile.get("name") or profile.get("given_name") or "").strip() or None
@@ -164,7 +197,7 @@ def find_or_create_google_user(db: Database, profile: dict[str, Any]) -> dict:
             updates["updated_at"] = utcnow()
             db["users"].update_one({"id": user["id"]}, {"$set": updates})
             user = db["users"].find_one({"id": user["id"]})
-        return user
+        return user, False
 
     now = utcnow()
     user_id = new_id()
@@ -206,12 +239,12 @@ def find_or_create_google_user(db: Database, profile: dict[str, Any]) -> dict:
             "created_at": now,
         }
     )
-    return user
+    return user, True
 
 
-def complete_google_sign_in(db: Database, code: str, state: str) -> tuple[dict, str]:
+def complete_google_sign_in(db: Database, code: str, state: str) -> tuple[dict, str, bool]:
     verify_google_state(state)
     profile = exchange_google_code(code)
-    user = find_or_create_google_user(db, profile)
+    user, created = find_or_create_google_user(db, profile)
     token = issue_token_for_user(user)
-    return user, token
+    return user, token, created

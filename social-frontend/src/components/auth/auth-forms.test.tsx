@@ -19,9 +19,19 @@ const mocks = vi.hoisted(() => ({
   router: { replace: vi.fn(), prefetch: vi.fn() },
   params: new URLSearchParams(),
   login: vi.fn(), register: vi.fn(), me: vi.fn(), prefetchHome: vi.fn(), success: vi.fn(),
+  getGoogleAuthStatus: vi.fn(),
+  getGoogleAuthUrl: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => mocks.router, useSearchParams: () => mocks.params }));
-vi.mock("@/api/endpoints/auth.api", () => ({ authApi: { login: mocks.login, register: mocks.register, me: mocks.me } }));
+vi.mock("@/api/endpoints/auth.api", () => ({
+  authApi: {
+    login: mocks.login,
+    register: mocks.register,
+    me: mocks.me,
+    getGoogleAuthStatus: mocks.getGoogleAuthStatus,
+    getGoogleAuthUrl: mocks.getGoogleAuthUrl,
+  },
+}));
 vi.mock("@/lib/dashboard-cache", () => ({ prefetchDashboardHome: mocks.prefetchHome }));
 vi.mock("sonner", () => ({ toast: { success: mocks.success } }));
 vi.mock("@/components/auth/AuthCardShell", () => ({ default: ({ title, subtitle, footer, children }: { title: string; subtitle: string; footer: ReactNode; children: ReactNode }) => <main><h1>{title}</h1><p>{subtitle}</p>{children}<footer>{footer}</footer></main> }));
@@ -68,6 +78,8 @@ beforeEach(() => {
   mocks.params = new URLSearchParams();
   mocks.login.mockReset().mockResolvedValue(session);
   mocks.register.mockReset().mockResolvedValue(registered);
+  mocks.getGoogleAuthStatus.mockReset().mockResolvedValue({ enabled: false });
+  mocks.getGoogleAuthUrl.mockReset();
   window.localStorage.clear();
 });
 

@@ -144,8 +144,9 @@ def google_auth_callback(
             url=f"{frontend}/auth/google/callback?error={quote('Google sign-in was cancelled')}"
         )
     try:
-        _, token = complete_google_sign_in(db, code, state)
-        return RedirectResponse(url=f"{frontend}/auth/google/callback?token={token}")
+        _, token, created = complete_google_sign_in(db, code, state)
+        suffix = "&new=1" if created else ""
+        return RedirectResponse(url=f"{frontend}/auth/google/callback?token={token}{suffix}")
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, str) else "Google sign-in failed"
         return RedirectResponse(url=f"{frontend}/auth/google/callback?error={quote(detail)}")

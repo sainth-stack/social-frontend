@@ -1,10 +1,11 @@
-import { APP_URL, MARKETING_URL, PRIVACY_URL, TERMS_URL } from "@/content/public-urls";
+import { APP_URL, CONTACT_URL, MARKETING_URL, PRIVACY_URL, TERMS_URL } from "@/content/public-urls";
 
 export const SITE_URL = MARKETING_URL;
 export { APP_URL, PRIVACY_URL, TERMS_URL };
 export const SIGNUP_URL = `${APP_URL}/register`;
 export const LOGIN_URL = `${APP_URL}/login`;
 export const CONTACT_SALES_URL = "/contact";
+export { CONTACT_URL };
 
 export const seo = {
   title: "EarnedVoice: Plan, Create and Publish Social Content",
@@ -47,6 +48,7 @@ export const navLinks = [
   { label: "Features", href: "/features" },
   { label: "How it works", href: "/#how-it-works" },
   { label: "Pricing", href: "/pricing" },
+  { label: "Contact", href: "/contact" },
 ];
 
 export type Plan = {

@@ -108,9 +108,16 @@ function outcome(item: RunItem): ScheduleOutcome {
 }
 
 export function handlePlannerMock(path: string, method: string, params: Record<string, string>, body: Record<string, unknown>): unknown | undefined {
-  const match = /^\/api\/v1\/workspaces\/mock-workspace\/social\/content-plan\/(slots\/preview|runs(?:\/.*)?)$/.exec(path);
+  const match = /^\/api\/v1\/workspaces\/mock-workspace\/social\/content-plan\/(brief\/suggest|slots\/preview|runs(?:\/.*)?)$/.exec(path);
   if (!match) return undefined;
   const route = match[1];
+  if (route === "brief/suggest" && method === "POST") {
+    return {
+      brief: "Demo brief from brand voice: recap what your audience learned recently, then preview a useful follow-up topic for each channel.",
+      suggestedTone: "Friendly",
+      publishedCount: 2,
+    };
+  }
   if (route === "slots/preview" && method === "POST") return preview(body as unknown as PlannerSelection);
   if (route === "runs") {
     if (method === "POST") return create(body as unknown as RunCreate);

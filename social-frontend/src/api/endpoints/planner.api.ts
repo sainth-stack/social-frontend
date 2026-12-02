@@ -5,7 +5,20 @@ const base = (workspaceId: string) => `/api/v1/workspaces/${encodeURIComponent(w
 const run = (workspaceId: string, runId: string) => `${base(workspaceId)}/runs/${encodeURIComponent(runId)}`;
 const item = (workspaceId: string, runId: string, itemId: string) => `${run(workspaceId, runId)}/items/${encodeURIComponent(itemId)}`;
 
+export type PlannerBriefSuggestion = {
+  brief: string;
+  suggestedTone: "Professional" | "Friendly" | "Bold" | "Playful" | "Inspiring";
+  publishedCount: number;
+};
+
 export const plannerApi = {
+  async suggestBrief(workspaceId: string, signal?: AbortSignal): Promise<PlannerBriefSuggestion> {
+    return (await apiClient.post<PlannerBriefSuggestion>(
+      `${base(workspaceId)}/brief/suggest`,
+      {},
+      signal ? { signal } : undefined,
+    )).data;
+  },
   async previewSlots(workspaceId: string, payload: PlannerSelection): Promise<SlotPreview> {
     return (await apiClient.post<SlotPreview>(`${base(workspaceId)}/slots/preview`, payload)).data;
   },

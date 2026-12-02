@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>LaunchCut · 30-second launch video</title>
+<script src="assets/gsap.min.js"></script>
+<style>
+/* Brand values from launchcut-landing/index.html :root (light theme). */
+@font-face { font-family: "Archivo"; src: url("assets/fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+
+:root {
+  --paper: #F5F6F8; --ink: #1B1F3B; --ink-2: #4A4F6A; --line: #D5D8E2; --card: #FFFFFF;
+  --hook: #8C8CE8; --before: #2EB5A8; --product: #F2A33A; --ask: #E36D9A; --cta: #F2A33A;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Archivo", sans-serif; }
+#root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
+
+.scene { position: absolute; left: 120px; right: 120px; top: 90px; height: 660px; }
+.cond { font-weight: 800; font-stretch: 68%; letter-spacing: -0.015em; line-height: 0.95; }
+
+/* 1 Hook */
+.hook { position: absolute; left: 0; top: 170px; }
+.hook div { font-size: 176px; }
+
+/* 2 Before: a feed of near-identical launch posts */
+.feedwin { position: absolute; left: 330px; width: 1020px; top: 0; height: 660px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 90px, #000 570px, transparent 660px);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 90px, #000 570px, transparent 660px); }
+.feed { position: absolute; left: 0; right: 0; top: 0; }
+.post { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 30px 36px; margin-bottom: 22px; display: flex; gap: 26px; }
+.post .av { flex: none; width: 64px; height: 64px; border-radius: 50%; background: var(--line); }
+.post .body { flex: 1; }
+.post .who { width: 220px; height: 18px; border-radius: 9px; background: var(--line); margin: 6px 0 18px; }
+.post p { margin: 0; font-size: 34px; line-height: 1.35; font-stretch: 100%; }
+.post .link { display: inline-block; margin-top: 14px; font-size: 28px; color: var(--ink-2); border: 2px solid var(--line); border-radius: 10px; padding: 4px 14px; }
+.post .meta { margin-top: 16px; font-size: 26px; color: var(--ink-2); }
+.post.mine { border-color: var(--ink); }
+.post.mine .meta b { background: var(--ask); color: var(--ink); border-radius: 8px; padding: 3px 12px; font-weight: 700; }
+
+/* 3a Send your link */
+#s3a-h { top: 130px; } #s3a-f { top: 330px; }
+.h2 { font-size: 120px; position: absolute; left: 0; top: 40px; }
+.field { position: absolute; left: 0; top: 260px; width: 1680px; height: 150px; display: flex; gap: 22px; }
+.input { flex: 1; background: var(--card); border: 3px solid var(--ink); border-radius: 18px; display: flex; align-items: center; padding: 0 44px;
+  font-size: 64px; font-stretch: 100%; font-weight: 500; }
+.input .c { opacity: 0; }
+.input .caret { width: 4px; height: 70px; background: var(--ink); margin-left: 6px; }
+.send { flex: none; width: 300px; border-radius: 18px; background: var(--cta); display: flex; align-items: center; justify-content: center;
+  font-size: 56px; font-weight: 800; font-stretch: 75%; }
+
+/* 3b The cut */
+.bigtrack { position: absolute; left: 0; top: 270px; width: 1680px; height: 170px; }
+.bigtrack .clipbox { position: absolute; top: 0; height: 130px; border-radius: 14px; padding: 0 24px; display: flex; align-items: center;
+  font-size: 50px; font-weight: 800; font-stretch: 75%; color: #1B1F3B; transform-origin: left center; }
+.bigtrack .t { position: absolute; top: 146px; font-size: 30px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* 3c Delivery */
+.list { position: absolute; left: 0; top: 250px; margin: 0; padding: 0; list-style: none; }
+.list li { font-size: 64px; font-stretch: 100%; font-weight: 600; padding: 0 0 34px 92px; position: relative; }
+.list li i { position: absolute; left: 0; top: 10px; width: 58px; height: 58px; border-radius: 50%; background: var(--product); }
+.list li i::after { content: ""; position: absolute; left: 17px; top: 14px; width: 22px; height: 12px;
+  border-left: 5px solid var(--ink); border-bottom: 5px solid var(--ink); transform: rotate(-45deg); }
+
+/* 4 The ask */
+.ask { position: absolute; left: 0; top: 130px; }
+.mark { display: flex; align-items: center; gap: 40px; font-size: 250px; }
+.mark i { flex: none; width: 150px; height: 150px; background: var(--cta); clip-path: polygon(0 0, 100% 0, 100% 62%, 62% 100%, 0 100%); }
+.price { margin-top: 30px; display: flex; align-items: baseline; gap: 40px; }
+.price b { font-size: 150px; font-weight: 800; font-stretch: 68%; }
+.price span { font-size: 48px; color: var(--ink-2); font-stretch: 100%; }
+
+/* Captions */
+.caprow { position: absolute; left: 0; right: 0; top: 784px; height: 90px; text-align: center; }
+.cap { position: absolute; left: 0; right: 0; top: 0; text-align: center; }
+.cap span { display: inline-block; background: var(--ink); color: var(--paper); font-size: 40px; font-weight: 600; font-stretch: 100%;
+  line-height: 1.3; padding: 14px 32px; border-radius: 14px; }
+
+/* Persistent 30-second strip */
+.strip { position: absolute; left: 120px; right: 120px; top: 918px; height: 120px; }
+.ruler { position: relative; height: 34px; }
+.ruler span { position: absolute; top: 0; font-size: 24px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.segs { position: relative; height: 36px; }
+.seg { position: absolute; top: 0; height: 36px; border-radius: 8px; opacity: 0.4; }
+.seg em { position: absolute; left: 12px; top: 3px; font-style: normal; font-size: 24px; font-weight: 700; color: #1B1F3B; white-space: nowrap; }
+.ph { position: absolute; z-index: 1; left: 0; top: 24px; width: 4px; height: 64px; margin-left: -2px; background: var(--ink); border-radius: 2px; }
+.ph .glow { position: absolute; left: -10px; top: -6px; width: 24px; height: 76px; border-radius: 12px; background: var(--product); opacity: 0.2; z-index: -1; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="launchcut" data-start="0" data-width="1920" data-height="1080" data-duration="30">
+
+  <!-- 1 Hook 0-4 -->
+  <section id="s1" class="scene clip" data-start="0" data-duration="4" data-track-index="1">
+    <div class="hook cond"><div id="h1a">Building got easy.</div><div id="h1b">Getting seen didn't.</div></div>
+  </section>
+
+  <!-- 2 Before 4-9 -->
+  <section id="s2" class="scene clip" data-start="4" data-duration="4.96" data-track-index="1">
+    <div class="feedwin"><div class="feed" id="feed" data-layout-allow-overflow>
+      <div class="post"><div class="av"></div><div class="body"><div class="who"></div><p>Just shipped my first SaaS. Feedback welcome!</p><span class="link">link in comments</span><div class="meta">0 replies</div></div></div>
+      <div class="post"><div class="av"></div><div class="body"><div class="who"></div><p>Built this in a weekend with AI. Here it is:</p><span class="link">another-app.example</span><div class="meta">0 replies</div></div></div>
+      <div class="post mine"><div class="av"></div><div class="body"><div class="who"></div><p>We just launched! Would love your thoughts.</p><span class="link">your-product.example</span><div class="meta"><b>0 replies</b></div></div></div>
+      <div class="post"><div class="av"></div><div class="body"><div class="who"></div><p>Day 1 of building in public. Launch is live.</p><span class="link">one-more-app.example</span><div class="meta">0 replies</div></div></div>
+      <div class="post"><div class="av"></div><div class="body"><div class="who"></div><p>Finally live after 3 weekends. Link below.</p><span class="link">side-project.example</span><div class="meta">0 replies</div></div></div>
+    </div></div>
+  </section>
+
+  <!-- 3a Send your link 8.96-13 -->
+  <section id="s3a" class="scene clip" data-start="8.96" data-duration="4.04" data-track-index="1">
+    <div class="h2 cond" id="s3a-h">Send your link</div>
+    <div class="field" id="s3a-f">
+      <div class="input"><span id="url"></span><span class="caret" id="caret"></span></div>
+      <div class="send" id="send">Send</div>
+    </div>
+  </section>
+
+  <!-- 3b The cut 13-18.5 -->
+  <section id="s3b" class="scene clip" data-start="13" data-duration="5.5" data-track-index="1">
+    <div class="h2 cond" id="s3b-h">How your 30 seconds are cut</div>
+    <div class="bigtrack" id="big"></div>
+  </section>
+
+  <!-- 3c Delivery 18.5-24 -->
+  <section id="s3c" class="scene clip" data-start="18.5" data-duration="5.7" data-track-index="1">
+    <div class="h2 cond" id="s3c-h">By hour 48</div>
+    <ul class="list">
+      <li id="d1"><i></i>A 30-second video, 1920 × 1080 MP4</li>
+      <li id="d2"><i></i>Voiceover, music and burned-in captions</li>
+      <li id="d3"><i></i>Post copy for X, LinkedIn and Product Hunt</li>
+    </ul>
+  </section>
+
+  <!-- 4 The ask 24.2-30 -->
+  <section id="s4" class="scene clip" data-start="24.2" data-duration="5.8" data-track-index="1">
+    <div class="ask">
+      <div class="mark cond" id="logo"><i></i>LaunchCut</div>
+      <div class="price" id="price"><b>$149</b><span>One payment. One round of changes included.</span></div>
+    </div>
+  </section>
+
+  <!-- Captions (match the voiceover) -->
+  <div class="caprow">
+    <div class="cap clip" id="cap-1" data-start="0.4" data-duration="2.83" data-track-index="2"><span>You built it in a weekend. So did everyone else.</span></div>
+    <div class="cap clip" id="cap-2" data-start="4.6" data-duration="2.51" data-track-index="2"><span>And a link with a paragraph gets scrolled past.</span></div>
+    <div class="cap clip" id="cap-3" data-start="9.4" data-duration="1.5" data-track-index="2"><span>Send LaunchCut your link.</span></div>
+    <div class="cap clip" id="cap-4" data-start="13.3" data-duration="3.0" data-track-index="2"><span>Within 48 hours, you get a 30-second video,</span></div>
+    <div class="cap clip" id="cap-5" data-start="16.3" data-duration="1.8" data-track-index="2"><span>cut from your real product.</span></div>
+    <div class="cap clip" id="cap-6" data-start="18.9" data-duration="3.88" data-track-index="2"><span>Voiceover, music and captions, plus the post copy to share it.</span></div>
+    <div class="cap clip" id="cap-7" data-start="24.5" data-duration="2.75" data-track-index="2"><span>One video. A hundred and forty-nine dollars.</span></div>
+  </div>
+
+  <!-- Persistent 30-second strip -->
+  <div class="strip">
+    <div class="ruler" id="ruler"></div>
+    <div class="segs" id="segs"></div>
+    <div class="ph" id="ph"><div class="glow" id="glow"></div></div>
+  </div>
+
+  <audio id="vo" data-start="0" data-duration="30" data-track-index="3" data-volume="1" src="assets/vo.wav"></audio>
+  <audio id="bed" data-start="0" data-duration="30" data-track-index="10" data-volume="1" src="assets/music-bed.wav"></audio>
+  <audio id="sfx-hook" data-start="0.15" data-duration="0.2" data-track-index="11" data-volume="0.55" src="assets/sfx/impactSoft_medium_001.ogg"></audio>
+  <audio id="sfx-k1" data-start="10.0" data-duration="0.15" data-track-index="12" data-volume="0.35" src="assets/sfx/keypress-003.wav"></audio>
+  <audio id="sfx-k2" data-start="10.3" data-duration="0.15" data-track-index="13" data-volume="0.35" src="assets/sfx/keypress-007.wav"></audio>
+  <audio id="sfx-k3" data-start="10.6" data-duration="0.15" data-track-index="14" data-volume="0.35" src="assets/sfx/keypress-012.wav"></audio>
+  <audio id="sfx-k4" data-start="10.9" data-duration="0.15" data-track-index="15" data-volume="0.35" src="assets/sfx/keypress-019.wav"></audio>
+  <audio id="sfx-k5" data-start="11.2" data-duration="0.15" data-track-index="16" data-volume="0.35" src="assets/sfx/keypress-026.wav"></audio>
+  <audio id="sfx-click" data-start="11.8" data-duration="0.01" data-track-index="17" data-volume="0.6" src="assets/sfx/click_002.ogg"></audio>
+  <audio id="sfx-c1" data-start="13.65" data-duration="0.5" data-track-index="18" data-volume="0.5" src="assets/sfx/card-slide-1.ogg"></audio>
+  <audio id="sfx-c4" data-start="16.81" data-duration="0.5" data-track-index="19" data-volume="0.5" src="assets/sfx/card-slide-1.ogg"></audio>
+  <audio id="sfx-bell" data-start="24.18" data-duration="1.48" data-track-index="20" data-volume="0.55" src="assets/sfx/impactBell_heavy_000.ogg"></audio>
+</div>
+
+<script>
+// Track geometry: beats from the landing page, drawn against 30 s.
+const W = 1680;
+const BEATS = [
+  { name: "Hook", at: 0, to: 4, c: "#8C8CE8" },
+  { name: "Before", at: 4, to: 9, c: "#2EB5A8" },
+  { name: "Your product", at: 9, to: 24, c: "#F2A33A" },
+  { name: "The ask", at: 24, to: 30, c: "#E36D9A" },
+];
+const px = s => s / 30 * W;
+const fmt = s => "0:" + String(s).padStart(2, "0");
+
+const ruler = document.getElementById("ruler");
+for (let s = 0; s <= 30; s += 5) {
+  const el = document.createElement("span");
+  el.textContent = fmt(s);
+  el.style.left = (s === 0 ? 0 : s === 30 ? px(30) - 52 : px(s) - 26) + "px";
+  ruler.appendChild(el);
+}
+const segs = document.getElementById("segs");
+const big = document.getElementById("big");
+BEATS.forEach((b, i) => {
+  const seg = document.createElement("div");
+  seg.className = "seg"; seg.id = "seg-" + i;
+  seg.style.left = (px(b.at) + (i ? 3 : 0)) + "px";
+  seg.style.width = (px(b.to - b.at) - 3) + "px";
+  seg.style.background = b.c;
+  seg.innerHTML = "<em></em>"; seg.firstChild.textContent = b.name;
+  segs.appendChild(seg);
+
+  const cb = document.createElement("div");
+  cb.className = "clipbox"; cb.id = "big-" + i;
+  cb.style.left = (px(b.at) + (i ? 4 : 0)) + "px";
+  cb.style.width = (px(b.to - b.at) - 4) + "px";
+  cb.style.background = b.c;
+  cb.textContent = b.name;
+  big.appendChild(cb);
+  const t = document.createElement("div");
+  t.className = "t"; t.id = "bigt-" + i;
+  t.style.left = (px(b.at) + (i ? 4 : 0)) + "px";
+  t.textContent = fmt(b.at) + " to " + fmt(b.to);
+  big.appendChild(t);
+});
+
+const URL_TEXT = "your-product.example";
+const url = document.getElementById("url");
+for (const ch of URL_TEXT) { const s = document.createElement("span"); s.className = "c"; s.textContent = ch; url.appendChild(s); }
+
+// Music energy, 10 samples per second (from extract-audio-data.py on the bed, 0..1).
+const RMS = /*RMS*/[0.85,0.48,0.37,0.48,0.48,0.36,0.46,0.34,0.35,0.31,0.29,0.61,0.34,0.3,0.29,0.34,0.85,0.34,0.23,0.48,0.34,0.81,0.45,0.36,0.42,0.3,0.26,0.45,0.35,0.27,0.28,0.26,0.7,0.3,0.27,0.22,0.27,0.94,0.3,0.17,0.42,0.31,0.75,0.5,0.41,0.53,0.44,0.34,0.46,0.42,0.47,0.3,0.32,0.7,0.34,0.29,0.28,0.3,1.0,0.42,0.23,0.43,0.36,0.58,0.52,0.37,0.52,0.41,0.31,0.42,0.3,0.37,0.33,0.34,0.79,0.34,0.22,0.28,0.41,0.98,0.33,0.32,0.33,0.21,0.43,0.47,0.39,0.53,0.43,0.3,0.45,0.36,0.32,0.36,0.3,0.8,0.38,0.27,0.31,0.42,0.88,0.47,0.26,0.51,0.37,0.23,0.52,0.4,0.54,0.39,0.29,0.52,0.36,0.32,0.29,0.3,0.9,0.4,0.28,0.24,0.33,0.82,0.41,0.21,0.47,0.36,0.18,0.61,0.39,0.56,0.47,0.37,0.56,0.44,0.37,0.29,0.29,0.89,0.43,0.35,0.29,0.37,0.76,0.39,0.22,0.49,0.45,0.17,0.36,0.41,0.54,0.48,0.41,0.36,0.38,0.36,0.3,0.34,0.4,0.36,0.12,0.09,0.29,0.19,0.17,0.17,0.21,0.22,0.17,0.49,0.44,0.53,0.54,0.4,0.6,0.49,0.42,0.42,0.46,0.91,0.43,0.38,0.39,0.57,0.67,0.42,0.36,0.67,0.59,0.45,0.49,0.4,0.48,0.39,0.35,0.64,0.46,0.48,0.41,0.36,0.89,0.46,0.44,0.39,0.54,0.48,0.42,0.39,0.57,0.45,0.42,0.43,0.38,0.5,0.54,0.46,0.61,0.43,0.45,0.45,0.43,0.85,0.51,0.41,0.45,0.5,0.43,0.44,0.36,0.63,0.59,0.44,0.5,0.45,0.4,0.51,0.39,0.72,0.33,0.45,0.43,0.45,0.84,0.53,0.38,0.43,0.47,0.45,0.48,0.51,0.46,0.46,0.57,0.63,0.47,0.43,0.51,0.41,0.79,0.39,0.44,0.41,0.4,0.81,0.47,0.35,0.42,0.46,0.42,0.45,0.37,0.46,0.52,0.39,0.68,0.4,0.39,0.46,0.41,0.85,0.37,0.48,0.4,0.35,0.65,0.48,0.38,0.44,0.38,0.39,0.57,0.34,0.46,0.49,0.43,0.6,0.37,0.39,0.53,0.47];
+
+const tl = gsap.timeline({ paused: true });
+
+// Persistent strip: playhead runs the full 30 s; the current beat lights up.
+tl.fromTo("#ph", { x: 0 }, { x: W, duration: 30, ease: "none" }, 0);
+BEATS.forEach((b, i) => {
+  tl.set("#seg-" + i, { opacity: 1 }, b.at);
+  if (i < BEATS.length - 1) tl.set("#seg-" + i, { opacity: 0.4 }, b.to);
+});
+if (RMS.length) {
+  tl.to("#glow", { keyframes: RMS.map(v => ({ opacity: 0.15 + 0.6 * v, scaleY: 1 + 0.25 * v, duration: 0.1 })), ease: "none" }, 0);
+}
+
+// 1 Hook
+tl.fromTo("#h1a", { y: 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 0.2);
+tl.fromTo("#h1b", { y: 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 1.6); // beat-locked: 1.60s
+tl.to(".hook", { x: -80, opacity: 0, duration: 0.35, ease: "power2.in" }, 3.65);
+
+// 2 Before: feed scrolls past
+tl.fromTo("#s2 .feedwin", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 4.0);
+tl.fromTo("#feed", { y: 520 }, { y: -560, duration: 4.8, ease: "power1.inOut" }, 4.05);
+
+// 3a Send your link
+tl.fromTo("#s3a-h", { x: -60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, 8.96); // beat-locked: 8.96s
+tl.fromTo("#s3a-f", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, 9.15);
+[...url.children].forEach((c, i) => tl.set(c, { opacity: 1 }, 10.0 + i * 0.07));
+tl.fromTo("#send", { scale: 1 }, { keyframes: [{ scale: 0.94, duration: 0.08 }, { scale: 1, duration: 0.18 }], ease: "power2.out" }, 11.8);
+tl.to("#s3a-f, #s3a-h", { y: -30, opacity: 0, duration: 0.3, ease: "power2.in" }, 12.7);
+
+// 3b The cut: clips lay in on every other beat
+tl.fromTo("#s3b-h", { x: -60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, 13.0);
+[13.70, 14.75, 15.81, 16.86].forEach((t, i) => { // beat-grid: 13.70, 14.75, 15.81, 16.86
+  tl.fromTo("#big-" + i, { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "power3.out" }, t);
+  tl.fromTo("#bigt-" + i, { opacity: 0 }, { opacity: 1, duration: 0.3 }, t + 0.25);
+});
+tl.to("#s3b-h, #big", { y: -30, opacity: 0, duration: 0.3, ease: "power2.in" }, 18.2);
+
+// 3c Delivery
+tl.fromTo("#s3c-h", { x: -60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, 18.5);
+[19.49, 20.54, 21.59].forEach((t, i) => { // beat-grid: every other beat
+  tl.fromTo("#d" + (i + 1), { x: 40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, t);
+});
+tl.to("#s3c .list, #s3c-h", { y: -30, opacity: 0, duration: 0.3, ease: "power2.in" }, 23.9);
+
+// 4 The ask
+tl.fromTo("#logo", { y: 80, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "back.out(1.4)" }, 24.23); // beat-locked: 24.23s
+tl.fromTo("#price", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 25.2);
+
+window.__timelines["launchcut"] = tl;
+</script>
+</body>
+</html>

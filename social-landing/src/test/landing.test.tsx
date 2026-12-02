@@ -63,6 +63,8 @@ describe("Product-led marketing pages", () => {
   it("gives contact its own page and preserves verified company and legal links", () => {
     render(<ContactPage />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Contact us" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "support@opsbrainai.com" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Legal" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "OpsBrain AI social profiles" }).querySelector("a")).toHaveAttribute("href", "https://www.linkedin.com/company/opsbrainai/");

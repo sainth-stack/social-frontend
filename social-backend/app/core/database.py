@@ -188,12 +188,14 @@ def _index_specs() -> dict[str, list[IndexModel]]:
             idx(("id", ASCENDING), unique=True),
             idx(("created_at", DESCENDING)),
             idx(("status", ASCENDING), ("created_at", DESCENDING)),
+            idx(("type", ASCENDING), ("created_at", DESCENDING)),
         ],
         "marketing_daily": [idx(("date", ASCENDING), unique=True)],
         "billing_payments": [
             idx(("workspace_id", ASCENDING), ("created_at", DESCENDING)),
             idx(("provider_order_id", ASCENDING), sparse=True),
             idx(("id", ASCENDING), unique=True),
+            idx(("purpose", ASCENDING), ("created_at", DESCENDING), sparse=True),
         ],
         "billing_coupons": [idx(("code", ASCENDING), unique=True)],
         "billing_coupon_redemptions": [

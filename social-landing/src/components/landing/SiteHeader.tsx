@@ -41,7 +41,6 @@ export function SiteHeader() {
                 </div>
                 <nav aria-label="Mobile" className="grid gap-2 p-5">
                   {links.map(link => <Link key={link.href} href={link.href} onClick={() => setOpen(false)} aria-current={pathname === link.href ? "page" : undefined} className="product-nav-link">{link.label}</Link>)}
-                  <Link href="/contact" onClick={() => setOpen(false)} className="product-nav-link">Contact</Link>
                   <a href={SIGNUP_URL} className="btn btn-primary mt-5">Start free</a>
                 </nav>
               </SheetContent>

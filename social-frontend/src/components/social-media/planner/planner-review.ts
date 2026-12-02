@@ -1,7 +1,18 @@
-import type { ConflictAcknowledgment, PlannerRun, PlannerSlot, PlannerWarnings, RunItem } from "@/types/planner";
+import type { ConflictAcknowledgment, PlannerPlatform, PlannerRun, PlannerSlot, PlannerWarnings, RunItem } from "@/types/planner";
+import type { SocialAccount } from "@/types/social-media.types";
 
 export const plannerPath = "/dashboard/content-studio/planner";
 export const plannerPlatforms = ["facebook", "instagram", "linkedin"] as const;
+
+export function plannerAccountsForPlatform(accounts: SocialAccount[], platform: PlannerPlatform) {
+  return accounts.filter(account => account.platform === platform && account.isActive);
+}
+
+export function plannerReadyAccountsForPlatform(accounts: SocialAccount[], platform: PlannerPlatform) {
+  return plannerAccountsForPlatform(accounts, platform).filter(
+    account => account.tokenStatus !== "expired" && account.tokenStatus !== "disconnected",
+  );
+}
 export const plannerControl = "min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export function slotReasonLabel(reason: string): string {

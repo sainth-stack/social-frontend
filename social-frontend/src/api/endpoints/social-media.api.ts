@@ -129,7 +129,7 @@ export const socialMediaApi = {
     const { data } = await apiClient.get<SocialAccountListResponse>(`${base(orgId)}/accounts`, {
       params: platform ? { platform } : undefined,
     });
-    return data.items;
+    return data.items ?? [];
   },
 
   async updateAccount(

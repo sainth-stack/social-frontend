@@ -6,10 +6,11 @@ from app.core.database import get_db
 from app.providers.llm.model_selection import ModelSelection, selected_models, validate_model_selection
 from app.social.content_plan_runs import ContentPlanRuns
 from app.social.planner_schemas import (
-    CopyEdit, ImageAction, ImageAsset, ImageIntent, PlannerRun, PlannerSelection, RetryRun, RevisionInput,
-    RunCreate, RunItem, RunList, ScheduleConfirm, SchedulePreview, ScheduleResult,
+    CopyEdit, ImageAction, ImageAsset, ImageIntent, PlannerBriefSuggestionOut, PlannerRun, PlannerSelection,
+    RetryRun, RevisionInput, RunCreate, RunItem, RunList, ScheduleConfirm, SchedulePreview, ScheduleResult,
     ScheduleSelection, ScheduleRetry, SlotEdit, SlotPreview, TextRegenerate,
 )
+from app.social.planner_brief import PlannerBriefSuggestions
 from app.social.planner_slots import preview_slots
 from app.workspaces.deps import require_workspace_access
 
@@ -22,6 +23,12 @@ def slots_preview(payload: PlannerSelection, workspace: dict = Depends(require_w
                   user: dict = Depends(get_current_user), db: Database = Depends(get_db)):
     ContentPlanRuns(db).require(workspace, user)
     return preview_slots(db, workspace, payload)
+
+
+@router.post("/brief/suggest", response_model=PlannerBriefSuggestionOut)
+def suggest_planner_brief(workspace: dict = Depends(require_workspace_access),
+                          user: dict = Depends(get_current_user), db: Database = Depends(get_db)):
+    return PlannerBriefSuggestions(db).suggest(workspace, user)
 
 
 @router.post("/runs", response_model=PlannerRun, status_code=201)

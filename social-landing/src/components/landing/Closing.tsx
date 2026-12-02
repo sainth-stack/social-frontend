@@ -196,7 +196,7 @@ export function SiteFooter() {
               <li><Link href="/#how-it-works">How it works</Link></li>
               <li><Link href="/features#platforms">Social platforms</Link></li>
               <li><Link href="/#faq">Questions &amp; answers</Link></li>
-              <li><a href={CONTACT_SALES_URL.startsWith("#") ? `/${CONTACT_SALES_URL}` : CONTACT_SALES_URL}>Contact</a></li>
+              <li><Link href={CONTACT_SALES_URL}>Contact us</Link></li>
             </ul>
           </div>
           <div>

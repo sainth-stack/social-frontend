@@ -313,6 +313,18 @@ def handle_razorpay_webhook(db: Database, payload: dict) -> None:
     if not payment or payment["status"] == PAYMENT_STATUS_PAID:
         return
 
+    if payment.get("purpose") == "launchcut":
+        from app.marketing import launchcut as launchcut_service
+
+        provider_payment_id = entity.get("id") if event.startswith("payment.") else entity.get("payment_id")
+        launchcut_service.fulfill_launchcut_payment(
+            db,
+            payment_id=payment_id,
+            provider_payment_id=str(provider_payment_id or "webhook"),
+            provider_order_id=entity.get("order_id") or payment.get("provider_order_id"),
+        )
+        return
+
     provider_payment_id = entity.get("id") if event.startswith("payment.") else entity.get("payment_id")
     _fulfill_payment(
         db,

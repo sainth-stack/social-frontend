@@ -105,10 +105,16 @@ const users: AdminUser[] = workspaces.map((workspace, i) => ({
 
 const contacts: ContactSubmission[] = Array.from({ length: 28 }, (_, i) => ({
   id: `mock-demo-contact-${i + 1}`,
+  type: (i % 7 === 0 ? "launchcut" : "enquiry") as ContactSubmission["type"],
   name: `Demo ${names[i % names.length]} ${i + 1}`,
   email: `demo.enquiry${i + 1}@example.test`,
-  company: `Demo ${["Orbit Agency", "Meadow Consulting", "Summit Software"][i % 3]}`,
-  message: `Demo enquiry: ${["We would like a walkthrough of team approvals.", "Can you explain the Growth plan allowances?", "We are exploring a shared content calendar for our team."][i % 3]}`,
+  company: i % 7 === 0 ? null : `Demo ${["Orbit Agency", "Meadow Consulting", "Summit Software"][i % 3]}`,
+  message: i % 7 === 0
+    ? "LaunchCut order — product URL: https://demo-product.example.test"
+    : `Demo enquiry: ${["We would like a walkthrough of team approvals.", "Can you explain the Growth plan allowances?", "We are exploring a shared content calendar for our team."][i % 3]}`,
+  productUrl: i % 7 === 0 ? "https://demo-product.example.test" : null,
+  paymentStatus: i % 7 === 0 ? ((["pending", "paid"] as const)[i % 2]) : null,
+  paymentId: i % 7 === 0 ? `mock-demo-lc-pay-${i + 1}` : null,
   status: (["new", "in_progress", "resolved"] as const)[i % 3],
   createdAt: `${dateAt(-i)}T10:15:00.000Z`,
   updatedAt: `${dateAt(-Math.max(0, i - 1))}T11:30:00.000Z`,
@@ -365,7 +371,11 @@ export function handleAdminMock(path: string, method: string, params: Record<str
       const limit = integer(params.limit, 100, 1, 500);
       return clone(workspaces.filter((row) => matches(params.search, row.name, row.owner_email) && (!params.plan || row.plan === params.plan) && (!params.status || (params.status === "active" ? row.is_active : !row.is_active))).slice(offset, offset + limit));
     }
-    if (collection === "contacts") return paginate(contacts.filter((row) => matches(params.search, row.name, row.email, row.company, row.message) && (!params.status || row.status === params.status)), params);
+    if (collection === "contacts") {
+      return paginate(contacts.filter((row) => matches(params.search, row.name, row.email, row.company, row.message, row.productUrl || "")
+        && (!params.status || row.status === params.status)
+        && (!params.type || row.type === params.type)), params);
+    }
     if (collection === "coupons") return arrayPage(coupons.filter((row) => matches(params.search, row.code, row.notes) && (!params.planKey || row.planKey === params.planKey) && (!params.isActive || row.isActive === (params.isActive === "true"))), params);
   }
   if (collection === "coupons" && id === "redemptions" && !action && verb === "GET") return arrayPage(redemptions.filter((row) => (!params.couponId || row.couponId === params.couponId) && (!params.workspaceId || row.workspaceId === params.workspaceId) && matches(params.search, row.couponCode, row.workspaceName, row.userEmail)), params);
@@ -460,7 +470,7 @@ export function handleAdminMock(path: string, method: string, params: Record<str
   }
   if (collection === "contacts" && !action) {
     if (!id && verb === "POST") {
-      const row: ContactSubmission = { id: nextId("contact"), name: `Demo ${text(body.name, "New Enquiry")}`, email: text(body.email, "demo.enquiry@example.test"), company: `Demo ${text(body.company, "Company")}`, message: `Demo enquiry: ${text(body.message, "Please share a product walkthrough.")}`, status: "new", createdAt: timestamp, updatedAt: timestamp };
+      const row: ContactSubmission = { id: nextId("contact"), type: "enquiry", name: `Demo ${text(body.name, "New Enquiry")}`, email: text(body.email, "demo.enquiry@example.test"), company: `Demo ${text(body.company, "Company")}`, message: `Demo enquiry: ${text(body.message, "Please share a product walkthrough.")}`, status: "new", createdAt: timestamp, updatedAt: timestamp };
       contacts.unshift(row);
       return clone(row);
     }

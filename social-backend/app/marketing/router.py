@@ -1,16 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo.database import Database
 
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
-from app.marketing import service
+from app.marketing import launchcut, service
 from app.marketing.schemas import (
     ContactReceivedOut,
     ContactRequest,
     EventReceivedOut,
     EventRequest,
+    LaunchCutCheckoutOut,
+    LaunchCutCheckoutRequest,
+    LaunchCutConfirmOut,
+    LaunchCutConfirmRequest,
 )
 
 router = APIRouter(prefix="/public", tags=["marketing"])
@@ -31,3 +35,43 @@ def submit_event(
     enforce_rate_limit(request, key_prefix="marketing_events", limit=120, window_seconds=60)
     service.record_event(db, payload)
     return EventReceivedOut()
+
+
+@router.post("/launchcut/checkout", response_model=LaunchCutCheckoutOut)
+def launchcut_checkout(
+    payload: LaunchCutCheckoutRequest, request: Request, db: Database = Depends(get_db)
+) -> LaunchCutCheckoutOut:
+    if payload.website and payload.website.strip():
+        raise HTTPException(status_code=400, detail="Invalid request")
+    enforce_rate_limit(request, key_prefix="launchcut_checkout", limit=8, window_seconds=60)
+    session = launchcut.create_checkout(
+        db,
+        email=str(payload.email).lower(),
+        product_url=payload.product_url.strip(),
+        name=payload.name,
+    )
+    return LaunchCutCheckoutOut(
+        payment_id=session["paymentId"],
+        contact_id=session["contactId"],
+        order_id=session["orderId"],
+        key_id=session["keyId"],
+        amount_paise=session["amountPaise"],
+        currency=session["currency"],
+        list_price_paise=session["listPricePaise"],
+    )
+
+
+@router.post("/launchcut/confirm", response_model=LaunchCutConfirmOut)
+def launchcut_confirm(
+    payload: LaunchCutConfirmRequest, request: Request, db: Database = Depends(get_db)
+) -> LaunchCutConfirmOut:
+    enforce_rate_limit(request, key_prefix="launchcut_confirm", limit=20, window_seconds=60)
+    result = launchcut.confirm_checkout(
+        db,
+        payment_id=payload.payment_id,
+        razorpay_order_id=payload.razorpay_order_id,
+        razorpay_payment_id=payload.razorpay_payment_id,
+        razorpay_signature=payload.razorpay_signature,
+    )
+    contact_id = result.get("contactId") or ""
+    return LaunchCutConfirmOut(status="paid", contact_id=str(contact_id))

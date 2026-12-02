@@ -4,7 +4,7 @@
  * Have counsel review before launch; replace placeholder entity/address details when confirmed.
  */
 
-import { APP_URL, MARKETING_URL, PRIVACY_URL, TERMS_URL } from "./public-urls";
+import { APP_URL, CONTACT_URL, MARKETING_URL, PRIVACY_URL, TERMS_URL } from "./public-urls";
 
 export const legalMeta = {
   productName: "EarnedVoice",
@@ -14,6 +14,9 @@ export const legalMeta = {
   /** Confirm registered office with counsel before launch. */
   registeredOffice: "Bengaluru, Karnataka, India",
   supportEmail: "support@opsbrainai.com",
+  /** Optional — shown on Contact us when set (e.g. for payment-provider verification). */
+  supportPhone: "",
+  contactPath: "/contact",
   legalEmail: "legal@opsbrainai.com",
   grievanceOfficer: {
     name: "Grievance Officer",
@@ -32,6 +35,7 @@ export const legalMeta = {
 
 /** Privacy and terms on the marketing site (earnedvoice). */
 export const legalLinks = [
+  { label: "Contact Us", href: CONTACT_URL },
   { label: "Privacy Policy", href: PRIVACY_URL },
   { label: "Terms of Service", href: TERMS_URL },
 ] as const;

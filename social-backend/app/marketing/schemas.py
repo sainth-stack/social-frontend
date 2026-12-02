@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 ContactStatus = Literal["new", "in_progress", "resolved"]
+ContactType = Literal["enquiry", "launchcut"]
+ContactPaymentStatus = Literal["pending", "paid"]
 MarketingEvent = Literal["page_view", "signup_click", "contact_click"]
 
 
@@ -52,12 +54,56 @@ class CamelOut(BaseModel):
     model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
 
 
+class LaunchCutCheckoutRequest(BaseModel):
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid",
+        populate_by_name=True,
+        alias_generator=to_camel,
+    )
+
+    email: EmailStr
+    product_url: str = Field(min_length=8, max_length=2048)
+    name: str | None = Field(default=None, max_length=100)
+    website: str | None = Field(default=None, max_length=2048)
+
+
+class LaunchCutCheckoutOut(CamelOut):
+    mode: Literal["checkout"] = "checkout"
+    provider: str = "razorpay"
+    payment_id: str
+    contact_id: str
+    order_id: str
+    key_id: str
+    amount_paise: int
+    currency: str
+    list_price_paise: int
+
+
+class LaunchCutConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, alias_generator=to_camel)
+
+    payment_id: str
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+class LaunchCutConfirmOut(CamelOut):
+    status: Literal["paid"]
+    contact_id: str
+
+
 class ContactOut(CamelOut):
     id: uuid.UUID
+    type: ContactType = "enquiry"
     name: str
     email: str
     company: str | None
     message: str
+    product_url: str | None = None
+    payment_status: ContactPaymentStatus | None = None
+    payment_id: str | None = None
     status: ContactStatus
     created_at: datetime
     updated_at: datetime

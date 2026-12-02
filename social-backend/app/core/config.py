@@ -235,6 +235,15 @@ class Settings(BaseSettings):
         default=99900, validation_alias="BILLING_GROWTH_MONTHLY_PAISE"
     )
 
+    # ── LaunchCut (one-time $149 USD via Razorpay + marketing_contacts) ───────
+    launchcut_price_usd_cents: int = Field(
+        default=14900, validation_alias="LAUNCHCUT_PRICE_USD_CENTS"
+    )
+    launchcut_currency: str = Field(default="USD", validation_alias="LAUNCHCUT_CURRENCY")
+    marketing_orders_email: Optional[str] = Field(
+        default=None, validation_alias="MARKETING_ORDERS_EMAIL"
+    )
+
     # ── Misc ──────────────────────────────────────────────────────────────────
     default_workspace_timezone: str = Field(
         default="Asia/Kolkata", validation_alias="DEFAULT_WORKSPACE_TIMEZONE"

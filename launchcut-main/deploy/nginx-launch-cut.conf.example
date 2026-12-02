@@ -1,0 +1,26 @@
+# Copy to /etc/nginx/conf.d/launch-cut.conf (or sites-available on Ubuntu)
+# Replace /var/www/launch-cut with your deploy path.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name launch-cut.com www.launch-cut.com;
+
+    # certbot --nginx will add HTTPS and redirect; keep this block until then.
+    root /var/www/launch-cut;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location ~* \.(mp4|woff2|jpg|jpeg|png|svg|webp|ico)$ {
+        expires 7d;
+        add_header Cache-Control "public";
+        # nginx serves static files with Accept-Ranges by default (required for video seeking)
+    }
+
+    gzip on;
+    gzip_types text/css text/html application/javascript image/svg+xml;
+    gzip_min_length 256;
+}

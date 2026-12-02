@@ -9,7 +9,7 @@ import type { SocialAccount, SocialSettings } from "@/types/social-media.types";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-vi.mock("@/api/endpoints/planner.api", () => ({ plannerApi: { listRuns: vi.fn(), previewSlots: vi.fn(), createRun: vi.fn() } }));
+vi.mock("@/api/endpoints/planner.api", () => ({ plannerApi: { listRuns: vi.fn(), previewSlots: vi.fn(), createRun: vi.fn(), suggestBrief: vi.fn() } }));
 vi.mock("@/api/endpoints/social-media.api", () => ({ default: { getSettings: vi.fn(), listAccounts: vi.fn() } }));
 
 beforeEach(() => {
@@ -20,6 +20,11 @@ beforeEach(() => {
   vi.mocked(plannerApi.listRuns).mockResolvedValue({ total: 1, items: [testRun()] });
   vi.mocked(plannerApi.previewSlots).mockResolvedValue(testPreview());
   vi.mocked(plannerApi.createRun).mockResolvedValue(testRun());
+  vi.mocked(plannerApi.suggestBrief).mockResolvedValue({
+    brief: "A useful campaign with exact facts",
+    suggestedTone: "Professional",
+    publishedCount: 4,
+  });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -226,6 +231,29 @@ describe("planner exact setup", () => {
     await user.click(screen.getByRole("button", { name: "Review dates" }));
     expect(plannerApi.previewSlots).toHaveBeenLastCalledWith("workspace", expect.objectContaining({ dates: ["2027-01-02"] }));
     expect(vi.mocked(plannerApi.previewSlots).mock.calls[0][1]).not.toHaveProperty("startDate");
+  });
+  it("shows linked accounts that need reconnect instead of connect prompts", async () => {
+    vi.mocked(socialMediaApi.listAccounts).mockResolvedValue([
+      { id: "fb", platform: "facebook", accountName: "Acme Page", isDefault: true, isActive: true, tokenStatus: "active" },
+      { id: "ig", platform: "instagram", accountName: "Acme IG", isDefault: true, isActive: true, tokenStatus: "disconnected" },
+      { id: "li", platform: "linkedin", accountName: "Acme Co", isDefault: true, isActive: true, tokenStatus: "expires_soon" },
+    ] as SocialAccount[]);
+    render(<PlannerSetup workspaceId="workspace" canEdit plan="growth" />);
+    await screen.findByText("Workspace timezone: Asia/Kolkata");
+    expect(screen.getByLabelText("facebook account")).toBeTruthy();
+    expect(screen.getByLabelText("instagram account")).toBeTruthy();
+    expect(screen.getByLabelText("linkedin account")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Reconnect in Accounts" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Connect an account" })).toBeNull();
+  });
+  it("fills the brief from brand voice suggestions", async () => {
+    const user = userEvent.setup();
+    render(<PlannerSetup workspaceId="workspace" canEdit plan="growth" />);
+    await screen.findByText("Workspace timezone: Asia/Kolkata");
+    await user.click(screen.getByRole("button", { name: "Suggest ideas" }));
+    await waitFor(() => expect(plannerApi.suggestBrief).toHaveBeenCalledWith("workspace"));
+    expect((screen.getByLabelText("What should this plan cover?") as HTMLTextAreaElement).value).toBe("A useful campaign with exact facts");
+    expect(screen.getByText(/brand voice and 4 recent posts/i)).toBeTruthy();
   });
   it("reuses the create request ID after a network error instead of duplicating a run", async () => {
     const user = userEvent.setup();

@@ -14,7 +14,7 @@ import { WorkflowProgress } from "@/components/social-media/workflow/WorkflowPro
 import { contentPlanDayCap } from "@/lib/plans";
 import type { ConflictAcknowledgment, PlannerPlatform, PlannerSelection, PlannerSlot, RunCreate, RunList, SlotOverride, SlotPreview } from "@/types/planner";
 import type { SocialAccount, SocialSettings } from "@/types/social-media.types";
-import { conflictSlot, displayTime, plannerError, plannerPath, plannerPlatforms, slotReasonLabel, warningAcknowledgments, workspaceDate } from "./planner-review";
+import { conflictSlot, displayTime, plannerAccountsForPlatform, plannerError, plannerPath, plannerPlatforms, plannerReadyAccountsForPlatform, slotReasonLabel, warningAcknowledgments, workspaceDate } from "./planner-review";
 import PlannerConflictDialog from "./PlannerConflictDialog";
 import PlannerDatePicker, { dateCount } from "./PlannerDatePicker";
 import apiClient from "@/api/client";
@@ -44,6 +44,8 @@ export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspace
   const [preview, setPreview] = useState<SlotPreview | null>(null);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const [briefNote, setBriefNote] = useState("");
   const [error, setError] = useState("");
   const [conflicts, setConflicts] = useState<PlannerSlot[] | null>(null);
   const [panel, setPanel] = useState("setup");
@@ -78,11 +80,30 @@ export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspace
       if (!current) return;
       setSettings(value);
       setAccounts(rows);
-      const available = rows.filter(row => row.isActive && !["expired", "disconnected"].includes(row.tokenStatus));
-      setAccountIds(Object.fromEntries(plannerPlatforms.map(platform => [platform, available.find(row => row.platform === platform && row.isDefault)?.id ?? available.find(row => row.platform === platform)?.id ?? ""])));
     }).catch(err => { if (current) setLoadError(plannerError(err)); });
     return () => { current = false; };
   }, [workspaceId, loadVersion]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") setLoadVersion(version => version + 1);
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    setAccountIds(current => Object.fromEntries(plannerPlatforms.map(platform => {
+      const ready = plannerReadyAccountsForPlatform(accounts, platform);
+      if (!ready.length) return [platform, current[platform] ?? ""];
+      if (current[platform] && ready.some(row => row.id === current[platform])) return [platform, current[platform]];
+      return [platform, ready.find(row => row.isDefault)?.id ?? ready[0]!.id];
+    })));
+  }, [accounts]);
   useEffect(() => {
     let current = true;
     setHistoryError("");
@@ -136,6 +157,29 @@ export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspace
     if (value === "brief") setStep(value);
     else if (briefReady) setStep(value === "review" && preview ? "review" : "dates");
   };
+  const suggestBrief = async () => {
+    if (lock.current || briefBusy || !canEdit) return;
+    lock.current = true;
+    setBriefBusy(true);
+    setBriefNote("");
+    setError("");
+    try {
+      const result = await plannerApi.suggestBrief(workspaceId);
+      if (!active.current) return;
+      setPrompt(result.brief.slice(0, 8000));
+      setTone(result.suggestedTone);
+      createAttempt.current = null;
+      const historyHint = result.publishedCount
+        ? `Suggestion added from your brand voice and ${result.publishedCount} recent post${result.publishedCount === 1 ? "" : "s"}. Edit before you continue.`
+        : "Suggestion added from your brand voice. Edit before you continue.";
+      setBriefNote(historyHint);
+    } catch (err) {
+      if (active.current) setError(plannerError(err));
+    } finally {
+      lock.current = false;
+      if (active.current) setBriefBusy(false);
+    }
+  };
 
   return <div className="mx-auto max-w-6xl space-y-6 pb-6">
     <header className="space-y-2"><Link href="/dashboard/content-studio" className="inline-flex min-h-11 items-center text-sm text-primary">← Content Studio</Link><h1 className="font-display text-2xl font-semibold">Content planner</h1><p className="text-sm text-muted-foreground">Plan exact dates. Generate text first, review every post, then explicitly confirm scheduling.</p></header>
@@ -149,12 +193,57 @@ export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspace
       {step === "review" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3"><p className="text-sm">{mode === "dates" ? [...dates].sort().join(", ") : `${startDate} – ${endDate}`} · {postingTime || "Workspace posting times"}</p><Button variant="ghost" disabled={busy} onClick={() => changeStep("dates")}>Edit dates</Button></div>}
       <fieldset disabled={busy || !canEdit} className="min-w-0 space-y-6 disabled:opacity-70">
         {step === "brief" && <Card><CardHeader><CardTitle>Brief and channels</CardTitle></CardHeader><CardContent className="space-y-4">
-          <FormTextarea label="What should this plan cover?" value={prompt} minLength={10} maxLength={8000} rows={4} helper="Share your audience, topics, key messages, and any facts to include." onChange={event => { setPrompt(event.target.value); createAttempt.current = null; }} placeholder="What would your audience find useful?" />
+          <FormTextarea
+            label="What should this plan cover?"
+            value={prompt}
+            minLength={10}
+            maxLength={8000}
+            rows={4}
+            disabled={briefBusy}
+            helper={(
+              <span className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <span>Share your audience, topics, key messages, and any facts to include — or generate a starting brief from your brand voice and post history.</span>
+                <Button type="button" variant="outline" size="sm" className="min-h-9 shrink-0 self-start sm:self-auto" disabled={busy || briefBusy || !canEdit} onClick={() => void suggestBrief()} aria-busy={briefBusy}>
+                  {briefBusy ? "Suggesting…" : "Suggest ideas"}
+                </Button>
+              </span>
+            )}
+            onChange={event => { setPrompt(event.target.value); createAttempt.current = null; setBriefNote(""); }}
+            placeholder="What would your audience find useful?"
+          />
+          {briefNote ? <p role="status" className="text-sm text-muted-foreground">{briefNote}</p> : null}
           <FormSelect label="Tone" options={["Professional", "Friendly", "Bold", "Playful", "Inspiring"].map(value => ({ value, label: value }))} value={tone} onValueChange={setTone} disabled={busy || !canEdit} />
           <div className="space-y-2 rounded-lg border bg-muted/20 p-3"><label className="flex min-h-11 items-center gap-3 text-sm font-medium"><Checkbox checked={includeComment ?? !!settings.autoFirstComment} disabled={busy || !canEdit} onCheckedChange={value => { setIncludeComment(value === true); createAttempt.current = null; }} />Generate first comment</label><p className="text-xs leading-relaxed text-muted-foreground">Create an editable conversation starter with each post. Facebook and Instagram support automatic comments; LinkedIn comments are saved for manual copying. Changing this does not remove existing comments.</p></div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">{plannerPlatforms.map(platform => {
-            const rows = accounts.filter(row => row.platform === platform && row.isActive && !["expired", "disconnected"].includes(row.tokenStatus));
-            return <div key={platform} className="min-w-0 space-y-2 rounded-lg border p-3"><label className="flex min-h-11 items-center gap-3 text-sm font-medium capitalize"><Checkbox className="size-5" checked={platforms.includes(platform)} disabled={busy || !canEdit || !rows.length} onCheckedChange={checked => { setPlatforms(values => checked === true ? [...values, platform] : values.filter(value => value !== platform)); invalidate(); }} />{platform}</label>{rows.length ? <FormSelect label={`${platform} account`} value={accountIds[platform] ?? ""} options={rows.map(row => ({ value: row.id, label: `${row.accountName}${row.isDefault ? " (default)" : ""}` }))} disabled={busy || !canEdit} onValueChange={value => { setAccountIds(values => ({ ...values, [platform]: value })); setOverrides([]); invalidate(); }} /> : <Link href="/dashboard/accounts" className="inline-flex min-h-11 items-center text-sm text-primary">Connect an account</Link>}</div>;
+            const linked = plannerAccountsForPlatform(accounts, platform);
+            const ready = plannerReadyAccountsForPlatform(accounts, platform);
+            return (
+              <div key={platform} className="min-w-0 space-y-2 rounded-lg border p-3">
+                <label className="flex min-h-11 items-center gap-3 text-sm font-medium capitalize">
+                  <Checkbox className="size-5" checked={platforms.includes(platform)} disabled={busy || !canEdit || !ready.length} onCheckedChange={checked => { setPlatforms(values => checked === true ? [...values, platform] : values.filter(value => value !== platform)); invalidate(); }} />
+                  {platform}
+                </label>
+                {linked.length ? (
+                  <div className="space-y-2">
+                    <FormSelect
+                      label={`${platform} account`}
+                      value={accountIds[platform] ?? ""}
+                      options={linked.map(row => ({
+                        value: row.id,
+                        label: `${row.accountName}${row.isDefault ? " (default)" : ""}${ready.some(item => item.id === row.id) ? "" : " · needs reconnect"}`,
+                      }))}
+                      disabled={busy || !canEdit}
+                      onValueChange={value => { setAccountIds(values => ({ ...values, [platform]: value })); setOverrides([]); invalidate(); }}
+                    />
+                    {!ready.length ? (
+                      <Link href="/dashboard/accounts" className="inline-flex min-h-11 items-center text-sm text-primary">Reconnect in Accounts</Link>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Link href="/dashboard/accounts" className="inline-flex min-h-11 items-center text-sm text-primary">Connect an account</Link>
+                )}
+              </div>
+            );
           })}</div>
           <Button disabled={!briefReady} onClick={() => changeStep("dates")}>Continue to dates</Button>
         </CardContent></Card>}

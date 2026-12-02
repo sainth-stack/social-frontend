@@ -169,12 +169,18 @@ export type MarketingAnalytics = {
   }[];
 };
 
+export type ContactSubmissionType = "enquiry" | "launchcut";
+
 export type ContactSubmission = {
   id: string;
+  type: ContactSubmissionType;
   name: string;
   email: string;
   company: string | null;
   message: string;
+  productUrl?: string | null;
+  paymentStatus?: "pending" | "paid" | null;
+  paymentId?: string | null;
   status: "new" | "in_progress" | "resolved";
   createdAt: string;
   updatedAt: string;

@@ -33,6 +33,7 @@ from app.marketing.schemas import (
     ContactOut,
     ContactStatus,
     ContactStatusUpdate,
+    ContactType,
     MarketingAnalyticsOut,
 )
 from app.plans import service as plans_service
@@ -65,12 +66,13 @@ def get_admin_analytics(db: Database = Depends(get_db)) -> AdminAnalyticsOut:
 def list_admin_contacts(
     search: str | None = Query(default=None, max_length=200),
     status: ContactStatus | None = Query(default=None),
+    contactType: ContactType | None = Query(default=None, alias="type"),
     page: int = Query(default=1, ge=1, le=1_000_000),
     pageSize: int = Query(default=20, ge=1, le=200),
     db: Database = Depends(get_db),
 ) -> ContactListOut:
     return marketing_service.list_contacts(
-        db, search=search, status_filter=status, page=page, page_size=pageSize
+        db, search=search, status_filter=status, type_filter=contactType, page=page, page_size=pageSize
     )
 
 

@@ -126,7 +126,7 @@ class SocialMediaService:
         workspace: dict,
         platform: Optional[SocialPlatform] = None,
     ) -> list[SocialAccountOut]:
-        query: dict = {"workspace_id": workspace["id"]}
+        query: dict = {"workspace_id": str(workspace["id"])}
         if platform is not None:
             query["platform"] = platform.value
         rows = list(

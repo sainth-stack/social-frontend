@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/session", () => ({ getStoredAccessToken: () => auth.stored }
 vi.mock("@/api/endpoints/admin.api", () => ({ default: { listContacts: vi.fn(), updateContact: vi.fn() } }));
 
 const contact: ContactSubmission = {
-  id: "contact-one", name: "Ada Lovelace", email: "ada@example.com", company: "Analytical Engines",
+  id: "contact-one", type: "enquiry", name: "Ada Lovelace", email: "ada@example.com", company: "Analytical Engines",
   message: "Please share your agency options.\nWe have five teams.", status: "new",
   createdAt: "2026-10-23T10:00:00Z", updatedAt: "2026-10-23T10:00:00Z",
 };

@@ -112,7 +112,7 @@ export default function RegisterForm() {
     }
   };
 
-  const { privacy: privacyUrl, terms: termsUrl } = legalUrls;
+  const { privacy: privacyUrl, terms: termsUrl, contact: contactUrl } = legalUrls;
 
   return (
     <AuthCardShell
@@ -212,6 +212,10 @@ export default function RegisterForm() {
             and{" "}
             <Link href={privacyUrl} target="_blank" rel="noopener noreferrer" className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               Privacy Policy
+            </Link>
+            .{" "}
+            <Link href={contactUrl} target="_blank" rel="noopener noreferrer" className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Contact us
             </Link>
             .
           </p>

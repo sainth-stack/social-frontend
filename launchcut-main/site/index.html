@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaunchCut | 30-second launch videos for indie products</title>
+<meta name="description" content="Send a link to the product you just shipped. Within 48 hours you get a 30-second launch video with voiceover, music and captions, plus the post copy to share it. $149.">
+<!-- ponytail: noindex while the page is a preview; remove at launch -->
+<meta name="robots" content="noindex">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Deploy: set to EarnedVoice API origin, e.g. https://peers.opsbrainai.com/api/v1 -->
+<meta name="ev-api" content="http://127.0.0.1:8000/api/v1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4h24v16l-8 8H4z' fill='%23F2A33A'/%3E%3C/svg%3E">
+<style>
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+:root {
+  --paper: #F5F6F8;
+  --ink: #1B1F3B;
+  --ink-2: #4A4F6A;
+  --line: #D5D8E2;
+  --frame: #1B1F3B;
+  --on-cta: #1B1F3B;
+  /* editing-suite clip label colours, one per beat of the video */
+  --hook: #8C8CE8;
+  --before: #2EB5A8;
+  --product: #F2A33A;
+  --ask: #E36D9A;
+  --cta: #F2A33A;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #14172B; --ink: #ECEEF5; --ink-2: #A9AEC6; --line: #2C3150;
+    --frame: #0E1022; --on-cta: #14172B; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #14172B; --ink: #ECEEF5; --ink-2: #A9AEC6; --line: #2C3150;
+  --frame: #0E1022; --on-cta: #14172B; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.0625rem/1.6 "Archivo", system-ui, sans-serif;
+  font-stretch: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+img, video { display: block; max-width: 100%; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--hook); outline-offset: 3px; border-radius: 4px; }
+
+.wrap { width: min(1200px, 100% - 32px); margin-inline: auto; }
+
+/* preview notice: only shown while CHECKOUT_URL is empty */
+.preview {
+  display: none;
+  background: var(--ink); color: var(--paper);
+  font-size: .875rem; padding: 8px 0; text-align: center;
+}
+.is-preview .preview { display: block; }
+
+/* header */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 0; }
+.mark {
+  display: inline-flex; align-items: center; gap: 10px;
+  font-weight: 800; font-stretch: 75%; font-size: 1.5rem; letter-spacing: -.01em; text-decoration: none;
+}
+.mark::before {
+  content: ""; width: 18px; height: 18px; background: var(--cta);
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 62% 100%, 0 100%);
+}
+.top nav { display: flex; align-items: center; gap: 28px; font-size: .9375rem; }
+.top nav a:not(.btn) { text-decoration: none; color: var(--ink-2); }
+.top nav a:not(.btn):hover { color: var(--ink); }
+
+.btn {
+  display: inline-block; background: var(--cta); color: var(--on-cta);
+  font-weight: 700; text-decoration: none; border-radius: 8px;
+  padding: 14px 22px; line-height: 1.2;
+}
+.btn:hover { filter: brightness(1.06); }
+.btn-sm { padding: 10px 16px; font-size: .9375rem; }
+.btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; filter: none; }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 5fr 7fr; gap: 48px; align-items: center; padding: 40px 0 32px; }
+h1 {
+  margin: 0;
+  font-weight: 800; font-stretch: 68%;
+  font-size: clamp(2.9rem, 6.6vw, 5.4rem); line-height: .94; letter-spacing: -.015em;
+}
+.lede { margin: 24px 0 28px; font-size: 1.1875rem; color: var(--ink-2); max-width: 34ch; }
+.note { margin: 16px 0 0; font-size: .875rem; color: var(--ink-2); line-height: 1.45; }
+
+.frame {
+  position: relative; aspect-ratio: 16 / 9; background: var(--frame);
+  border-radius: 10px; overflow: hidden; border: 1px solid var(--line);
+}
+.frame video { width: 100%; height: 100%; object-fit: cover; }
+.frame figcaption {
+  position: absolute; left: 12px; top: 12px; pointer-events: none;
+  background: rgba(14, 16, 34, .72); color: #ECEEF5;
+  font-size: .8125rem; padding: 4px 10px; border-radius: 6px;
+  transition: opacity .2s;
+}
+.frame.playing figcaption { opacity: 0; }
+
+/* the 30-second edit timeline */
+.cut { padding: 20px 0 32px; }
+.cut h2 { font-size: 1rem; font-stretch: 100%; font-weight: 600; margin: 0 0 14px; letter-spacing: 0; }
+.timeline {
+  position: relative;
+  padding-top: 10px;
+  margin-top: 2px;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+.ruler { position: relative; height: 22px; margin-bottom: 6px; }
+.ruler::before {
+  content: ""; position: absolute; inset: auto 0 0 0; height: 7px;
+  background: repeating-linear-gradient(to right, var(--ink-2) 0 1px, transparent 1px calc(100% / 30));
+  opacity: .45;
+}
+.ruler span {
+  position: absolute; top: 0; transform: translateX(-50%);
+  font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--ink-2);
+}
+.ruler span:first-child { transform: none; }
+.ruler span:last-child { transform: translateX(-100%); }
+.track { position: relative; display: flex; gap: 3px; height: 56px; }
+.clip {
+  /* exact share of 30 s, minus the three 3px gaps */
+  flex: none; width: calc((100% - 9px) * var(--s) / 30); min-width: 0;
+  border: 0; border-radius: 6px; padding: 0 10px; cursor: pointer;
+  background: var(--c); color: var(--on-cta);
+  font: inherit; font-weight: 700; font-stretch: 75%; font-size: 1.0625rem; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transform-origin: left center;
+  transition: box-shadow .15s;
+}
+.clip.on { box-shadow: inset 0 0 0 3px var(--ink); }
+.playhead {
+  position: absolute; top: -8px; bottom: -6px; left: calc(var(--px, 0) * 1px);
+  width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none;
+  z-index: 2;
+}
+.playhead::before {
+  content: ""; position: absolute; top: 0; left: -5px;
+  border: 6px solid transparent; border-top-color: var(--ink); border-bottom: 0;
+}
+.beats { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.beats li { border-top: 4px solid var(--c); padding-top: 10px; font-size: .9375rem; color: var(--ink-2); }
+.beats b {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px;
+  color: var(--ink); font-weight: 700; margin-bottom: 4px;
+}
+.beats time {
+  white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 400;
+  color: var(--ink-2); font-size: .875rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clip { animation: lay-in .5s cubic-bezier(.2, .7, .2, 1) both; }
+  .clip:nth-child(2) { animation-delay: .12s; }
+  .clip:nth-child(3) { animation-delay: .24s; }
+  .clip:nth-child(4) { animation-delay: .36s; }
+  @keyframes lay-in { from { transform: scaleX(0); } }
+}
+
+/* sections */
+section.block { padding: 96px 0 48px; }
+h2 {
+  margin: 0;
+  font-weight: 800; font-stretch: 72%;
+  font-size: clamp(2.1rem, 4.4vw, 3.3rem); line-height: 1; letter-spacing: -.01em;
+}
+.split {
+  display: grid; grid-template-columns: 5fr 7fr; gap: 48px;
+  align-items: start;
+}
+.split > h2 { padding-top: 0.12em; max-width: 12ch; }
+.prose p { margin: 0 0 1em; max-width: 60ch; }
+.prose p:first-child { font-size: 1.25rem; line-height: 1.5; }
+
+.steps { list-style: none; margin: 40px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; position: relative; }
+.steps::before {
+  content: ""; position: absolute; left: calc(100% / 6); right: calc(100% / 6);
+  top: 7px; height: 2px; background: var(--line);
+}
+.steps li { position: relative; padding-top: 32px; text-align: left; }
+.steps li::before {
+  content: ""; position: absolute; top: 0; left: 50%; width: 16px; height: 16px; border-radius: 50%;
+  margin-left: -8px; background: var(--paper); border: 3px solid var(--ink);
+}
+.steps li:last-child::before { background: var(--cta); border-color: var(--cta); }
+.steps .when { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.steps h3 { margin: 2px 0 8px; font-size: 1.5rem; font-stretch: 75%; font-weight: 800; line-height: 1.1; }
+.steps p { margin: 0; color: var(--ink-2); max-width: 36ch; }
+@media (min-width: 861px) {
+  .steps li > .when, .steps li > h3, .steps li > p { margin-inline: auto; text-align: left; max-width: 34ch; }
+}
+
+.price {
+  margin-top: 40px; display: grid; grid-template-columns: 4fr 8fr; gap: 48px;
+  align-items: start;
+  border: 1px solid var(--line); border-radius: 14px; padding: 40px;
+}
+.amount { font-weight: 800; font-stretch: 68%; font-size: clamp(4rem, 9vw, 6.5rem); line-height: .9; }
+.amount small { display: block; font-size: 1rem; font-weight: 400; font-stretch: 100%; color: var(--ink-2); margin-top: 10px; line-height: 1.4; }
+.price-body { display: flex; flex-direction: column; align-items: flex-start; min-height: 100%; }
+.includes {
+  list-style: none; margin: 0 0 28px; padding: 0; width: 100%;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px;
+}
+.includes li { padding: 0 0 0 26px; position: relative; line-height: 1.45; }
+.includes li::before {
+  content: ""; position: absolute; left: 0; top: 0.55em; width: 12px; height: 7px;
+  border-left: 2.5px solid var(--ink); border-bottom: 2.5px solid var(--ink); transform: rotate(-45deg);
+}
+
+.faq { margin-top: 32px; max-width: 760px; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary {
+  list-style: none; cursor: pointer; padding: 20px 40px 20px 0; position: relative;
+  font-weight: 700; font-size: 1.125rem;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after {
+  content: ""; position: absolute; right: 6px; top: 50%; width: 10px; height: 10px;
+  border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink);
+  transform: translateY(-35%) rotate(45deg);
+  transition: transform .2s;
+}
+.faq details[open] summary::after { transform: translateY(-65%) rotate(225deg); }
+.faq details p { margin: 0 0 20px; color: var(--ink-2); max-width: 62ch; }
+
+.final { padding: 72px 0 96px; }
+.final h2 { font-size: clamp(2.6rem, 6vw, 4.6rem); max-width: 14ch; margin-bottom: 28px; }
+
+footer { border-top: 1px solid var(--line); padding: 28px 0 40px; font-size: .875rem; color: var(--ink-2); }
+footer .wrap {
+  display: flex; justify-content: flex-start; align-items: center; gap: 24px; flex-wrap: wrap;
+}
+footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
+
+.order-dialog {
+  border: 0; padding: 0; margin: auto; max-width: 520px; width: calc(100% - 24px);
+  border-radius: 14px; background: var(--paper); color: var(--ink);
+  box-shadow: 0 24px 64px rgba(14, 16, 34, .28);
+}
+.order-dialog::backdrop { background: rgba(14, 16, 34, .55); }
+.order-dialog form { padding: 28px 24px 24px; }
+.order-dialog h2 { margin: 0 0 8px; font-size: 1.5rem; font-stretch: 75%; font-weight: 800; }
+.order-dialog p { margin: 0 0 18px; color: var(--ink-2); font-size: .9375rem; }
+.order-dialog label { display: block; margin-bottom: 14px; font-size: .875rem; font-weight: 600; }
+.order-dialog input {
+  display: block; margin-top: 6px; width: 100%; border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; font: inherit; background: var(--paper); color: var(--ink);
+}
+.order-dialog .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.order-dialog .btn-ghost {
+  display: inline-block; background: transparent; color: var(--ink-2); border: 1px solid var(--line);
+  font-weight: 600; text-decoration: none; border-radius: 8px; padding: 12px 16px; line-height: 1.2; cursor: pointer;
+}
+.order-dialog [role="alert"] { color: #b42318; font-size: .875rem; margin: 0 0 12px; }
+
+.hero .frame { margin: 0; }
+
+@supports not (font-stretch: 75%) {
+  .mark, .steps h3, .clip { letter-spacing: -0.02em; }
+  h1, h2, .amount { letter-spacing: -0.025em; }
+}
+
+@media (max-width: 860px) {
+  .hero, .split, .price { grid-template-columns: 1fr; gap: 28px; }
+  .hero { padding-top: 16px; }
+  .split > h2 { max-width: none; padding-top: 0; }
+  .hero .frame { max-width: 640px; margin-inline: auto; width: 100%; }
+  .top nav a:not(.btn) { display: none; }
+  .top nav { gap: 16px; }
+  .beats { grid-template-columns: 1fr 1fr; gap: 20px; }
+  .steps { grid-template-columns: 1fr; gap: 28px; }
+  .steps::before { left: 7px; right: auto; top: 0; bottom: 0; width: 2px; height: auto; }
+  .steps li { padding: 0 0 0 36px; text-align: left; }
+  .steps li::before { left: 0; margin-left: 0; }
+  .price { padding: 28px 20px; }
+  .includes { grid-template-columns: 1fr; }
+  section.block { padding: 72px 0 40px; }
+  .cut { padding-bottom: 24px; }
+  .final { padding: 48px 0 72px; }
+}
+@media (min-width: 521px) and (max-width: 860px) {
+  .top .btn-sm { padding: 11px 18px; }
+}
+@media (max-width: 520px) {
+  .clip { font-size: 0; padding: 0; }
+  .track { height: 40px; }
+  .ruler span:nth-child(even) { display: none; }
+  .top .btn-sm { padding: 9px 12px; font-size: .875rem; }
+  .wrap { width: min(1200px, 100% - 24px); }
+}
+</style>
+</head>
+<body>
+
+<div class="preview" role="note">Preview: checkout isn't connected yet, so the order buttons don't take payment.</div>
+
+<header class="wrap top">
+  <a class="mark" href="#">LaunchCut</a>
+  <nav aria-label="Page">
+    <a href="#how">How it works</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">Questions</a>
+    <a class="btn btn-sm" href="#pricing" data-order>Order a video for $149</a>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <h1 id="hero-title">A 30-second launch video for the thing you just shipped.</h1>
+        <p class="lede">Send a link. Within 48 hours you get a captioned video with voiceover and music, plus the post copy to share it on X, LinkedIn and Product Hunt.</p>
+        <a class="btn" href="#pricing" data-order>Order a video for $149</a>
+        <p class="note">One payment. One round of changes included.</p>
+      </div>
+      <figure class="frame" id="frame">
+        <video id="sample" controls preload="none" playsinline
+               poster="samples/launchcut-poster.jpg"
+               aria-label="Sample: LaunchCut's own 30-second launch video">
+          <source src="samples/launchcut-launch.mp4" type="video/mp4">
+        </video>
+        <figcaption>Sample: this page's own launch video</figcaption>
+      </figure>
+    </section>
+
+    <section class="cut" aria-labelledby="cut-title">
+      <h2 id="cut-title">How your 30 seconds are cut</h2>
+      <div class="timeline" id="timeline">
+        <div class="ruler" id="ruler" aria-hidden="true">
+          <span data-s="0">0:00</span><span data-s="5">0:05</span><span data-s="10">0:10</span><span data-s="15">0:15</span><span data-s="20">0:20</span><span data-s="25">0:25</span><span data-s="30">0:30</span>
+        </div>
+        <div class="track" id="track">
+          <button class="clip" type="button" data-at="0" data-to="4" style="--s:4;--c:var(--hook)">Hook</button>
+          <button class="clip" type="button" data-at="4" data-to="9" style="--s:5;--c:var(--before)">Before</button>
+          <button class="clip" type="button" data-at="9" data-to="24" style="--s:15;--c:var(--product)">Your product</button>
+          <button class="clip" type="button" data-at="24" data-to="30" style="--s:6;--c:var(--ask)">The ask</button>
+          <div class="playhead" aria-hidden="true"></div>
+        </div>
+      </div>
+      <ol class="beats">
+        <li style="--c:var(--hook)"><b>Hook <time>0:00 to 0:04</time></b>The problem in one line, on screen before anyone scrolls past.</li>
+        <li style="--c:var(--before)"><b>Before <time>0:04 to 0:09</time></b>What it costs your user today, in their words.</li>
+        <li style="--c:var(--product)"><b>Your product <time>0:09 to 0:24</time></b>Your real screens, in the order a new user meets them.</li>
+        <li style="--c:var(--ask)"><b>The ask <time>0:24 to 0:30</time></b>Your name, your URL and the one thing to do next.</li>
+      </ol>
+    </section>
+
+    <section class="block split" aria-labelledby="why-title">
+      <h2 id="why-title">Building got easy. Getting seen didn't.</h2>
+      <div class="prose">
+        <p>AI tools turned a month of building into a weekend. Everyone else got the same tools, so your launch post now competes with all of theirs.</p>
+        <p>A link and a paragraph gets scrolled past. A video that shows the product working in its first few seconds gets watched, and gets shared by the people who watched it.</p>
+        <p>Making that video yourself means learning an editor, writing a script and recording your voice, on the weekend you meant to spend talking to customers.</p>
+      </div>
+    </section>
+
+    <section class="block" id="how" aria-labelledby="how-title">
+      <h2 id="how-title">Link in, video out</h2>
+      <ol class="steps">
+        <li>
+          <span class="when">Hour 0</span>
+          <h3>Send your link</h3>
+          <p>Pay, then tell us your product's URL. A demo login or a few screenshots help if it sits behind a sign-in.</p>
+        </li>
+        <li>
+          <span class="when">By hour 48</span>
+          <h3>Review the first cut</h3>
+          <p>We write the script, record the voiceover and cut the video from your real product, then send you a private link.</p>
+        </li>
+        <li>
+          <span class="when">Launch day</span>
+          <h3>Post it</h3>
+          <p>Ask for one round of changes, download the final file and the post copy, and launch.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="block" id="pricing" aria-labelledby="price-title">
+      <h2 id="price-title">One video, one price</h2>
+      <div class="price">
+        <div class="amount">$149<small>US dollars, paid once.<br>No subscription.</small></div>
+        <div class="price-body">
+          <ul class="includes">
+            <li>A 30-second video, 1920 × 1080 MP4</li>
+            <li>Voiceover, music and burned-in captions</li>
+            <li>A script written for your product</li>
+            <li>Post copy for X, LinkedIn and Product Hunt</li>
+            <li>One round of changes</li>
+            <li>Yours to use anywhere, including ads</li>
+          </ul>
+          <a class="btn" href="#pricing" data-order data-main>Order a video for $149</a>
+          <p class="note" id="order-note">You'll be asked for your product's URL at checkout.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Questions</h2>
+      <div class="faq">
+        <details>
+          <summary>What do you need from me?</summary>
+          <p>A link to your product. If it sits behind a login, a demo account or five or six screenshots let us show the real thing instead of mockups.</p>
+        </details>
+        <details>
+          <summary>My product isn't public yet. Can you still make one?</summary>
+          <p>Yes. Send a staging link or screenshots and your launch date, and the video will be ready before it.</p>
+        </details>
+        <details>
+          <summary>Do you need access to my code?</summary>
+          <p>No. We work only from what your users see.</p>
+        </details>
+        <details>
+          <summary>When do the 48 hours start?</summary>
+          <p>When we have your payment and your link. Orders placed on a Saturday or Sunday start on Monday.</p>
+        </details>
+        <details>
+          <summary>What if I don't like the first cut?</summary>
+          <p>Tell us what's off and we'll recut it once. If the second cut still misses, you get your money back.</p>
+        </details>
+        <details>
+          <summary>Who owns the video?</summary>
+          <p>You do. Post it, put it on your homepage, or run it as an ad.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="final" aria-labelledby="final-title">
+      <h2 id="final-title">Ship the video with the product.</h2>
+      <a class="btn" href="#pricing" data-order>Order a video for $149</a>
+      <p class="note">One payment. One round of changes included.</p>
+    </section>
+  </div>
+</main>
+
+<dialog class="order-dialog" id="order-dialog" aria-labelledby="order-dialog-title">
+  <form id="order-form" method="dialog">
+    <h2 id="order-dialog-title">Order a 30-second launch video</h2>
+    <p>Pay $149 once. We use your product URL to cut the video and email you when the first cut is ready.</p>
+    <label>Name (optional)<input name="name" id="order-name" autocomplete="name" maxlength="100"></label>
+    <label>Email<input name="email" id="order-email" type="email" autocomplete="email" required maxlength="254"></label>
+    <label>Product URL<input name="productUrl" id="order-product-url" type="url" inputmode="url" placeholder="https://your-product.example" required maxlength="2048"></label>
+    <p hidden aria-hidden="true"><label>Leave empty<input name="website" tabindex="-1" autocomplete="off"></label></p>
+    <p class="note" id="order-dialog-note"></p>
+    <p role="alert" id="order-error" hidden></p>
+    <div class="actions">
+      <button type="submit" class="btn" id="order-pay">Pay $149</button>
+      <button type="button" class="btn-ghost" id="order-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 LaunchCut</span>
+    <span id="contact"></span>
+  </div>
+</footer>
+
+<script>
+const CONTACT_EMAIL = "";
+const API_V1 = (document.querySelector('meta[name="ev-api"]')?.content || "").replace(/\/$/, "");
+const checkoutLive = Boolean(API_V1);
+document.documentElement.classList.toggle("is-preview", !checkoutLive);
+
+const orderDialog = document.getElementById("order-dialog");
+const orderForm = document.getElementById("order-form");
+const orderError = document.getElementById("order-error");
+const orderPay = document.getElementById("order-pay");
+const orderNote = document.getElementById("order-note");
+const orderDialogNote = document.getElementById("order-dialog-note");
+
+function showOrderError(message) {
+  orderError.hidden = !message;
+  orderError.textContent = message || "";
+}
+
+function loadRazorpay() {
+  return new Promise((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+function openOrderDialog() {
+  if (!checkoutLive) return;
+  showOrderError("");
+  orderDialog.showModal();
+  document.getElementById("order-email")?.focus();
+}
+
+for (const a of document.querySelectorAll("[data-order]")) {
+  a.addEventListener("click", (event) => {
+    if (!checkoutLive) return;
+    event.preventDefault();
+    openOrderDialog();
+  });
+  if (!checkoutLive && a.hasAttribute("data-main")) {
+    a.setAttribute("aria-disabled", "true");
+  }
+}
+
+document.getElementById("order-cancel")?.addEventListener("click", () => orderDialog.close());
+if (!checkoutLive) {
+  orderNote.textContent = "Checkout opens soon.";
+  orderDialogNote.textContent = "Checkout opens soon.";
+}
+
+if (CONTACT_EMAIL) {
+  const c = document.getElementById("contact");
+  c.innerHTML = 'Questions? <a href="mailto:' + encodeURI(CONTACT_EMAIL) + '"></a>';
+  c.querySelector("a").textContent = CONTACT_EMAIL;
+}
+
+orderForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!checkoutLive) return;
+  const fd = new FormData(orderForm);
+  if ((fd.get("website") || "").toString().trim()) return;
+  showOrderError("");
+  orderPay.disabled = true;
+  orderPay.textContent = "Starting checkout…";
+  try {
+    const checkoutRes = await fetch(API_V1 + "/public/launchcut/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: (fd.get("name") || "").toString().trim() || undefined,
+        email: (fd.get("email") || "").toString().trim(),
+        productUrl: (fd.get("productUrl") || "").toString().trim(),
+      }),
+    });
+    const checkout = await checkoutRes.json().catch(() => ({}));
+    if (!checkoutRes.ok) throw new Error(checkout.detail || "Checkout could not start. Try again shortly.");
+    if (!(await loadRazorpay())) throw new Error("Could not load the payment form.");
+    const rzp = new Razorpay({
+      key: checkout.keyId,
+      amount: checkout.amountPaise,
+      currency: checkout.currency,
+      name: "LaunchCut",
+      description: "30-second launch video",
+      order_id: checkout.orderId,
+      prefill: { email: (fd.get("email") || "").toString().trim(), name: (fd.get("name") || "").toString().trim() },
+      notes: { productUrl: (fd.get("productUrl") || "").toString().trim() },
+      handler(response) {
+        fetch(API_V1 + "/public/launchcut/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            paymentId: checkout.paymentId,
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+          }),
+        }).then((res) => {
+          if (!res.ok) throw new Error("Payment recorded but confirmation failed. Email support with your receipt.");
+          orderDialog.close();
+          orderForm.reset();
+          orderNote.textContent = "Thanks — payment received. Check your email for next steps.";
+          alert("Payment received. Your 48 hours start now (weekend orders start Monday).");
+        }).catch((reason) => {
+          showOrderError(reason.message || "Confirmation failed.");
+        }).finally(() => {
+          orderPay.disabled = false;
+          orderPay.textContent = "Pay $149";
+        });
+      },
+      modal: { ondismiss() {
+        orderPay.disabled = false;
+        orderPay.textContent = "Pay $149";
+      }},
+    });
+    rzp.open();
+  } catch (reason) {
+    showOrderError(reason instanceof Error ? reason.message : "Checkout failed.");
+    orderPay.disabled = false;
+    orderPay.textContent = "Pay $149";
+  }
+});
+
+// Timeline geometry matches clip flex widths (30 s, 3px gaps between four clips).
+const BEAT_DUR = [4, 5, 15, 6];
+const GAP = 3;
+const CUT_SEC = 30;
+
+const video = document.getElementById("sample");
+const track = document.getElementById("track");
+const frame = document.getElementById("frame");
+const clips = [...track.querySelectorAll(".clip")];
+const ruler = document.getElementById("ruler");
+
+function timeToPx(seconds, trackWidth) {
+  const w = trackWidth ?? track.offsetWidth;
+  const content = Math.max(w - GAP * 3, 0);
+  const s = Math.max(0, Math.min(seconds, CUT_SEC));
+  let x = 0;
+  let t = 0;
+  for (let i = 0; i < BEAT_DUR.length; i++) {
+    const len = BEAT_DUR[i];
+    const segW = content * (len / CUT_SEC);
+    if (s <= t + len || i === BEAT_DUR.length - 1) {
+      const inSeg = Math.min(Math.max(s - t, 0), len);
+      x += segW * (inSeg / len);
+      break;
+    }
+    x += segW + GAP;
+    t += len;
+  }
+  return x;
+}
+
+function layoutRuler() {
+  if (!ruler) return;
+  const w = track.offsetWidth;
+  for (const span of ruler.querySelectorAll("[data-s]")) {
+    const sec = +span.dataset.s;
+    const px = timeToPx(sec, w);
+    if (sec === 0) span.style.left = "0";
+    else if (sec >= CUT_SEC) span.style.left = px + "px";
+    else span.style.left = px + "px";
+    span.style.transform = sec === 0 ? "none" : sec >= CUT_SEC ? "translateX(-100%)" : "translateX(-50%)";
+  }
+}
+
+let raf = 0;
+function sync() {
+  const d = video.duration || CUT_SEC;
+  const s = Math.min((video.currentTime / d) * CUT_SEC, CUT_SEC);
+  track.style.setProperty("--px", timeToPx(s));
+  for (const c of clips) {
+    c.classList.toggle("on", s >= +c.dataset.at && s < +c.dataset.to && !video.paused);
+  }
+  if (!video.paused) raf = requestAnimationFrame(sync);
+}
+layoutRuler();
+window.addEventListener("load", layoutRuler);
+new ResizeObserver(() => layoutRuler()).observe(track);
+video.addEventListener("play", () => { frame.classList.add("playing"); cancelAnimationFrame(raf); sync(); });
+video.addEventListener("pause", () => { cancelAnimationFrame(raf); sync(); });
+video.addEventListener("seeked", sync);
+for (const c of clips) {
+  c.setAttribute("aria-label", c.textContent + ": play from " + c.dataset.at + " seconds");
+  c.addEventListener("click", () => {
+    const go = () => { video.currentTime = +c.dataset.at * ((video.duration || 30) / 30); video.play(); };
+    if (video.readyState >= 1) go(); else { video.addEventListener("loadedmetadata", go, { once: true }); video.load(); }
+  });
+}
+</script>
+</body>
+</html>

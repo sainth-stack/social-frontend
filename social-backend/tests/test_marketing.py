@@ -60,6 +60,7 @@ def test_contact_normalizes_and_stores_only_expected_fields(client, db, monkeypa
     doc = db["marketing_contacts"].find_one({"id": body["id"]}, {"_id": 0})
     assert doc == {
         "id": body["id"],
+        "type": "enquiry",
         "name": "Ada Lovelace",
         "email": "ada@example.com",
         "company": "Analytical Engines",

@@ -15,6 +15,7 @@ from app.marketing.schemas import (
     ContactReceivedOut,
     ContactRequest,
     ContactStatus,
+    ContactType,
     EventRequest,
     MarketingAnalyticsOut,
     MarketingDailyOut,
@@ -28,6 +29,7 @@ def create_contact(db: Database, payload: ContactRequest) -> ContactReceivedOut:
         db["marketing_contacts"].insert_one(
             {
                 "id": contact_id,
+                "type": "enquiry",
                 "name": payload.name,
                 "email": str(payload.email).lower(),
                 "company": payload.company or None,
@@ -56,7 +58,20 @@ def record_event(db: Database, payload: EventRequest) -> None:
 
 
 def _contact_out(doc: dict) -> ContactOut:
-    data = {key: doc[key] for key in ContactOut.model_fields}
+    data = {
+        "id": doc["id"],
+        "type": doc.get("type") or "enquiry",
+        "name": doc["name"],
+        "email": doc["email"],
+        "company": doc.get("company"),
+        "message": doc["message"],
+        "product_url": doc.get("product_url"),
+        "payment_status": doc.get("payment_status"),
+        "payment_id": doc.get("payment_id"),
+        "status": doc["status"],
+        "created_at": doc["created_at"],
+        "updated_at": doc["updated_at"],
+    }
     for key in ("created_at", "updated_at"):
         if data[key].tzinfo is None:
             data[key] = data[key].replace(tzinfo=timezone.utc)
@@ -68,18 +83,31 @@ def list_contacts(
     *,
     search: str | None,
     status_filter: ContactStatus | None,
+    type_filter: ContactType | None,
     page: int,
     page_size: int,
 ) -> ContactListOut:
-    query: dict = {}
+    and_parts: list[dict] = []
+    if status_filter is not None:
+        and_parts.append({"status": status_filter})
+    if type_filter == "launchcut":
+        and_parts.append({"type": "launchcut"})
+    elif type_filter == "enquiry":
+        and_parts.append({"$or": [{"type": "enquiry"}, {"type": {"$exists": False}}]})
     if search and search.strip():
         pattern = re.escape(search.strip())
-        query["$or"] = [
-            {field: {"$regex": pattern, "$options": "i"}}
-            for field in ("name", "email", "company", "message")
-        ]
-    if status_filter is not None:
-        query["status"] = status_filter
+        and_parts.append({
+            "$or": [
+                {field: {"$regex": pattern, "$options": "i"}}
+                for field in ("name", "email", "company", "message", "product_url")
+            ]
+        })
+    if not and_parts:
+        query: dict = {}
+    elif len(and_parts) == 1:
+        query = and_parts[0]
+    else:
+        query = {"$and": and_parts}
     total = db["marketing_contacts"].count_documents(query)
     rows = (
         db["marketing_contacts"]

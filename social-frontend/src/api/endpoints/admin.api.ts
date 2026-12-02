@@ -32,6 +32,7 @@ export const adminApi = {
   async listContacts(params: {
     search?: string;
     status?: ContactSubmission["status"];
+    type?: ContactSubmission["type"];
     page?: number;
     pageSize?: number;
   } = {}, signal?: AbortSignal): Promise<ContactList> {

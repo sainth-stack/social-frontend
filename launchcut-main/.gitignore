@@ -1,0 +1,6 @@
+.hyperframes/
+video/brag.mp4
+video/snaps*/
+.vercel/
+.env*
+node_modules/

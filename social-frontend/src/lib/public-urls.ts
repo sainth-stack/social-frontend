@@ -25,3 +25,4 @@ export const APP_URL = publicUrl(
 /** Legal pages are served on the marketing site; auth links open these in a new tab. */
 export const PRIVACY_URL = `${MARKETING_URL}/privacy`;
 export const TERMS_URL = `${MARKETING_URL}/terms`;
+export const CONTACT_URL = `${MARKETING_URL}/contact`;

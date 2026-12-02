@@ -27,6 +27,12 @@ function schedule(path: string, itemId: string, requestId: string, consent = fal
 }
 
 describe("offline planner mock module", () => {
+  it("suggests a demo brief from brand voice", () => {
+    const result = handlePlannerMock(`${base}/brief/suggest`, "POST", {}, {}) as { brief: string; suggestedTone: string; publishedCount: number };
+    expect(result.brief).toMatch(/brand voice/i);
+    expect(result.suggestedTone).toBe("Friendly");
+    expect(result.publishedCount).toBe(2);
+  });
   it("allows deliberate simultaneous posts only after independent current generation and final consent", () => {
     const first = draft("collision-account", "collision-first");
     expect(schedule(first.path, first.item.id, "collision-schedule-first").items[0].outcome).toBe("scheduled");

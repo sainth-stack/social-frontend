@@ -11,6 +11,14 @@ class PlannerInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class PlannerBriefSuggestionOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    brief: str = Field(min_length=10, max_length=8000)
+    suggestedTone: Literal["Professional", "Friendly", "Bold", "Playful", "Inspiring"] = "Professional"
+    publishedCount: int = Field(ge=0)
+
+
 class SlotOverride(PlannerInput):
     date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     platform: Literal["facebook", "instagram", "linkedin"]

@@ -9,6 +9,7 @@ describe("Product navigation", () => {
     expect(within(main).getByRole("link", { name: "Features" })).toHaveAttribute("href", "/features");
     expect(within(main).getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing");
     expect(within(main).getByRole("link", { name: "How it works" })).toHaveAttribute("href", "/#how-it-works");
+    expect(within(main).getByRole("link", { name: "Contact" })).toHaveAttribute("href", "/contact");
     expect(screen.queryByRole("button", { name: "Features" })).toBeNull();
     expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
   });

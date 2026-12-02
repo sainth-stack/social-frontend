@@ -16,12 +16,19 @@ import { useAppSelector } from "@/store/hooks";
 import type { ContactList, ContactSubmission } from "@/types/admin";
 
 type Status = ContactSubmission["status"];
-type Filters = { search: string; status: Status | "all"; page: number };
+type ContactType = ContactSubmission["type"];
+type Filters = { search: string; status: Status | "all"; type: ContactType | "all"; page: number };
 const statuses: { value: Status; label: string }[] = [
   { value: "new", label: "New" },
   { value: "in_progress", label: "In progress" },
   { value: "resolved", label: "Resolved" },
 ];
+const types: { value: ContactType | "all"; label: string }[] = [
+  { value: "all", label: "All types" },
+  { value: "enquiry", label: "EarnedVoice enquiries" },
+  { value: "launchcut", label: "LaunchCut orders" },
+];
+const typeLabels: Record<ContactType, string> = { enquiry: "Enquiry", launchcut: "LaunchCut" };
 
 function dateLabel(value: string) {
   const date = new Date(value);
@@ -43,7 +50,12 @@ function ContactCard({ contact, savingId, disabled, onSave }: {
           <div className="min-w-0 space-y-1 break-words">
             <h2 className="font-semibold">{contact.name}</h2>
             <a href={`mailto:${contact.email}`} className="break-all text-sm text-primary underline underline-offset-4">{contact.email}</a>
-            <p className="text-sm text-muted-foreground">{contact.company || "No company provided"}</p>
+            <p className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{typeLabels[contact.type]}</span>
+              {contact.type === "launchcut" && contact.paymentStatus ? ` · Payment ${contact.paymentStatus}` : null}
+              {contact.company ? ` · ${contact.company}` : contact.type === "enquiry" ? " · No company provided" : null}
+            </p>
+            {contact.productUrl ? <a href={contact.productUrl} target="_blank" rel="noreferrer" className="break-all text-sm text-primary underline underline-offset-4">{contact.productUrl}</a> : null}
             <p className="text-xs text-muted-foreground">Received <time dateTime={contact.createdAt}>{dateLabel(contact.createdAt)}</time></p>
             <p className="text-xs text-muted-foreground">Updated <time dateTime={contact.updatedAt}>{dateLabel(contact.updatedAt)}</time></p>
           </div>
@@ -77,7 +89,7 @@ export default function AdminContacts() {
 }
 
 function ContactsContent() {
-  const [filters, setFilters] = useState<Filters>({ search: "", status: "all", page: 1 });
+  const [filters, setFilters] = useState<Filters>({ search: "", status: "all", type: "all", page: 1 });
   const [result, setResult] = useState<ContactList | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -141,6 +153,7 @@ function ContactsContent() {
       void adminApi.listContacts({
         search: filters.search.trim() || undefined,
         status: filters.status === "all" ? undefined : filters.status,
+        type: filters.type === "all" ? undefined : filters.type,
         page: filters.page,
         pageSize: 20,
       }, abort.signal).then((response) => {
@@ -198,12 +211,21 @@ function ContactsContent() {
           <label htmlFor="contact-search" className="text-sm font-medium">Search enquiries</label>
           <Input id="contact-search" value={filters.search} placeholder="Name, email, company or message" onChange={(event) => changeFilters({ ...filters, search: event.target.value, page: 1 })} />
         </div>
-        <AdminFilters activeCount={Number(filters.status !== "all")}><div className="space-y-1.5 sm:w-48">
-          <label htmlFor="contact-filter" className="text-sm font-medium">Filter status</label>
-          <Select value={filters.status} onValueChange={(value) => changeFilters({ ...filters, status: value as Filters["status"], page: 1 })}>
-            <SelectTrigger id="contact-filter" aria-label="Filter status"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All statuses</SelectItem>{statuses.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-          </Select>
+        <AdminFilters activeCount={Number(filters.status !== "all") + Number(filters.type !== "all")}><div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:w-48">
+            <label htmlFor="contact-filter" className="text-sm font-medium">Filter status</label>
+            <Select value={filters.status} onValueChange={(value) => changeFilters({ ...filters, status: value as Filters["status"], page: 1 })}>
+              <SelectTrigger id="contact-filter" aria-label="Filter status"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">All statuses</SelectItem>{statuses.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5 sm:w-56">
+            <label htmlFor="contact-type-filter" className="text-sm font-medium">Filter type</label>
+            <Select value={filters.type} onValueChange={(value) => changeFilters({ ...filters, type: value as Filters["type"], page: 1 })}>
+              <SelectTrigger id="contact-type-filter" aria-label="Filter submission type"><SelectValue /></SelectTrigger>
+              <SelectContent>{types.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
         </div></AdminFilters>
       </CardContent></Card>
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
@@ -220,7 +242,7 @@ function ContactsContent() {
             <div className="space-y-3 rounded-xl border bg-card p-8 text-center">
               <h2 className="font-semibold">No enquiries found</h2>
               <p className="text-sm text-muted-foreground">{filters.search || filters.status !== "all" ? "Try another search or clear your filters." : "Contact submissions will appear here when they arrive."}</p>
-              {filters.search || filters.status !== "all" ? <Button variant="outline" onClick={() => changeFilters({ search: "", status: "all", page: 1 })}>Clear filters</Button> : null}
+              {filters.search || filters.status !== "all" || filters.type !== "all" ? <Button variant="outline" onClick={() => changeFilters({ search: "", status: "all", type: "all", page: 1 })}>Clear filters</Button> : null}
             </div>
           ) : <div className="space-y-4">{result.items.map((contact) => <ContactCard key={`${contact.id}-${contact.updatedAt}-${contact.status}`} contact={contact} savingId={savingId} disabled={loading || error || savingId !== null} onSave={saveContact} />)}</div>}
           <nav aria-label="Enquiry pagination" className="flex flex-wrap items-center justify-between gap-3">

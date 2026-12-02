@@ -350,7 +350,7 @@ def test_without_a_gemini_key_bedrock_is_used_directly(monkeypatch):
 
 def test_a_selected_gemini_model_without_a_key_is_an_error_not_a_switch(monkeypatch):
     calls = _gemini_setup(monkeypatch)
-    monkeypatch.setattr(image_generator, "_selected_image_model", lambda: "gemini-3-pro-image")
+    monkeypatch.setattr(image_generator, "_selected_image_model", lambda: "gemini-3.1-flash-lite-image")
     monkeypatch.setattr(image_generator.gemini_image, "configured", lambda: False)
     with pytest.raises(ImageProviderError) as info:
         image_generator._generate_image(mode="create", prompt="p", size="1024x1024", quality="premium")

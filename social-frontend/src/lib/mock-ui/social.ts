@@ -725,14 +725,9 @@ function handle(path: string, method: string, params: Record<string, string>, bo
   }
   if (route === "ai-models" && verb === "GET") {
     const result: AIModelCatalog = { textModels: [], imageModels: [
-      { id: "gemini-2.5-flash-image", label: "Gemini 2.5 Flash Image", provider: "Google Gemini", region: "global", availability: "catalogued", invokeAccessVerified: false, imageSize: "1K" },
-      { id: "gemini-3-pro-image", label: "Gemini 3 Pro Image", provider: "Google Gemini", region: "global", availability: "catalogued", invokeAccessVerified: false },
-      { id: "gemini-3.1-flash-image", label: "Gemini 3.1 Flash Image", provider: "Google Gemini", region: "global", availability: "catalogued", invokeAccessVerified: false },
-      { id: "gemini-3.1-flash-lite-image", label: "Gemini 3.1 Flash Lite Image", provider: "Google Gemini", region: "global", availability: "catalogued", invokeAccessVerified: false },
+      { id: "gemini-3.1-flash-lite-image", label: "Gemini 3.1 Flash-Lite", provider: "Google Gemini", region: "global", availability: "catalogued", invokeAccessVerified: false, imageSize: "1K" },
       { id: "stability.stable-image-ultra-v1:1", label: "Stable Image Ultra", provider: "Stability AI", region: "us-west-2", availability: "catalogued", invokeAccessVerified: false },
-      { id: "stability.sd3-5-large-v1:0", label: "Stable Diffusion 3.5 Large", provider: "Stability AI", region: "us-west-2", availability: "catalogued", invokeAccessVerified: false },
-      { id: "stability.stable-image-core-v1:1", label: "Stable Image Core", provider: "Stability AI", region: "us-west-2", availability: "catalogued", invokeAccessVerified: false },
-    ], defaultTextModelId: null, defaultImageModelId: "gemini-2.5-flash-image",
+    ], defaultTextModelId: null, defaultImageModelId: "gemini-3.1-flash-lite-image",
       discovery: [], cacheTtlSeconds: 0, invokeAccessVerified: false, message: "Demo mode: no AI models or providers are contacted. Text is canned sample copy; visuals are SVG placeholders." };
     return result;
   }

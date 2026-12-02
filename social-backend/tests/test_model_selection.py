@@ -22,12 +22,7 @@ from app.workspaces.deps import require_workspace_access
 
 GPT = "openai.gpt-oss-120b-1:0"
 GPT_SMALL = "openai.gpt-oss-20b-1:0"
-SD = "stability.sd3-5-large-v1:0"
 ULTRA = "stability.stable-image-ultra-v1:1"
-CORE = "stability.stable-image-core-v1:1"
-GEMINI = "gemini-2.5-flash-image"
-GEMINI_PRO = "gemini-3-pro-image"
-GEMINI_FLASH = "gemini-3.1-flash-image"
 GEMINI_LITE = "gemini-3.1-flash-lite-image"
 NOVA = "amazon.nova-canvas-v1:0"
 SONNET = "us.anthropic.claude-sonnet-4-6"
@@ -52,7 +47,9 @@ def isolated_models(monkeypatch):
     selection._cache.clear()
     factory._get_llm_client.cache_clear()
     monkeypatch.setattr(settings, "bedrock_model_id", "configured-default")
-    monkeypatch.setattr(settings, "bedrock_image_model_id", SD)
+    monkeypatch.setattr(settings, "bedrock_image_model_id", ULTRA)
+    monkeypatch.setattr(settings, "image_provider", "auto")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
     monkeypatch.setattr(settings, "bedrock_image_region", None)
     monkeypatch.setattr(settings, "bedrock_region", "us-east-1")
     monkeypatch.setattr(settings, "bedrock_aws_access_key_id", "test-key")
@@ -87,39 +84,38 @@ def model_client():
 def test_discovery_denied_is_honest_and_curated():
     catalog = selection.get_model_catalog()
     assert len(catalog["textModels"]) == 8
-    assert {m["id"] for m in catalog["imageModels"]} == {SD, ULTRA, CORE}
+    assert {m["id"] for m in catalog["imageModels"]} == {ULTRA}
     assert {m["provider"] for m in catalog["textModels"]} == {"Anthropic", "OpenAI", "DeepSeek", "Amazon"}
     assert all(m["availability"] == "unknown" for m in catalog["textModels"] + catalog["imageModels"])
     assert all(not m["invokeAccessVerified"] for m in catalog["textModels"] + catalog["imageModels"])
     assert all(d["foundationModels"] == d["inferenceProfiles"] == "access_denied" for d in catalog["discovery"])
     assert catalog["defaultTextModelId"] == "configured-default"
-    assert catalog["defaultImageModelId"] == SD
+    assert catalog["defaultImageModelId"] == ULTRA
     assert catalog["invokeAccessVerified"] is False
     assert all("gpt-5" not in m["id"] for m in catalog["textModels"])
-    assert {m["id"] for m in catalog["imageModels"] if m["supportsImageVariation"]} == {SD, ULTRA}
+    assert {m["id"] for m in catalog["imageModels"] if m["supportsImageVariation"]} == {ULTRA}
     assert all(m["region"] == "us-west-2" for m in catalog["imageModels"])
 
 
 def test_gemini_is_primary_catalog_model_when_configured(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")
-    monkeypatch.setattr(settings, "gemini_image_model_id", GEMINI)
+    monkeypatch.setattr(settings, "gemini_image_model_id", GEMINI_LITE)
     monkeypatch.setattr(settings, "gemini_image_size", "1K")
     catalog = selection.get_model_catalog()
-    assert catalog["imageModels"][0]["id"] == GEMINI
+    assert catalog["imageModels"][0]["id"] == GEMINI_LITE
     assert catalog["imageModels"][0]["provider"] == "Google Gemini"
     assert catalog["imageModels"][0]["region"] == "global"
     assert catalog["imageModels"][0]["imageSize"] == "1K"
-    assert catalog["defaultImageModelId"] == GEMINI
-    assert {m["id"] for m in catalog["imageModels"] if m["provider"] == "Google Gemini"} == {GEMINI, GEMINI_PRO, GEMINI_FLASH, GEMINI_LITE}
-    assert {m["id"] for m in catalog["imageModels"]} >= {GEMINI, GEMINI_PRO, GEMINI_FLASH, GEMINI_LITE, SD, ULTRA, CORE}
-    assert selection.validate_model_selection(None, GEMINI).image == GEMINI
-    assert selection.validate_model_selection(None, GEMINI_PRO).image == GEMINI_PRO
+    assert catalog["defaultImageModelId"] == GEMINI_LITE
+    assert {m["id"] for m in catalog["imageModels"] if m["provider"] == "Google Gemini"} == {GEMINI_LITE}
+    assert {m["id"] for m in catalog["imageModels"]} == {GEMINI_LITE, ULTRA}
+    assert selection.validate_model_selection(None, GEMINI_LITE).image == GEMINI_LITE
     assert selection.validate_model_selection(None, ULTRA).image == ULTRA
 
 
 def test_gemini_is_rejected_when_not_configured():
     with pytest.raises(HTTPException) as exc:
-        selection.validate_model_selection(None, GEMINI)
+        selection.validate_model_selection(None, GEMINI_LITE)
     assert exc.value.status_code == 422
 
 
@@ -128,7 +124,7 @@ def test_discovery_filters_models_and_uses_active_profiles(isolated_models):
     isolated_models.list_foundation_models.return_value = {"modelSummaries": [
         _foundation(GPT), _foundation(GPT_SMALL, lifecycle="RETIRED"),
         _foundation("deepseek.v3-v1:0", inference="PROVISIONED"),
-        _foundation(SD, "IMAGE"), _foundation(NOVA, "IMAGE", lifecycle="RETIRED"),
+        _foundation(ULTRA, "IMAGE"), _foundation(NOVA, "IMAGE", lifecycle="RETIRED"),
         _foundation("untrusted.model-v1:0"),
     ]}
     isolated_models.list_inference_profiles.side_effect = None
@@ -139,7 +135,7 @@ def test_discovery_filters_models_and_uses_active_profiles(isolated_models):
     ]}
     catalog = selection.get_model_catalog()
     assert {m["id"] for m in catalog["textModels"]} == {GPT, SONNET}
-    assert [m["id"] for m in catalog["imageModels"]] == [SD]
+    assert [m["id"] for m in catalog["imageModels"]] == [ULTRA]
     assert all(m["availability"] == "catalogued" for m in catalog["textModels"])
     assert not catalog["invokeAccessVerified"]
 
@@ -156,15 +152,13 @@ def test_latest_available_sonnet_fallback(isolated_models):
 def test_image_catalog_excludes_retired_nova_even_if_discovered_active(isolated_models):
     isolated_models.list_foundation_models.side_effect = None
     isolated_models.list_foundation_models.return_value = {"modelSummaries": [
-        _foundation(SD, "IMAGE"), _foundation(ULTRA, "IMAGE"),
-        _foundation(CORE, "IMAGE"), _foundation(NOVA, "IMAGE"),
+        _foundation(ULTRA, "IMAGE"), _foundation(NOVA, "IMAGE"),
     ]}
     catalog = selection.get_model_catalog()
-    assert {m["id"] for m in catalog["imageModels"]} == {SD, ULTRA, CORE}
+    assert {m["id"] for m in catalog["imageModels"]} == {ULTRA}
     assert all(m["availability"] == "catalogued" for m in catalog["imageModels"])
     assert all(not m["invokeAccessVerified"] for m in catalog["imageModels"])
-    for model in (SD, ULTRA, CORE):
-        assert selection.validate_model_selection(None, model).image == model
+    assert selection.validate_model_selection(None, ULTRA).image == ULTRA
 
 
 @pytest.mark.parametrize("summary", [
@@ -239,7 +233,7 @@ def test_control_client_uses_configured_region_and_credentials(monkeypatch):
     assert kwargs["aws_secret_access_key"] == "test-secret"
 
 
-@pytest.mark.parametrize("text,image", [("gpt-5", None), ("arbitrary.model", None), ("", None), (None, GPT), (SD, None), (None, NOVA), (None, "stability.stable-image-ultra-v1:0"), (None, "stability.stable-image-core-v1:0")])
+@pytest.mark.parametrize("text,image", [("gpt-5", None), ("arbitrary.model", None), ("", None), (None, GPT), (None, NOVA), (None, "stability.stable-image-ultra-v1:0"), (None, "stability.sd3-5-large-v1:0"), (None, "stability.stable-image-core-v1:0"), (None, GEMINI_LITE)])
 def test_invalid_selection_rejected_before_discovery(text, image, monkeypatch):
     catalog = Mock(side_effect=AssertionError("Invalid models must not trigger discovery"))
     monkeypatch.setattr(selection, "get_model_catalog", catalog)
@@ -264,7 +258,7 @@ def test_no_headers_preserves_defaults_without_discovery(monkeypatch):
     models = selection.validate_model_selection(None, None)
     with selection.selected_models(models):
         assert factory.get_llm_model() == "configured-default"
-        assert bedrock_image._resolved_image_model_id() == SD
+        assert bedrock_image._resolved_image_model_id() == ULTRA
 
 
 def test_nested_selection_and_exception_cleanup():
@@ -273,12 +267,12 @@ def test_nested_selection_and_exception_cleanup():
         assert factory.get_llm_model() == GPT
         assert bedrock_image._resolved_image_model_id() == ULTRA
         with pytest.raises(RuntimeError):
-            with selection.selected_models(selection.ModelSelection(text=GPT_SMALL, image=SD)):
+            with selection.selected_models(selection.ModelSelection(text=GPT_SMALL, image=ULTRA)):
                 assert factory.get_llm_model() == GPT_SMALL
                 raise RuntimeError("failure")
         assert factory.get_llm_model() == GPT
     assert factory.get_llm_model() == settings.bedrock_model_id == "configured-default"
-    assert settings.bedrock_image_model_id == SD
+    assert settings.bedrock_image_model_id == ULTRA
 
 
 @pytest.mark.parametrize("default", ["", "configured-default"])
@@ -306,22 +300,17 @@ def test_selected_text_id_forwarded_to_converse_and_cache_isolated(monkeypatch, 
     assert settings.bedrock_model_id == default
 
 
-@pytest.mark.parametrize("model,expected_region", [(SD, "us-west-2"), (ULTRA, "us-west-2"), (CORE, "us-west-2")])
+@pytest.mark.parametrize("model,expected_region", [(ULTRA, "us-west-2")])
 @pytest.mark.parametrize("explicit_region", [None, "eu-west-1"])
 @pytest.mark.parametrize("variation", [False, True])
 def test_image_id_and_selected_region_forwarded(monkeypatch, model, expected_region, explicit_region, variation):
     monkeypatch.setattr(settings, "bedrock_image_region", explicit_region)
-    monkeypatch.setattr(settings, "bedrock_image_model_id", ULTRA if model == SD else SD)
+    monkeypatch.setattr(settings, "bedrock_image_model_id", "stability.unknown-v1:0")
     runtime = Mock()
     runtime.invoke_model.return_value = {"body": io.BytesIO(json.dumps({"images": [base64.b64encode(b"image").decode()]}).encode())}
     mocked = Mock(return_value=runtime)
     monkeypatch.setattr(bedrock_image, "get_bedrock_runtime_client", mocked)
     with selection.selected_models(selection.ModelSelection(image=model)):
-        if variation and model == CORE:
-            with pytest.raises(RuntimeError, match="text-to-image only"):
-                bedrock_image.generate_image_variation(prompt="test", source_image_bytes=b"source")
-            mocked.assert_not_called()
-            return
         if variation:
             image = bedrock_image.generate_image_variation(prompt="test", source_image_bytes=b"source")
         else:
@@ -337,18 +326,12 @@ def test_image_id_and_selected_region_forwarded(monkeypatch, model, expected_reg
         assert body["image"] == base64.b64encode(b"source").decode()
         assert body["strength"] == 0.65
         assert "aspect_ratio" not in body
-        if model == SD:
-            assert body["mode"] == "image-to-image"
-        else:
-            assert "mode" not in body
+        assert "mode" not in body
     else:
         assert body["aspect_ratio"] == "1:1"
         assert body["negative_prompt"]
         assert "image" not in body
-        if model == CORE:
-            assert "mode" not in body
-        else:
-            assert body["mode"] == "text-to-image"
+        assert body["mode"] == "text-to-image"
 
 
 @pytest.mark.parametrize("model", [NOVA, "amazon.titan-image-generator-v2:0", "unknown.image-v1:0", "stability.unknown-v1:0", "stability.stable-image-ultra-v1:0", "stability.stable-image-core-v1:0"])
@@ -373,7 +356,7 @@ def test_supported_selection_overrides_retired_image_default(monkeypatch):
         assert bedrock_image._resolved_image_model_id() == ULTRA
 
 
-@pytest.mark.parametrize("model", [SD, ULTRA, CORE])
+@pytest.mark.parametrize("model", [ULTRA])
 def test_image_text_payload_limits_prompt_and_maps_aspect_ratio(monkeypatch, model):
     invoke = Mock(return_value=[base64.b64encode(b"image").decode()])
     monkeypatch.setattr(bedrock_image, "_invoke_raw", invoke)
@@ -382,7 +365,7 @@ def test_image_text_payload_limits_prompt_and_maps_aspect_ratio(monkeypatch, mod
     body = invoke.call_args.args[0]
     assert body["prompt"] == "x" * 10000
     assert body["aspect_ratio"] == "16:9"
-    assert set(body) == {"prompt", "aspect_ratio", "output_format", "negative_prompt"} | ({"mode"} if model != CORE else set())
+    assert set(body) == {"prompt", "aspect_ratio", "output_format", "negative_prompt", "mode"}
 
 
 @pytest.mark.parametrize("payload,reason", [
@@ -497,12 +480,12 @@ def test_concurrent_requests_have_isolated_models(model_client, monkeypatch):
         return response.json()["prompt"]
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(request, GPT, SD)
+        first = pool.submit(request, GPT, ULTRA)
         second = pool.submit(request, GPT_SMALL, ULTRA)
-        assert first.result() == f"{GPT}|{SD}"
+        assert first.result() == f"{GPT}|{ULTRA}"
         assert second.result() == f"{GPT_SMALL}|{ULTRA}"
     assert settings.bedrock_model_id == "configured-default"
-    assert settings.bedrock_image_model_id == SD
+    assert settings.bedrock_image_model_id == ULTRA
 
 
 def test_invalid_header_does_not_call_service(model_client, monkeypatch):
@@ -528,6 +511,7 @@ def test_catalog_contract_and_headers_do_not_change_defaults(model_client):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["defaultTextModelId"] == "configured-default"
+    assert body["imageProvider"] in ("auto", "gemini", "bedrock")
     for model in body["textModels"] + body["imageModels"]:
         assert {"id", "label", "provider", "region", "availability", "invokeAccessVerified"} <= model.keys()
 

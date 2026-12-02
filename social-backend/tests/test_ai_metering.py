@@ -297,7 +297,7 @@ def test_metering_metadata_persisted_on_provider_event(db):
     with metering_scope(db, "w", "u", "creative-set", "req-1"):
         with metering_metadata(stage="image-generate", input_text="A bright office scene", mode="create"):
             record_provider_usage(
-                kind="image", model_id="gemini-2.5-flash-image", region="global",
+                kind="image", model_id="gemini-3.1-flash-lite-image", region="global",
                 status="success", quantity=1, provider="gemini",
             )
     event = db.ai_provider_usage.find_one()

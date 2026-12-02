@@ -94,7 +94,7 @@ def test_a_selected_gemini_model_that_fails_is_not_replaced_by_bedrock(monkeypat
     monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: True)
     monkeypatch.setattr(image_generator, "generate_text_to_image", bedrock)
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
-    with selected_models(ModelSelection(image="gemini-2.5-flash-image")):
+    with selected_models(ModelSelection(image="gemini-3.1-flash-lite-image")):
         with pytest.raises(Exception) as exc:
             image_generator.generate_post_image(topic="Founder at a desk", prompt_override="Founder at a sunlit desk")
     assert exc.value.detail["code"] == "IMAGE_PROVIDER_FAILED"
@@ -110,7 +110,7 @@ def test_selected_gemini_raises_when_bedrock_not_configured(monkeypatch):
     monkeypatch.setattr(gemini_image, "generate_text_to_image", gemini)
     monkeypatch.setattr(image_generator, "bedrock_image_generation_configured", lambda: False)
     monkeypatch.setattr(image_generator, "image_generation_configured", lambda: True)
-    with selected_models(ModelSelection(image="gemini-2.5-flash-image")):
+    with selected_models(ModelSelection(image="gemini-3.1-flash-lite-image")):
         with pytest.raises(Exception) as exc:
             image_generator.generate_post_image(
                 topic="Founder at a desk", prompt_override="Founder at a sunlit desk"

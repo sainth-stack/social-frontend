@@ -20,6 +20,9 @@ export interface AIModelCatalog {
   imageModels: AIModelOption[];
   defaultTextModelId: string | null;
   defaultImageModelId: string;
+  /** Server default from IMAGE_PROVIDER (auto | gemini | bedrock). */
+  imageProvider?: "auto" | "gemini" | "bedrock";
+  imageProviderOptions?: ("auto" | "gemini" | "bedrock")[];
   discovery: {
     region: string;
     foundationModels: "ok" | "access_denied" | "unavailable";

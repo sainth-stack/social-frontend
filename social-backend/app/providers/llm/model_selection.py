@@ -67,18 +67,13 @@ _TEXT_GROUPS = (
 )
 _IMAGE_MODELS = (
     CuratedModel("stability.stable-image-ultra-v1:1", "Stable Image Ultra", "Stability AI"),
-    CuratedModel("stability.sd3-5-large-v1:0", "Stable Diffusion 3.5 Large", "Stability AI"),
-    CuratedModel("stability.stable-image-core-v1:1", "Stable Image Core", "Stability AI"),
 )
 _GEMINI_IMAGE_MODELS = (
-    CuratedModel("gemini-2.5-flash-image", "Gemini 2.5 Flash Image", "Google Gemini"),
-    CuratedModel("gemini-3-pro-image", "Gemini 3 Pro Image", "Google Gemini"),
-    CuratedModel("gemini-3.1-flash-image", "Gemini 3.1 Flash Image", "Google Gemini"),
-    CuratedModel("gemini-3.1-flash-lite-image", "Gemini 3.1 Flash Lite Image", "Google Gemini"),
+    CuratedModel("gemini-3.1-flash-lite-image", "Gemini 3.1 Flash-Lite", "Google Gemini"),
 )
 SUPPORTED_IMAGE_MODEL_IDS = frozenset(model.id for model in _IMAGE_MODELS)
 GEMINI_IMAGE_MODEL_IDS = frozenset(model.id for model in _GEMINI_IMAGE_MODELS)
-DEFAULT_GEMINI_IMAGE_MODEL_ID = "gemini-2.5-flash-image"
+DEFAULT_GEMINI_IMAGE_MODEL_ID = "gemini-3.1-flash-lite-image"
 
 
 def is_gemini_image_model(model_id: str | None) -> bool:
@@ -87,6 +82,47 @@ def is_gemini_image_model(model_id: str | None) -> bool:
 
 def gemini_image_configured() -> bool:
     return bool((settings.gemini_api_key or "").strip())
+
+
+def image_provider_mode() -> str:
+    """Server default image backend: auto, gemini, or bedrock."""
+    return settings.image_provider
+
+
+def include_gemini_image_catalog() -> bool:
+    if image_provider_mode() == "bedrock":
+        return False
+    return gemini_image_configured()
+
+
+def include_bedrock_image_catalog() -> bool:
+    return image_provider_mode() in ("auto", "bedrock")
+
+
+def resolve_use_gemini_for_request(selected_model_id: str) -> bool:
+    """Pick Gemini vs Bedrock when X-AI-Image-Model is absent or names a provider."""
+    selected = (selected_model_id or "").strip()
+    if selected:
+        return is_gemini_image_model(selected)
+    mode = image_provider_mode()
+    if mode == "gemini":
+        return True
+    if mode == "bedrock":
+        return False
+    return gemini_image_configured()
+
+
+def default_image_model_id() -> str:
+    bedrock_default = (settings.bedrock_image_model_id or "stability.stable-image-ultra-v1:1").strip()
+    gemini_default = (settings.gemini_image_model_id or DEFAULT_GEMINI_IMAGE_MODEL_ID).strip()
+    mode = image_provider_mode()
+    if mode == "bedrock":
+        return bedrock_default
+    if mode == "gemini":
+        return gemini_default if gemini_default in GEMINI_IMAGE_MODEL_IDS else DEFAULT_GEMINI_IMAGE_MODEL_ID
+    if gemini_image_configured() and gemini_default in GEMINI_IMAGE_MODEL_IDS:
+        return gemini_default
+    return bedrock_default
 
 
 def current_models() -> ModelSelection:
@@ -207,30 +243,29 @@ def get_model_catalog() -> dict[str, Any]:
         if options:
             text.append(next((o for o in options if o["availability"] == "catalogued"), options[0]))
     images = []
-    if gemini_image_configured():
+    if include_gemini_image_catalog():
         gemini_size = (settings.gemini_image_size or "1K").strip().upper() or "1K"
         for model in _GEMINI_IMAGE_MODELS:
             option = _option(model, model.id, "global", "catalogued")
             option["supportsImageVariation"] = True
             option["imageSize"] = gemini_size
             images.append(option)
-    for model in _IMAGE_MODELS:
-        region = image_region(model.id)
-        found = discovery[region]["models"]
-        if found is None or (model.id in found and "IMAGE" in found[model.id].get("outputModalities", [])):
-            option = _option(model, model.id, region, "unknown" if found is None else "catalogued")
-            option["supportsImageVariation"] = model.id != "stability.stable-image-core-v1:1"
-            images.append(option)
-    gemini_default = (settings.gemini_image_model_id or DEFAULT_GEMINI_IMAGE_MODEL_ID).strip() or DEFAULT_GEMINI_IMAGE_MODEL_ID
-    if gemini_image_configured() and gemini_default in GEMINI_IMAGE_MODEL_IDS:
-        default_image = gemini_default
-    else:
-        default_image = (settings.bedrock_image_model_id or "stability.stable-image-ultra-v1:1").strip()
+    if include_bedrock_image_catalog():
+        for model in _IMAGE_MODELS:
+            region = image_region(model.id)
+            found = discovery[region]["models"]
+            if found is None or (model.id in found and "IMAGE" in found[model.id].get("outputModalities", [])):
+                option = _option(model, model.id, region, "unknown" if found is None else "catalogued")
+                option["supportsImageVariation"] = True
+                images.append(option)
+    mode = image_provider_mode()
     return {
         "textModels": text,
         "imageModels": images,
         "defaultTextModelId": settings.bedrock_model_id or None,
-        "defaultImageModelId": default_image,
+        "defaultImageModelId": default_image_model_id(),
+        "imageProvider": mode,
+        "imageProviderOptions": ["auto", "gemini", "bedrock"],
         "discovery": [{"region": region, "foundationModels": data["foundationModels"], "inferenceProfiles": data["inferenceProfiles"]} for region, data in discovery.items()],
         "cacheTtlSeconds": CATALOG_TTL_SECONDS,
         "invokeAccessVerified": False,

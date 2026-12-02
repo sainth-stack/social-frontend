@@ -100,10 +100,15 @@ def create_app() -> FastAPI:
             print(f"[bootstrap] platform admin seed failed (non-fatal): {exc}")
 
         from app.auth.google import google_oauth_configured
+        from app.core.config import settings as app_settings
 
         print(
             "[auth] Google sign-in:",
             "enabled" if google_oauth_configured() else "disabled (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)",
+        )
+        print(
+            f"[ai] Image provider: {app_settings.image_provider.upper()} "
+            f"(env IMAGE_PROVIDER=auto|gemini|bedrock; restart after change)",
         )
 
     app.include_router(auth_router, prefix=settings.api_v1_prefix)

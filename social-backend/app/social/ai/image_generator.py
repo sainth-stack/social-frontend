@@ -17,7 +17,14 @@ from app.providers.llm.bedrock_image import (
     image_generation_configured as bedrock_image_generation_configured,
 )
 from app.providers.llm import gemini_image
-from app.providers.llm.model_selection import current_models, image_region, is_gemini_image_model
+from app.providers.llm.model_selection import (
+    current_models,
+    default_image_model_id,
+    image_provider_mode,
+    image_region,
+    is_gemini_image_model,
+    resolve_use_gemini_for_request,
+)
 from app.social.ai.image_quality import ImageReliabilityError, validate_image_bytes
 from app.providers.llm.metering import metering_metadata
 from app.social.ai.visual_prompt import compact_context
@@ -28,6 +35,11 @@ ImageGenerationMode = Literal["create", "edit"]
 
 
 def image_generation_configured() -> bool:
+    mode = image_provider_mode()
+    if mode == "gemini":
+        return gemini_image.configured()
+    if mode == "bedrock":
+        return bedrock_image_generation_configured()
     return gemini_image.configured() or bedrock_image_generation_configured()
 
 
@@ -48,7 +60,7 @@ def _generate_image(
     from app.providers.llm.bedrock_image import _requested_bedrock_model
 
     selected = _selected_image_model()
-    use_gemini = is_gemini_image_model(selected) or (not selected and gemini_image.configured())
+    use_gemini = resolve_use_gemini_for_request(selected)
     if use_gemini:
         if not gemini_image.configured():
             raise ImageProviderError(
@@ -128,12 +140,7 @@ def generate_post_image(
             detail="Source image is required to refine an existing image",
         )
 
-    model_id = (
-        _selected_image_model()
-        or (settings.gemini_image_model_id if gemini_image.configured() else "")
-        or settings.bedrock_image_model_id
-        or DEFAULT_IMAGE_MODEL_ID
-    )
+    model_id = _selected_image_model() or default_image_model_id()
     quality = settings.bedrock_image_quality or "premium"
     provider = "bedrock"
 

@@ -163,7 +163,7 @@ def test_use_brand_false_strips_context_but_preserves_independent_logo(monkeypat
 
 
 @pytest.mark.real_director
-@pytest.mark.parametrize("image_model", ["stability.sd3-5-large-v1:0", "stability.stable-image-ultra-v1:1", "stability.stable-image-core-v1:1"])
+@pytest.mark.parametrize("image_model", ["stability.stable-image-ultra-v1:1"])
 def test_render_uses_context_selected_text_and_image_models(monkeypatch, image_model):
     from app.providers.llm import bedrock_image, factory
     from app.providers.llm.model_selection import ModelSelection, current_models, selected_models

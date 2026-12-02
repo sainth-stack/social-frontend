@@ -42,15 +42,11 @@ const generatedImage: GenerateImageResult = { imageUrl: "https://example.test/st
 const imageCatalog = {
   textModels: [],
   imageModels: [
-    { id: "gemini-nano-banana-2.1", label: "Nano Banana 2.1 (1K)", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const, imageSize: "1K" },
-    { id: "gemini-3-pro-image", label: "Nano Banana Pro", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const },
-    { id: "gemini-3.1-flash-lite-image", label: "Nano Banana 2 Lite", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const },
+    { id: "gemini-3.1-flash-lite-image", label: "Gemini 3.1 Flash-Lite", provider: "Google Gemini", region: "global", availability: "catalogued" as const, invokeAccessVerified: false as const, imageSize: "1K" },
     { id: "stability.stable-image-ultra-v1:1", label: "Stable Image Ultra", provider: "Stability AI", region: "us-west-2", availability: "catalogued" as const, invokeAccessVerified: false as const },
-    { id: "stability.sd3-5-large-v1:0", label: "Stable Diffusion 3.5 Large", provider: "Stability AI", region: "us-west-2", availability: "catalogued" as const, invokeAccessVerified: false as const },
-    { id: "stability.stable-image-core-v1:1", label: "Stable Image Core", provider: "Stability AI", region: "us-west-2", availability: "catalogued" as const, invokeAccessVerified: false as const },
   ],
   defaultTextModelId: null,
-  defaultImageModelId: "gemini-nano-banana-2.1",
+  defaultImageModelId: "gemini-3.1-flash-lite-image",
   discovery: [],
   cacheTtlSeconds: 120,
   invokeAccessVerified: false as const,
@@ -1038,7 +1034,7 @@ describe("AIStudioPage", () => {
     expect(creativeCall![1]).not.toHaveProperty("style");
     expect(creativeCall![1]).not.toHaveProperty("headline");
     expect(creativeCall![1]).not.toHaveProperty("concept");
-    expect(creativeCall![2]).toEqual({ timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-nano-banana-2.1" } });
+    expect(creativeCall![2]).toEqual({ timeout: 600_000, headers: { "X-AI-Image-Model": "gemini-3.1-flash-lite-image" } });
     expect((await screen.findByRole("link", { name: "Download" })).getAttribute("href")).toBe(generatedImage.imageUrl);
     expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => String(url).endsWith("/ai-models"))).toBe(true);
   });

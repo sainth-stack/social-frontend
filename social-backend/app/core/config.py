@@ -100,11 +100,28 @@ class Settings(BaseSettings):
     bedrock_vision_model_id: str = Field(default="", validation_alias="BEDROCK_VISION_MODEL_ID")
     bedrock_image_services_region: str = Field(default="us-west-2", validation_alias="BEDROCK_IMAGE_SERVICES_REGION")
     gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY", repr=False)
-    gemini_image_model_id: str = Field(default="gemini-2.5-flash-image", validation_alias="GEMINI_IMAGE_MODEL_ID")
+    gemini_image_model_id: str = Field(
+        default="gemini-3.1-flash-lite-image",
+        validation_alias="GEMINI_IMAGE_MODEL_ID",
+    )
     gemini_image_size: str = Field(default="1K", validation_alias="GEMINI_IMAGE_SIZE")
+    # Image backend when the client does not send X-AI-Image-Model: auto | gemini | bedrock
+    image_provider: str = Field(default="auto", validation_alias="IMAGE_PROVIDER")
     video_generation_enabled: bool = Field(default=False, validation_alias="VIDEO_GENERATION_ENABLED")
     pexels_api_key: str = Field(default="", validation_alias="PEXELS_API_KEY", repr=False)
     ai_provider_pricing_json: str = Field(default="{}", validation_alias="AI_PROVIDER_PRICING_JSON")
+
+    @field_validator("image_provider", mode="before")
+    @classmethod
+    def normalize_image_provider(cls, value: object) -> str:
+        raw = str(value or "auto").strip().lower()
+        if raw in ("auto", ""):
+            return "auto"
+        if raw in ("gemini", "google"):
+            return "gemini"
+        if raw in ("bedrock", "aws", "stability", "ultra"):
+            return "bedrock"
+        raise ValueError("IMAGE_PROVIDER must be one of: auto, gemini, bedrock (aliases: google, aws, stability)")
 
     @field_validator("ai_provider_pricing_json")
     @classmethod

@@ -128,6 +128,8 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
         raise HTTPException(status_code=400, detail="Carousel creative sets require 2–8 slides")
     if len(slides) > 1 and payload.format not in (None, "carousel"):
         raise HTTPException(status_code=400, detail="Multiple creative slides require carousel format")
+    if payload.visualTemplate == "product-spotlight" and not payload.productAssetId:
+        raise HTTPException(422, detail={"code": "PRODUCT_PHOTO_REQUIRED", "stage": "product", "message": "Add a product photo to use Product spotlight."})
     if payload.productAssetId:
         service._product_asset_key(workspace["id"], payload.productAssetId)
     # Include selected image model in fingerprint so a model change forces a new generation
@@ -244,7 +246,7 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
         if payload.includeLogo:
             logo = service._load_logo_bytes(workspace["id"], brand.get("logo_url"), key=row.get("logo_key"))
         single = len(row["slides"]) == 1
-        product = service._load_product_image(workspace["id"], payload.productAssetId) if payload.productAssetId and single and missing_bases else None
+        product = service._load_product_image(workspace["id"], payload.productAssetId) if payload.productAssetId and missing_bases else None
         for index, slide in enumerate(row["slides"], 1):
             slide_id = slide["id"]
             missing = [platform for platform in platforms if (slide_id, platform) not in completed]
@@ -314,6 +316,9 @@ def generate_creative_set(service, workspace: dict, user: dict, payload: Generat
                     slide_prompt=slide.get("imagePrompt") or "",
                     series_style=(row["recipes"].get(row["slides"][0]["id"]) or {}).get("series", "") if index > 1 else "",
                     concept_override=payload.concept.model_dump() if payload.concept and single else None,
+                    visual_template=payload.visualTemplate or "",
+                    scene=payload.scene,
+                    product_asset_id=payload.productAssetId,
                 )
                 brief = payload.brief or ""
                 topic_text = payload.topic.strip()

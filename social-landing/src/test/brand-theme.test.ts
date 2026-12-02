@@ -45,7 +45,7 @@ describe("Ivory and Burnt Orange regression", () => {
   });
 
   it("keeps active illustrations and the skip link theme-aware", () => {
-    expect(read("src/components/landing/ProductIllustration.tsx")).not.toContain('"var(--ink)"} fontSize');
+    expect(read("src/components/landing/ProductShowcase.tsx")).not.toMatch(/#[0-9a-f]{6}/i);
     expect(css).not.toMatch(/color-mix\([^;]*, white\)|background:\s*(white|#fff)\s*;/);
     expect(css).toMatch(/\.skip-link \{[^}]*color: var\(--primary-foreground\)/);
     expect(read("src/app/opengraph-image.tsx")).toContain("#fffaf5");

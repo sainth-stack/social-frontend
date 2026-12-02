@@ -524,7 +524,7 @@ class SocialPolishService:
         sections = {
             "stats": lambda: self._dashboard_stats_impl(workspace),
             "activity": lambda: self._activity_impl(workspace, 10),
-            "recommendations": lambda: self.recommendations(workspace),
+            "recommendations": lambda: [],
             "scheduledPosts": _scheduled,
         }
         # Sections are independent; overlapping their Mongo round-trips cuts latency to the slowest one.
@@ -532,7 +532,15 @@ class SocialPolishService:
             name: _DASHBOARD_POOL.submit(contextvars.copy_context().run, fn)
             for name, fn in sections.items()
         }
-        return {name: future.result() for name, future in futures.items()}
+        result = {name: future.result() for name, future in futures.items()}
+        wid = workspace["id"]
+        result["summary"] = {
+            "scheduledCount": self.db.social_posts.count_documents({"workspace_id": wid, "status": "scheduled"}),
+            "publishedCount": self.db.social_posts.count_documents({"workspace_id": wid, "status": "published", "published_at": {"$gte": utcnow() - timedelta(days=30)}}),
+            "failedCount": self.db.social_posts.count_documents({"workspace_id": wid, "status": "failed"}),
+            "pendingApprovalCount": self.db.social_posts.count_documents({"workspace_id": wid, "approval_status": "pending", "status": {"$nin": ["archived", "published"]}}),
+        }
+        return result
 
     def dashboard_stats(self, workspace: dict) -> dict:
         from app.core.database import get_database, mongo_retry_once
@@ -856,26 +864,7 @@ class SocialPolishService:
         }
 
     def recommendations(self, workspace: dict) -> list[dict]:
-        voice = self.db["social_brand_voices"].find_one(
-            {"workspace_id": workspace["id"]}, {"_id": 0, "brand_name": 1, "industry": 1}
-        )
-        brand = voice.get("brand_name") if voice else workspace.get("name", "your brand")
-        industry = voice.get("industry") if voice else "your industry"
-        day = datetime.now(timezone.utc).strftime("%A")
-        return [
-            {
-                "topic": f"Share a {day} insight about {industry}",
-                "reason": f"Matches {brand} brand voice and today's weekday hook",
-            },
-            {
-                "topic": f"Customer win story for {brand}",
-                "reason": "Social proof posts typically drive higher engagement",
-            },
-            {
-                "topic": f"Behind-the-scenes look at how {brand} works",
-                "reason": "Humanizes the brand and builds trust",
-            },
-        ]
+        return []
 
     # ── Internals ─────────────────────────────────────────────────────────────
 

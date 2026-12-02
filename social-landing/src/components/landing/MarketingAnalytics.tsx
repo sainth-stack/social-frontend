@@ -27,7 +27,7 @@ export function MarketingAnalytics() {
       const link = event.target instanceof Element ? event.target.closest("a") : null;
       if (!link) return;
       if (link.href === SIGNUP_URL) send("signup_click");
-      else if (link.getAttribute("href") === "#contact") send("contact_click");
+      else if (["#contact", "/contact"].includes(link.getAttribute("href") ?? "")) send("contact_click");
     };
     document.addEventListener("click", click);
     return () => document.removeEventListener("click", click);

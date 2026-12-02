@@ -7,6 +7,22 @@ afterEach(() => {
 });
 
 describe("mock UI isolation", () => {
+  it("loads visual templates and plans a clearly labeled sample scene without network access", async () => {
+    vi.stubEnv("NEXT_PUBLIC_MOCK_UI", "true");
+    vi.resetModules();
+    const { default: client } = await import("@/api/client");
+    const network = vi.fn().mockRejectedValue(new Error("Unexpected network request"));
+    client.defaults.adapter = network;
+    const { data } = await client.post("/api/v1/auth/login", { email: "admin@gmail.com", password: "Test@123" });
+    const { persistSession } = await import("@/lib/auth/session");
+    persistSession({ accessToken: data.access_token, user: { id: data.user.id, email: data.user.email } as never });
+    const templates = await client.get("/api/v1/workspaces/mock-workspace/social/image-templates");
+    expect(templates.data.items).toHaveLength(6);
+    const scene = await client.post("/api/v1/workspaces/mock-workspace/social/image-scene", { topic: "A ceramic lamp", visualTemplate: "editorial-still-life" });
+    expect(scene.data.visualTemplate).toBe("editorial-still-life");
+    expect(scene.data.scene).toContain("not live AI");
+    expect(network).not.toHaveBeenCalled();
+  });
   it("uploads a real multipart File and imports stock through the API client without network access", async () => {
     vi.stubEnv("NEXT_PUBLIC_MOCK_UI", "true");
     vi.resetModules();

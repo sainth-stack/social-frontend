@@ -79,12 +79,21 @@ beforeEach(() => {
     if (path.endsWith("/brand-voice")) return response(brand);
     if (path.endsWith("/brand-logos")) return response({ items: [] });
     if (path.endsWith("/ai-models")) return response(imageCatalog);
+    if (path.endsWith("/image-templates")) return response({ items: [
+      { id: "brand-led", name: "Brand-led", description: "Brand guided" },
+      { id: "product-spotlight", name: "Product spotlight", description: "Your product" },
+      { id: "editorial-still-life", name: "Editorial still life", description: "Relevant objects" },
+      { id: "concept-illustration", name: "Concept illustration", description: "An idea" },
+      { id: "announcement", name: "Announcement", description: "A launch" },
+      { id: "quote-insight", name: "Quote / insight", description: "A thought" },
+    ] });
     return response(mediaPage);
   });
   vi.mocked(apiClient.post).mockImplementation(async (url) => {
     const path = String(url);
     if (path.endsWith("/generate-creative-set")) return response(creativeSet);
     if (path.endsWith("/generate-image")) return response(generatedImage);
+    if (path.endsWith("/image-scene")) return response({ visualTemplate: "brand-led", scene: "A ceramic lamp on a neutral plinth, thoughtful light and no people." });
     if (path.endsWith("/image-concepts")) {
       return response({
         concepts: [
@@ -157,9 +166,8 @@ function visualButton() {
 }
 
 function imagePromptField() {
-  const advanced = screen.queryByText("Advanced options");
-  if (advanced) fireEvent.click(advanced);
-  return screen.getByLabelText(/Custom image prompt/i);
+  visitStep("Visuals");
+  return screen.getByLabelText("Scene to create");
 }
 
 function writingOptions() {
@@ -1136,7 +1144,7 @@ describe("AIStudioPage", () => {
     expect(request.brief).toContain("Watercolor desk lamp");
     fireEvent.change(imagePromptField(), { target: { value: "Minimal illustration" } });
     visitStep("Text");
-    expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy approved", hidden: true })).toBeTruthy();
   });
 
   it("draws headline and call to action text only when the user turns it on, with no invented defaults", async () => {
@@ -1166,7 +1174,7 @@ describe("AIStudioPage", () => {
   it("locks the user's own scene prompt into the creative-set concept without adding style or type", async () => {
     const user = userEvent.setup();
     const scene =
-      "Two professionals collaborating at a modern conference table with open laptops and printed documents, one pointing at a screen while the other takes notes, wide angle, bright natural window light";
+      "A ceramic lamp and a closed linen notebook on a stone plinth, wide angle, bright natural window light, no people";
     renderStudio();
     await createCopy(user);
     visitStep("Visuals");
@@ -1180,7 +1188,9 @@ describe("AIStudioPage", () => {
     expect(request.style).toBeUndefined();
     expect(request.topic).toMatch(/latest business update/i);
     expect(request.concept).toEqual({ conceptType: "", title: "Your scene", subject: scene });
-    expect(request.brief).toContain("Two professionals collaborating");
+    expect(request.brief).toContain("A ceramic lamp");
+    expect(request.scene).toBe(scene);
+    expect(request.visualTemplate).toBe("brand-led");
   });
 
   it("lets the user edit the prompt and paste a product photo that is sent as the product asset", async () => {
@@ -1194,7 +1204,7 @@ describe("AIStudioPage", () => {
     expect(screen.queryByRole("radio", { name: "Illustration" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Image type" })).toBeNull();
     const promptField = imagePromptField();
-    fireEvent.change(promptField, { target: { value: "A clean illustration of a founder sharing a notebook with a client" } });
+    fireEvent.change(promptField, { target: { value: "A clean illustration of a notebook beside a ceramic lamp" } });
     fireEvent.paste(promptField, { clipboardData: { files: [new File(["img"], "ref.png", { type: "image/png" })], getData: () => "" } });
     await waitFor(() => expect(screen.getByRole("img", { name: "ref.png" })).toBeTruthy());
     visitStep("Text");
@@ -1202,7 +1212,7 @@ describe("AIStudioPage", () => {
     await user.click(visualButton());
     await screen.findByRole("link", { name: "Download" });
     const request = creativeSetPayload();
-    expect(request.concept?.subject).toContain("founder sharing");
+    expect(request.concept?.subject).toContain("notebook beside");
     expect(request.productAssetId).toBe(asset.id);
     expect(request.topic).toMatch(/latest business update/i);
   });
@@ -1235,7 +1245,7 @@ describe("AIStudioPage", () => {
     expect(creativeSetPayload().concept?.subject).toHaveLength(600);
   });
 
-  it("no longer offers visual templates or image types in the Create flow", async () => {
+  it("shows server templates without old hardcoded image types or automatic generation", async () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
@@ -1244,8 +1254,26 @@ describe("AIStudioPage", () => {
     expect(screen.queryByText(/Marketing Hero Banner|Brand Story & Editorial|Social Promo/)).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Image type" })).toBeNull();
     expect(screen.queryByText(/Pick a template/)).toBeNull();
+    expect(await screen.findByRole("button", { name: /Editorial still life/ })).toBeTruthy();
+    const calls = vi.mocked(apiClient.post).mock.calls.length;
+    await user.click(screen.getByRole("button", { name: /Editorial still life/ }));
+    expect(apiClient.post).toHaveBeenCalledTimes(calls);
     visitStep("Brief");
     expect(screen.queryByText(/Promote a limited-time 20% discount/)).toBeNull();
+  });
+
+  it("plans an editable scene and carries template and scene into generation", async () => {
+    const user = userEvent.setup();
+    renderStudio();
+    await createCopy(user);
+    visitStep("Visuals");
+    await user.click(await screen.findByRole("button", { name: "Plan scene with AI" }));
+    await waitFor(() => expect((screen.getByLabelText("Scene to create") as HTMLTextAreaElement).value).toContain("ceramic lamp"));
+    fireEvent.change(screen.getByLabelText("Scene to create"), { target: { value: "A ceramic lamp on dark stone with soft side lighting" } });
+    await user.click(visualButton());
+    await screen.findByRole("link", { name: "Download" });
+    expect(creativeSetPayload().visualTemplate).toBe("brand-led");
+    expect(creativeSetPayload().scene).toBe("A ceramic lamp on dark stone with soft side lighting");
   });
 
   it("can remove artwork and approve text-only content without a visual dead end", async () => {
@@ -1575,7 +1603,7 @@ describe("guided Studio safety", () => {
     expect((screen.getByRole("button", { name: "Generate image" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("requires inline reapproval of changed visuals without generating on approval or navigation", async () => {
+  it("keeps copy approved when only the scene changes and generates only on request", async () => {
     const user = userEvent.setup();
     renderStudio();
     await createCopy(user);
@@ -1583,12 +1611,11 @@ describe("guided Studio safety", () => {
     const approvedCalls = vi.mocked(apiClient.post).mock.calls.length;
     fireEvent.change(imagePromptField(), { target: { value: "Minimal illustration" } });
     visitStep("Text");
-    expect(screen.queryByRole("button", { name: "Copy approved" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Approve copy" }));
+    expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
     expect(apiClient.post).toHaveBeenCalledTimes(approvedCalls);
     visitStep("Finish");
     visitStep("Visuals");
-    expect(screen.getByRole("button", { name: "Copy approved" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy approved", hidden: true })).toBeTruthy();
     expect(apiClient.post).toHaveBeenCalledTimes(approvedCalls);
     await user.click(screen.getByRole("button", { name: "Generate image" }));
     await screen.findByRole("link", { name: "Download" });

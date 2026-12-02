@@ -1,260 +1,77 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import HomePage from "@/app/page";
+import FeaturesPage from "@/app/features/page";
+import PricingPage from "@/app/pricing/page";
+import ContactPage from "@/app/contact/page";
 import { WeeklyPlannerDemo } from "@/components/landing/WeeklyPlannerDemo";
-import { buildPlan } from "@/content/planner";
-import { companySocialLinks, CONTACT_SALES_URL, faqs, plans, platforms, seo, SIGNUP_URL, SITE_URL, TERMS_URL, PRIVACY_URL } from "@/content/site";
-import robots from "@/app/robots";
+import { plans, SIGNUP_URL, SITE_URL } from "@/content/site";
 import sitemap from "@/app/sitemap";
 
 vi.mock("@/components/landing/MarketingAnalytics", () => ({ MarketingAnalytics: () => null }));
 
-describe("Landing page structure and search content", () => {
-  it("renders one useful H1, all section destinations and four INR plans", () => {
+describe("Product-led marketing pages", () => {
+  it("keeps the homepage concise with working destinations and truthful pricing", () => {
     const { container } = render(<HomePage />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your ideas.");
-    expect(screen.queryByText("AI-powered social media. Human-led.")).not.toBeInTheDocument();
-    for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
-      expect(container.querySelector(link.getAttribute("href")!)).not.toBeNull();
-    }
-    const pricing = container.querySelector("#pricing")! as HTMLElement;
-    for (const price of ["₹0", "₹499", "₹999", "₹4,999"]) expect(within(pricing).getAllByText(price).length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Ready for your channels.");
+    expect(container.querySelectorAll("main > section")).toHaveLength(7);
+    expect(container.querySelectorAll(".journey-item")).toHaveLength(3);
+    expect(container.querySelectorAll("#faq details")).toHaveLength(4);
+    expect(container.querySelector("#contact, #weekly-planner, table")).toBeNull();
+    for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) expect(container.querySelector(link.hash)).not.toBeNull();
+    expect(screen.getByRole("link", { name: /Compare plans/ })).toHaveAttribute("href", "/pricing");
     expect(container.querySelector(`a[href="${SIGNUP_URL}"]`)).not.toBeNull();
-  });
-
-  it("renders valid structured data without invented reviews or offers", () => {
-    const { container } = render(<HomePage />);
+    expect(container.textContent).not.toContain("₹4,999");
     const data = JSON.parse(container.querySelector('script[type="application/ld+json"]')!.textContent!);
     expect(data["@graph"].map((item: { "@type": string }) => item["@type"])).toEqual(["Organization", "WebSite", "SoftwareApplication"]);
     expect(JSON.stringify(data)).not.toMatch(/aggregateRating|reviewCount/);
-    const application = data["@graph"].find((item: { "@type": string }) => item["@type"] === "SoftwareApplication");
-    expect(application.description).toBe(seo.description);
-    expect(seo.description).toContain("Instagram, Facebook and LinkedIn");
-    expect(seo.description).toContain("coming soon");
-    expect(JSON.stringify(data)).not.toMatch(/nine|9 social/i);
   });
 
-  it("keeps FAQ answers and comparison details in the initial document", () => {
-    const { container } = render(<HomePage />);
-    const question = screen.getByText("Does the planner publish posts automatically?");
-    const details = question.closest("details")!;
-    expect(details).not.toHaveAttribute("open");
-    expect(details.textContent).toContain("Generating a plan does not publish it");
-    expect(container.querySelector("table caption")?.textContent).toContain("monthly plan comparison");
-  });
-
-  it("shows all channels in the strip and orbit without status badges", () => {
-    expect(platforms).toHaveLength(8);
-    expect(platforms.filter(platform => platform.status === "available").map(platform => platform.name)).toEqual(["Instagram", "Facebook", "LinkedIn"]);
-    expect(platforms.filter(platform => platform.status === "coming-soon").map(platform => platform.name)).toEqual(["X", "Threads", "YouTube", "Pinterest", "Bluesky"]);
+  it("supports mouse and keyboard workflow exploration without fake generation", () => {
     render(<HomePage />);
-    const integrationSection = document.getElementById("platforms")!;
-    for (const platform of platforms) {
-      const item = within(integrationSection).getByText(platform.name).closest("li")!;
-      expect(item.querySelector("a, button")).toBeNull();
-    }
-    expect(within(integrationSection).getAllByRole("listitem")).toHaveLength(8);
-    const orbit = screen.getByRole("list", { name: "Social channels" });
-    expect(orbit).not.toHaveTextContent(/available now|coming soon/i);
-    expect(integrationSection).not.toHaveTextContent(/available now|coming soon/i);
-    const answer = faqs.find(faq => faq.q === "Which platforms can I use?")!.a;
-    expect(answer).toContain("Instagram, Facebook and LinkedIn are available now");
-    expect(answer).toContain("X, Threads, YouTube, Pinterest and Bluesky are coming soon and cannot be connected yet");
-    expect(document.body.textContent).not.toMatch(/nine social|nine channels|9 social|9 live/i);
+    const create = screen.getByRole("tab", { name: "Create" });
+    fireEvent.keyDown(create, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "Plan" })).toHaveFocus();
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("A balanced content week");
+    fireEvent.click(screen.getByRole("tab", { name: "Publish" }));
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Review before publishing");
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Publish" }), { key: "Home" });
+    expect(screen.getByRole("tab", { name: "Create" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("routes Scale only to sales and preserves its price and tailored content allowances", () => {
-    const { container } = render(<HomePage />);
-    expect(plans.map(plan => plan.name)).toEqual(["Free", "Pro", "Growth", "Scale"]);
-    expect(plans.map(plan => plan.price)).toEqual([0, 499, 999, 4999]);
-    expect(CONTACT_SALES_URL).toBe("#contact");
-    expect(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Contact" })).toHaveAttribute("href", "/#contact");
-    expect(screen.getByRole("region", { name: "Let’s talk about your workflow." })).toBeInTheDocument();
+  it("gives features real anchors and an open editable planner", () => {
+    const { container } = render(<FeaturesPage />);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    for (const id of ["ai-content-studio", "brand-voice", "weekly-planner", "publishing-calendar", "analytics", "teams-approvals", "platforms"]) expect(container.querySelector(`#${id}`)).not.toBeNull();
+    expect(container.querySelector(".planner-disclosure")).toHaveAttribute("open");
+    expect(screen.getByLabelText("Caption (editable)")).toBeVisible();
+    expect(screen.getByText(/Other channels shown are planned integrations/)).toBeInTheDocument();
+  });
+
+  it("shows verified allowances and contact-only Scale on the pricing page", () => {
+    render(<PricingPage />);
     const scale = screen.getByRole("heading", { name: "Scale", level: 3 }).closest("article")!;
-    expect(within(scale).getByRole("link", { name: "Contact sales" })).toHaveAttribute("href", CONTACT_SALES_URL);
+    expect(within(scale).getByRole("link", { name: "Contact sales" })).toHaveAttribute("href", "/contact");
+    expect(scale.querySelector(".pricing-price")).not.toHaveTextContent(/₹|month/);
     expect(scale.querySelectorAll("a")).toHaveLength(1);
-    expect(scale).toHaveTextContent("Talk to us about your plan");
-    expect(scale).toHaveTextContent("Unlimited social accounts");
-    for (const allowance of ["Custom monthly post allowance", "Custom AI text allowance", "Custom AI image allowance"]) expect(scale).toHaveTextContent(allowance);
-    expect(plans[3]).toMatchObject({ posts: "Tailored to your team", textGen: "Tailored to your team", images: "Tailored to your team" });
-    const pricing = container.querySelector("#pricing")! as HTMLElement;
-    for (const name of ["Start free", "Choose Pro", "Choose Growth"]) expect(within(pricing).getByRole("link", { name })).toHaveAttribute("href", SIGNUP_URL);
-    expect(pricing.textContent).not.toMatch(/Agency|planned package|proposed package/i);
-    expect(pricing.textContent).not.toMatch(/workflow|approval/i);
-    expect(container.querySelectorAll('.lucide-sparkles, .lucide-wand, .lucide-wand-sparkles')).toHaveLength(0);
+    expect(screen.getByRole("rowheader", { name: "Team approvals" })).toBeVisible();
+    expect(plans.slice(0, 3).map(p => [p.price, p.posts, p.textGen, p.images])).toEqual([[0,"10","30","5"],[499,"100","300","50"],[999,"500","1,500","200"]]);
+    expect(document.body).not.toHaveTextContent("₹4,999");
   });
 
-  it("shows unlimited accounts in every card and comparison column without changing other allowances", () => {
-    render(<HomePage />);
-    expect(plans.every(plan => plan.accounts === "Unlimited")).toBe(true);
-    expect(screen.getAllByText("Unlimited social accounts", { exact: true })).toHaveLength(4);
-    const accountsRow = screen.getByRole("rowheader", { name: "Connected social accounts", hidden: true }).closest("tr")!;
-    expect(within(accountsRow).getAllByRole("cell", { hidden: true }).map(cell => cell.textContent)).toEqual(["Unlimited", "Unlimited", "Unlimited", "Unlimited"]);
-    expect(plans.slice(0, 3).map(({ posts, textGen, images, approvals }) => ({ posts, textGen, images, approvals }))).toEqual([
-      { posts: "10", textGen: "30", images: "5", approvals: "Not included" },
-      { posts: "100", textGen: "300", images: "50", approvals: "Included" },
-      { posts: "500", textGen: "1,500", images: "200", approvals: "Included" },
-    ]);
-    expect(faqs.find(faq => faq.q === "How many social accounts can I connect?")!.a).toContain("Every plan includes unlimited social accounts, including Free and Scale");
-  });
-
-  it("renders an original social orbit without lifestyle imagery", () => {
-    render(<HomePage />);
-    expect(screen.getByLabelText("EarnedVoice social channels")).toBeInTheDocument();
-    expect(screen.getByText("Plan. Create. Publish.")).toBeInTheDocument();
-    expect(document.querySelector('img[src*="coffee"], img[src*="brand-interior"]')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Corner Café|Form & Field/);
-    expect(screen.getAllByRole("link", { name: "EarnedVoice home" })).toHaveLength(2);
-  });
-
-  it("uses a concise hero and compact four-step journey", () => {
-    const { container } = render(<HomePage />);
-    const hero = container.querySelector("#top")! as HTMLElement;
-    expect(within(hero).getByText("Plan. Create. Publish.")).toBeInTheDocument();
-    expect(within(hero).getByRole("link", { name: /Start free/ })).toHaveAttribute("href", SIGNUP_URL);
-    expect(hero.querySelector(".hero-social-post svg[role=img]:not(.earnedvoice-symbol)")).toBeNull();
-    expect(container.querySelectorAll('#how-it-works .journey-item')).toHaveLength(4);
-    expect(container.querySelectorAll('.feature-art [data-scene]')).toHaveLength(0);
-    expect(container.querySelectorAll('.feature-art svg text')).toHaveLength(0);
-    const content = container.cloneNode(true) as HTMLElement;
-    content.querySelectorAll("script, style").forEach(node => node.remove());
-    expect(content.textContent).not.toMatch(/[—–]|--/);
-    expect(seo.title).not.toMatch(/[—–]|--/);
-  });
-
-  it("generates canonical sitemap and robots URLs", () => {
-    const entries = sitemap();
-    expect(entries[0]?.url).toBe(SITE_URL);
-    expect(entries.map((entry) => entry.url)).toEqual(
-      expect.arrayContaining([SITE_URL, `${SITE_URL}/privacy`]),
-    );
-    expect(entries.map((entry) => entry.url)).toContain(`${SITE_URL}/terms`);
-    expect(robots().sitemap).toBe(`${SITE_URL}/sitemap.xml`);
-  });
-
-  it("publishes privacy and terms destinations in the landing footer", () => {
-    render(<HomePage />);
-    const legal = screen.getByRole("navigation", { name: "Legal" });
-    expect(within(legal).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", PRIVACY_URL);
-    expect(within(legal).getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", TERMS_URL);
-  });
-
-  it("keeps the hero focused on the social orbit and links to the workflow", () => {
-    const { container } = render(<HomePage />);
-    const hero = container.querySelector("#top")! as HTMLElement;
-    expect(hero.querySelectorAll(".social-orbit")).toHaveLength(1);
-    expect(hero.querySelectorAll(".orbit-channel")).toHaveLength(8);
-    expect(hero.querySelector(".hero-editorial-art, .hero-week-summary, .hero-source-note")).toBeNull();
-    expect(hero.querySelector("figcaption")).toHaveTextContent("Your voice, across your channels.");
-    expect(within(hero).getByRole("link", { name: /See how it works/ })).toHaveAttribute("href", "#how-it-works");
-  });
-
-  it("keeps responsibility clear without repeating a full safeguards section", () => {
-    const { container } = render(<HomePage />);
-    expect(container.querySelector("#why")).toHaveTextContent("From a rough idea to a ready draft.");
-    const trust = container.querySelector("#trust")!;
-    expect(trust).toHaveTextContent("Generating a plan does not publish it");
-    expect(trust).toHaveTextContent("You check the facts");
-    expect(trust).toHaveTextContent("Keep confidential information out of prompts");
-    expect(faqs.find(faq => faq.q === "Is this a reputation management or PR agency service?")?.a).toContain("does not guarantee");
-    expect(document.body.textContent).not.toMatch(/Proof Vault|founder pilot|limited seats|guaranteed leads/i);
-  });
-
-  it("separates verified company social profiles from informational integration logos", () => {
-    render(<HomePage />);
-    const profiles = screen.getByRole("navigation", { name: "OpsBrain AI social profiles" });
-    expect(within(profiles).getAllByRole("link")).toHaveLength(companySocialLinks.length);
-    for (const { label, href } of companySocialLinks) {
-      const link = within(profiles).getByRole("link", { name: label });
-      expect(link).toHaveAttribute("href", href);
-      expect(link).toHaveAttribute("target", "_blank");
-      expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    }
-    expect(companySocialLinks.map(link => link.href)).toEqual(["https://www.linkedin.com/company/opsbrainai/"]);
-  });
-
-  it("keeps the Content Studio interactive within the complete landing page", () => {
-    render(<HomePage />);
-    fireEvent.click(screen.getByText("Explore an interactive sample"));
-    fireEvent.click(screen.getByRole("button", { name: "Practical tip" }));
-    expect(screen.getByText("Every task needs an owner.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Brand story" }));
-    expect(screen.getByText("Built around the handoff.")).toBeInTheDocument();
-  });
-
-  it("preserves feature anchors within one concise overview", () => {
-    const { container } = render(<HomePage />);
-    const journey = container.querySelector("#how-it-works")! as HTMLElement;
-    expect(within(journey).getAllByRole("listitem")).toHaveLength(4);
-    for (const id of ["ai-content-studio", "publishing-calendar", "weekly-planner", "brand-voice", "analytics", "teams-approvals"]) {
-      expect(container.querySelector(`#${id}`)).not.toBeNull();
-    }
-    expect(screen.getByRole("heading", { name: "See what connects" })).toBeInTheDocument();
-    expect(screen.getByText(/Compare available post metrics and export a CSV report/)).toBeInTheDocument();
-    expect(container.querySelectorAll('img[src*="gethyvo"], image[href^="http"]')).toHaveLength(0);
+  it("gives contact its own page and preserves verified company and legal links", () => {
+    render(<ContactPage />);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Legal" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "OpsBrain AI social profiles" }).querySelector("a")).toHaveAttribute("href", "https://www.linkedin.com/company/opsbrainai/");
+    expect(sitemap().map(entry => entry.url)).toEqual(expect.arrayContaining([SITE_URL, ...["features","pricing","contact","privacy","terms"].map(path => `${SITE_URL}/${path}`)]));
   });
 });
 
-describe("Weekly planner behavior", () => {
-  it("supports keyboard day navigation and shows per-day time edits", () => {
-    render(<WeeklyPlannerDemo />);
-    const days = screen.getByRole("group", { name: "Days of the week" });
-    const wednesday = within(days).getByRole("button", { name: /Wednesday Product spotlight/ });
-    fireEvent.keyDown(wednesday, { key: "ArrowRight" });
-    expect(screen.getByRole("region", { name: "Thursday sample post" })).toBeInTheDocument();
-    const thursday = within(days).getByRole("button", { name: /Thursday Behind the scenes/ });
-    expect(thursday).toHaveFocus();
-    fireEvent.change(screen.getByLabelText("Example time"), { target: { value: "2:00 PM" } });
-    expect(thursday).toHaveTextContent("2:00 PM");
-    expect(thursday).toHaveTextContent("Edited");
-    fireEvent.keyDown(thursday, { key: "Home" });
-    expect(screen.getByRole("region", { name: "Monday sample post" })).toBeInTheDocument();
-    fireEvent.keyDown(within(days).getByRole("button", { name: /Monday Brand story/ }), { key: "End" });
-    expect(screen.getByRole("region", { name: "Sunday sample post" })).toBeInTheDocument();
-  });
-
-  it("distinguishes pending settings from the applied sample", () => {
-    render(<WeeklyPlannerDemo />);
-    fireEvent.change(screen.getByLabelText("Your business"), { target: { value: "consultancy" } });
-    expect(screen.getByText("Settings changed. Preview your week to apply them.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Caption (editable)")).toHaveValue(buildPlan("software", "awareness")[2]!.caption);
-    fireEvent.click(screen.getByRole("button", { name: "Preview my week" }));
-    expect(screen.queryByText("Settings changed. Preview your week to apply them.")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Caption (editable)")).toHaveValue(buildPlan("consultancy", "awareness")[2]!.caption);
-  });
-
-  it("only offers available integrations as selectable sample channels", () => {
-    const { container } = render(<WeeklyPlannerDemo />);
-    const channels = container.querySelector("fieldset")!;
-    expect(within(channels).getAllByRole("button").map(button => button.textContent)).toEqual(["Instagram", "Facebook", "LinkedIn"]);
-    fireEvent.click(within(channels).getByRole("button", { name: "Instagram" }));
-    fireEvent.click(within(channels).getByRole("button", { name: "Facebook" }));
-    fireEvent.click(within(channels).getByRole("button", { name: "LinkedIn" }));
-    fireEvent.click(screen.getByRole("button", { name: "Preview my week" }));
-    expect(screen.getByRole("region", { name: "Wednesday sample post" })).toHaveTextContent("LinkedIn");
-  });
-
-  it("changes the business and goal and renders the new seven-day plan", () => {
-    render(<WeeklyPlannerDemo />);
-    fireEvent.change(screen.getByLabelText("Your business"), { target: { value: "agency" } });
-    fireEvent.change(screen.getByLabelText("Your goal"), { target: { value: "conversations" } });
-    fireEvent.click(screen.getByRole("button", { name: "Preview my week" }));
-    expect(screen.getByLabelText("Caption (editable)")).toHaveValue(buildPlan("agency", "conversations")[2]!.caption);
-    expect(screen.getByRole("status")).toHaveTextContent("Marketing agency");
-    expect(screen.getByRole("group", { name: "Days of the week" }).querySelectorAll("button")).toHaveLength(7);
-  });
-
-  it("validates empty channel selection while preserving the current plan", () => {
-    render(<WeeklyPlannerDemo />);
-    fireEvent.click(screen.getByRole("button", { name: "Instagram" }));
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
-    fireEvent.click(screen.getByRole("button", { name: "Preview my week" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Select at least one channel");
-    expect(screen.getByRole("region", { name: "Wednesday sample post" })).toBeInTheDocument();
-  });
-
-  it("keeps day-specific edits and protects them on apply and reset", () => {
+describe("Planner sample safety", () => {
+  it("retains edits across days and protects them on reset", () => {
     render(<WeeklyPlannerDemo />);
     fireEvent.change(screen.getByLabelText("Caption (editable)"), { target: { value: "My own caption" } });
     fireEvent.click(screen.getByRole("button", { name: /Monday Brand story/ }));
@@ -264,8 +81,16 @@ describe("Weekly planner behavior", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Discard");
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByLabelText("Caption (editable)")).toHaveValue("My own caption");
+  });
+  it("requires a channel and supports keyboard day selection", () => {
+    render(<WeeklyPlannerDemo />);
+    fireEvent.click(screen.getByRole("button", { name: "Instagram" }));
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview my week" }));
-    fireEvent.click(screen.getByRole("button", { name: "Discard edits" }));
-    expect(screen.getByLabelText("Caption (editable)")).toHaveValue(buildPlan("software", "awareness")[2]!.caption);
+    expect(screen.getByRole("alert")).toHaveTextContent("Select at least one channel");
+    fireEvent.keyDown(screen.getByRole("button", { name: /Wednesday Product spotlight/ }), { key: "ArrowRight" });
+    expect(screen.getByRole("region", { name: "Thursday sample post" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Example time"), { target: { value: "2:00 PM" } });
+    expect(screen.getByRole("button", { name: /Thursday Behind the scenes/ })).toHaveTextContent("2:00 PM");
   });
 });

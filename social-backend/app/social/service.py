@@ -1976,7 +1976,35 @@ class SocialMediaService:
             self._remember_visual_subject(ws_id, spec, next(iter(results.values())))
         return results
 
+    def plan_image_scene(self, workspace: dict, user: dict, payload):
+        from app.social.ai.creative import CreativeSpec
+        from app.social.ai.image_director import direct_image, ImagePipelineError
+        from app.social.schemas import ImageSceneResponse
+        from app.social.limits import enforce_ai_text_limit
+        from app.plans.service import record_ai_usage
+        from app.social.models import SocialPermission
+        from app.social.permissions import require_permission
+
+        require_permission(self.db, workspace, user, SocialPermission.EDITOR)
+        if payload.visualTemplate == "product-spotlight" and not payload.productAssetId:
+            raise HTTPException(422, detail={"code": "PRODUCT_PHOTO_REQUIRED", "stage": "product", "message": "Add a product photo to use Product spotlight."})
+        if payload.productAssetId:
+            self._product_asset_key(str(workspace["id"]), payload.productAssetId)
+        enforce_ai_text_limit(self.db, workspace)
+        brand = self.db["social_brand_voices"].find_one({"workspace_id": workspace["id"]}) or {}
+        spec = CreativeSpec(format=payload.format, platform=payload.platform.value if payload.platform else None, caption=payload.caption, visual_template=payload.visualTemplate, scene=payload.scene, text_overlay=payload.textOverlay, use_brand=payload.useBrand)
+        try:
+            direction = direct_image(topic=payload.topic, spec=spec, brand=brand if payload.useBrand else {}, policy_brand=brand, style=None, hint_platform=spec.platform)
+        except ImagePipelineError as exc:
+            raise HTTPException(502, detail={"code": exc.code, "stage": exc.stage, "message": str(exc)}) from exc
+        if not direction.prompt.strip() or len(direction.prompt) > 600:
+            raise HTTPException(502, detail={"code": "IMAGE_DIRECTION_INVALID", "stage": "concept", "message": "We couldn't prepare a complete editable scene. Please try again."})
+        record_ai_usage(self.db, workspace["id"], "text", user_id=user["id"])
+        return ImageSceneResponse(scene=direction.prompt, visualTemplate=payload.visualTemplate)
+
     def _creative_context(self, workspace_id: str, spec: "CreativeSpec", *, product_image: Optional[bytes] = None) -> dict:
+        if spec.visual_template == "product-spotlight" and product_image is None and not spec.product_asset_id:
+            raise HTTPException(422, detail={"code": "PRODUCT_PHOTO_REQUIRED", "stage": "product", "message": "Add a product photo to use Product spotlight."})
         if product_image is None and spec.product_asset_id:
             product_image = self._load_product_image(workspace_id, spec.product_asset_id)
         return {
@@ -2176,12 +2204,14 @@ class SocialMediaService:
                     raise ValueError
             if str(content["prompt"]).strip() != (post.get("ai_prompt") or "").strip():
                 raise ValueError
-            for key in ("tone", "includeEmojis", "includeHashtags", "length", "slideCount", "variationsWanted", "artDirection", "cta", "visualFormat", "headlineOnImage", "includeLogo", "logoId", "logoPosition"):
+            copy_only = content.get("copyOnly") is True
+            keys = ("tone", "includeEmojis", "includeHashtags", "length", "slideCount", "cta") if copy_only else ("tone", "includeEmojis", "includeHashtags", "length", "slideCount", "variationsWanted", "artDirection", "cta", "visualFormat", "headlineOnImage", "includeLogo", "logoId", "logoPosition")
+            for key in keys:
                 if content.get(key) != options.get(key):
                     raise ValueError
             if "contentType" in options and options["contentType"] != content["type"]:
                 raise ValueError
-            if type(content["alsoGenerateImage"]) is not bool or options.get("visualIntent") is not content["alsoGenerateImage"]:
+            if not copy_only and (type(content["alsoGenerateImage"]) is not bool or options.get("visualIntent") is not content["alsoGenerateImage"]):
                 raise ValueError
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             raise HTTPException(status_code=400, detail=error) from None

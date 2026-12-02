@@ -35,12 +35,10 @@ describe("Social orbit", () => {
     expect(css).toMatch(/@media\(prefers-reduced-motion:reduce\)\s*\{\s*\.social-orbit \*\s*\{\s*animation: none !important/);
   });
 
-  it("keeps the main planner closed by default with its content preserved", () => {
+  it("keeps the homepage short and moves the planner to features", () => {
     const { container } = render(<HomePage />);
-    const planner = container.querySelector("#weekly-planner .planner-disclosure")!;
-    expect(planner).not.toHaveAttribute("open");
-    expect(planner).toHaveTextContent("Caption (editable)");
-    expect(container.querySelectorAll("#faq .faq-item")).toHaveLength(6);
-    expect(container.querySelectorAll("main > section")).toHaveLength(9);
+    expect(container.querySelector("#weekly-planner")).toBeNull();
+    expect(container.querySelectorAll("#faq .faq-item")).toHaveLength(4);
+    expect(container.querySelectorAll("main > section")).toHaveLength(7);
   });
 });

@@ -203,10 +203,12 @@ export type GenerationOptions = {
   contentType?: string;
   visualsStale?: boolean;
   creativeRequest?: GenerateCreativeSetPayload;
+  creativeFingerprint?: string;
   copyApproval?: { version: 1; fingerprint: string } | null;
   visualIntent?: boolean;
   variationsWanted?: 1 | 2 | 3;
   artDirection?: string;
+  visualTemplate?: VisualTemplateId;
   imageType?: string;
   cta?: string;
   visualFormat?: "auto" | CreativeFormat;
@@ -272,6 +274,8 @@ export type BrandLogo = {
 };
 
 export type GenerateImagePayload = {
+  visualTemplate?: VisualTemplateId;
+  scene?: string;
   topic: string;
   style?: string;
   size?: string;
@@ -298,6 +302,11 @@ export type GenerateImagePayload = {
   userPrompt?: string;
   screenshotAssetId?: string | null;
 };
+
+export type VisualTemplateId = "brand-led" | "product-spotlight" | "editorial-still-life" | "concept-illustration" | "announcement" | "quote-insight";
+export type VisualTemplate = { id: VisualTemplateId; name: string; description: string };
+export type ImageScenePayload = { topic: string; caption: string; visualTemplate: VisualTemplateId; scene?: string; format: CreativeFormat; platform?: SocialPlatform; productAssetId?: string; textOverlay: boolean; useBrand: boolean };
+export type ImageSceneResult = { scene: string; visualTemplate: VisualTemplateId };
 
 export type ImageConcept = {
   conceptType: string;

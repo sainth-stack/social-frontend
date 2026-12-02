@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field
+from app.social.ai.visual_templates import VisualTemplateId
 
 from app.social.models import (
     EmojiUsage,
@@ -395,6 +396,25 @@ class GenerateImageRequest(BaseModel):
     productAssetId: Optional[str] = Field(default=None, max_length=64)
     userPrompt: Optional[str] = Field(default=None, max_length=8000)
     stylePreset: Optional[str] = Field(default=None, max_length=40, deprecated=True)
+    visualTemplate: Optional[VisualTemplateId] = None
+    scene: str = Field(default="", max_length=600)
+
+
+class ImageSceneRequest(BaseModel):
+    topic: str = Field(min_length=3, max_length=8000)
+    caption: str = Field(default="", max_length=8000)
+    visualTemplate: VisualTemplateId
+    scene: str = Field(default="", max_length=600)
+    format: Literal["post", "banner", "story", "carousel", "quote", "product"] = "post"
+    platform: Optional[SocialPlatform] = None
+    productAssetId: Optional[str] = Field(default=None, max_length=64)
+    textOverlay: bool = False
+    useBrand: bool = True
+
+
+class ImageSceneResponse(BaseModel):
+    scene: str
+    visualTemplate: VisualTemplateId
 
 
 class VisualStyleResponse(BaseModel):

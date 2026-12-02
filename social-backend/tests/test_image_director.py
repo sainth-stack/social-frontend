@@ -75,7 +75,7 @@ def test_direction_uses_the_full_brand_profile_and_no_preset(monkeypatch):
     assert "Do not write a headline" in system and "no written words" in system
     assert direction.prompt == PROMPT and direction.subject == "Dentist with a child"
     assert direction.avoid == ["stock handshake"]
-    assert direction.negative.startswith("text, letters") and "stock handshake" in direction.negative
+    assert direction.negative.startswith("people, person") and "stock handshake" in direction.negative
     assert direction.copy.headline == ""
 
 
@@ -123,9 +123,9 @@ def _vision(monkeypatch, reply):
 
 def test_judge_scores_each_image_and_requires_all_rules(monkeypatch):
     seen = _vision(monkeypatch, json.dumps({"images": [
-        {"relevance": 9, "quality": 8, "acceptable": True, "issues": []},
-        {"relevance": 9, "quality": 9, "acceptable": True, "issues": ["visible sign text"]},
-        {"relevance": 3, "quality": 5, "acceptable": False, "issues": ["wrong scene"]},
+        {"relevance": 9, "quality": 8, "acceptable": True, "peoplePresent": False, "issues": []},
+        {"relevance": 9, "quality": 9, "acceptable": True, "peoplePresent": False, "issues": ["visible sign text"]},
+        {"relevance": 3, "quality": 5, "acceptable": False, "peoplePresent": False, "issues": ["wrong scene"]},
     ]}))
     verdicts = judge_images([_png(), _png(), _png()], brief="brief", prompt="prompt", text_added_later=True)
     assert [v.acceptable for v in verdicts] == [True, False, False]

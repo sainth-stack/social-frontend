@@ -17,6 +17,8 @@ import type { SocialAccount, SocialSettings } from "@/types/social-media.types";
 import { conflictSlot, displayTime, plannerError, plannerPath, plannerPlatforms, slotReasonLabel, warningAcknowledgments, workspaceDate } from "./planner-review";
 import PlannerConflictDialog from "./PlannerConflictDialog";
 import PlannerDatePicker, { dateCount } from "./PlannerDatePicker";
+import apiClient from "@/api/client";
+import type { WeeklyIdeas } from "@/components/social-media/dashboard/NextWeekPanel";
 
 export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspaceId: string; canEdit: boolean; plan?: string }) {
   const router = useRouter();
@@ -50,8 +52,25 @@ export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspace
   const lock = useRef(false);
   const createAttempt = useRef<{ key: string; payload: RunCreate } | null>(null);
   const cap = contentPlanDayCap(plan);
+  const suggestedPairs = useRef<Set<string> | null>(null);
 
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    const week = new URLSearchParams(window.location.search).get("week");
+    if (!week || !/^\d{4}-\d{2}-\d{2}$/.test(week)) return;
+    const controller = new AbortController();
+    void apiClient.get<WeeklyIdeas>(`/api/v1/workspaces/${workspaceId}/social/dashboard/next-week`, { signal: controller.signal }).then(({ data }) => {
+      if (controller.signal.aborted || data.status !== "ready" || data.weekStart !== week) return;
+      const ideas = data.ideas.filter(idea => idea.actionable !== false);
+      if (!ideas.length) { setError("These saved ideas need new dates or channel connections. Review them on the dashboard before planning."); return; }
+      suggestedPairs.current = new Set(ideas.map(idea => `${idea.date}:${idea.platform}`));
+      setPrompt(ideas.map(idea => `${idea.date} (${idea.platform}, ${idea.format}): ${idea.topic}. ${idea.angle}`).join("\n").slice(0, 8000));
+      setMode("dates");
+      setDates(ideas.map(idea => idea.date));
+      setPlatforms([...new Set(ideas.map(idea => idea.platform).filter((value): value is PlannerPlatform => plannerPlatforms.includes(value as PlannerPlatform)))]);
+    }).catch(() => { if (!controller.signal.aborted) setError("We couldn't load the saved weekly ideas. You can enter a brief or return to the dashboard."); });
+    return () => controller.abort();
+  }, [workspaceId]);
   useEffect(() => {
     let current = true;
     setLoadError("");
@@ -83,7 +102,7 @@ export default function PlannerSetup({ workspaceId, canEdit, plan }: { workspace
     setError("");
     try {
       const value = await plannerApi.previewSlots(workspaceId, selection());
-      if (active.current) { setPreview(value); setExcluded([]); setStep("review"); createAttempt.current = null; }
+      if (active.current) { setPreview(value); setExcluded(suggestedPairs.current ? value.slots.filter(slot => !suggestedPairs.current!.has(`${slot.date}:${slot.platform}`)).map(slot => slot.slotId) : []); setStep("review"); createAttempt.current = null; }
     } catch (err) { if (active.current) setError(plannerError(err)); }
     finally { lock.current = false; if (active.current) setBusy(false); }
   };

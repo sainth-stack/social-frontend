@@ -8,6 +8,7 @@ import type {
 } from "@/types/social-media.types";
 
 export type DashboardHomePayload = {
+  summary?: { scheduledCount: number; publishedCount: number; failedCount: number; pendingApprovalCount: number };
   stats: SocialDashboardStats;
   activity: SocialActivityItem[];
   recommendations: Array<{ topic: string; reason: string }>;

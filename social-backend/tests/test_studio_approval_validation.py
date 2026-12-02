@@ -131,6 +131,28 @@ def test_canonical_caption_and_hashtags_do_not_require_byte_equal_fingerprint(db
     SocialMediaService(db)._validate_ready_to_publish_dict(post, rows)
 
 
+def test_copy_only_approval_survives_scene_changes_but_checks_visual_readiness(db):
+    post, rows = studio()
+    approval = post["generation_options"]["copyApproval"]
+    snapshot = json.loads(approval["fingerprint"])
+    content = snapshot["content"]
+    content["copyOnly"] = True
+    for key in ("alsoGenerateImage", "variationsWanted", "artDirection", "visualFormat", "headlineOnImage", "includeLogo", "logoId", "logoPosition"):
+        content.pop(key, None)
+    approval["fingerprint"] = json.dumps(snapshot)
+    options = post["generation_options"]
+    options.update(artDirection="A new object-based scene", visualTemplate="editorial-still-life")
+    service = SocialMediaService(db)
+    service._validate_studio_approval(post, rows)
+    options.update(visualIntent=True, visualsStale=True)
+    with pytest.raises(HTTPException, match="stale"):
+        service._validate_studio_approval(post, rows)
+    options.update(visualIntent=False, visualsStale=False)
+    rows[0]["caption"] = "Changed after approval"
+    with pytest.raises(HTTPException, match="Copy approval"):
+        service._validate_studio_approval(post, rows)
+
+
 @pytest.mark.parametrize("change", ["missing", "stale", "partial"])
 def test_visual_intent_requires_completed_current_visuals(db, change):
     post, rows = studio(("linkedin", "facebook"), visual=True)

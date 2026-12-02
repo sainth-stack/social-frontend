@@ -19,6 +19,7 @@ const statuses: SocialPostStatus[] = ["draft", "pending_approval", "scheduled", 
 let sequence = 1000;
 let textGenerations = 18;
 let imageGenerations = 6;
+let weeklyIdeas: unknown = null;
 
 function copy<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -555,7 +556,19 @@ function handle(path: string, method: string, params: Record<string, string>, bo
   if (/^oauth\/(facebook|instagram|linkedin|x)\/url$/.test(route) && verb === "GET") fail("OAuth connections are disabled in the offline demo. No external account will be connected.");
   if (route === "usage" && verb === "GET") return usage();
   if (route === "dashboard/stats" && verb === "GET") return stats();
-  if (route === "dashboard/home" && verb === "GET") return { stats: stats(), activity: activity.slice(0, 10), recommendations,
+  if (route === "dashboard/next-week") {
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    start.setUTCDate(start.getUTCDate() + (8 - (start.getUTCDay() || 7)));
+    const end = new Date(start); end.setUTCDate(end.getUTCDate() + 6);
+    const state = { weekStart: start.toISOString().slice(0, 10), weekEnd: end.toISOString().slice(0, 10), timezone: "UTC", publishedCount: 6, minimumPosts: 3, brandReady: true, eligible: true, canGenerate: true, autoEligible: false, status: "idle", ideas: [], contextChanged: false, openDateCount: 7 };
+    if (verb === "POST" && !weeklyIdeas) {
+      textGenerations += 1;
+      weeklyIdeas = { ...state, status: "ready", ideas: Array.from({ length: 7 }, (_, index) => { const date = new Date(start); date.setUTCDate(date.getUTCDate() + index); return { date: date.toISOString().slice(0, 10), topic: `Demo idea ${index + 1}: a useful project lesson`, angle: "Share a practical detail from your work. This is canned demo content, not live AI.", reason: "Sample direction based on the demo brand.", platform: "linkedin", format: "caption", sourcePostIds: [] }; }) };
+    }
+    return weeklyIdeas ?? state;
+  }
+  if (route === "dashboard/home" && verb === "GET") return { stats: stats(), activity: activity.slice(0, 10), recommendations: [], summary: { scheduledCount: posts.filter(item => item.status === "scheduled").length, publishedCount: posts.filter(item => item.status === "published").length, failedCount: posts.filter(item => item.status === "failed").length, pendingApprovalCount: 0 },
     scheduledPosts: posts.filter(item => item.status === "scheduled").sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt))).slice(0, 4) };
   if (route === "activity" && verb === "GET") return activity.slice(0, positive(params.limit, 10, 100));
   if (route === "recommendations" && verb === "GET") return recommendations;
@@ -732,6 +745,18 @@ function handle(path: string, method: string, params: Record<string, string>, bo
     return result;
   }
   if (route === "generate" && verb === "POST") return generated(body);
+  if (route === "image-templates" && verb === "GET") return { items: [
+    { id: "brand-led", name: "Brand-led", description: "A visual shaped by your post and brand." },
+    { id: "product-spotlight", name: "Product spotlight", description: "Your actual product in a styled setting." },
+    { id: "editorial-still-life", name: "Editorial still life", description: "Relevant objects and intentional light." },
+    { id: "concept-illustration", name: "Concept illustration", description: "A clear object-based illustration." },
+    { id: "announcement", name: "Announcement", description: "A focused launch composition." },
+    { id: "quote-insight", name: "Quote / insight", description: "A quiet foundation for an insight." },
+  ] };
+  if (route === "image-scene" && verb === "POST") {
+    textGenerations += 1;
+    return { visualTemplate: body.visualTemplate, scene: "Demo scene: a carefully arranged set of geometric objects on a warm neutral surface, soft directional light and generous negative space. No people or text. This is canned sample direction, not live AI." };
+  }
   if (route === "generate-image" && verb === "POST") return newVisual(body, body.platform ? platform(body.platform) : undefined);
   if (route === "generate-creative-set" && verb === "POST") return creativeSet(body);
   if (route === "media-assets" && verb === "GET") {

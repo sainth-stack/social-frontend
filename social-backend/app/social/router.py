@@ -38,6 +38,8 @@ from app.social.dashboard_cache import invalidate_dashboard
 from app.social.dependencies import get_social_account_or_404, get_social_post_or_404
 from app.social.models import SocialPlatform
 from app.social.schemas import (
+    ImageSceneRequest,
+    ImageSceneResponse,
     AnalyticsOverviewOut,
     ApplyTemplateRequest,
     ApplyTemplateResponse,
@@ -790,6 +792,53 @@ def get_creative_set_status(
     return read_status(SocialMediaService(db), workspace, user, request_id=requestId)
 
 
+@router.get("/dashboard/next-week")
+def get_next_week(
+    workspace: dict = Depends(require_workspace_access),
+    db: Database = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    from app.social.weekly_suggestions import WeeklySuggestions
+
+    return WeeklySuggestions(db).view(workspace, user)
+
+
+@router.post("/dashboard/next-week")
+def generate_next_week(
+    automatic: bool = Query(default=False),
+    workspace: dict = Depends(require_workspace_access),
+    db: Database = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    models: ModelSelection = Depends(validate_model_selection),
+):
+    from app.social.weekly_suggestions import WeeklySuggestions
+
+    with selected_models(models), metering_scope(db, workspace["id"], user["id"], "weekly-suggestions"):
+        return WeeklySuggestions(db).generate(workspace, user, automatic=automatic)
+
+
+@router.get("/image-templates")
+def image_templates(
+    workspace: dict = Depends(require_workspace_access),
+    user: dict = Depends(get_current_user),
+) -> dict:
+    from app.social.ai.visual_templates import VISUAL_TEMPLATES
+
+    return {"items": [{key: template[key] for key in ("id", "name", "description")} for template in VISUAL_TEMPLATES]}
+
+
+@router.post("/image-scene", response_model=ImageSceneResponse)
+def plan_image_scene(
+    payload: ImageSceneRequest,
+    workspace: dict = Depends(require_workspace_access),
+    db: Database = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    models: ModelSelection = Depends(validate_model_selection),
+) -> ImageSceneResponse:
+    with selected_models(models), metering_scope(db, workspace["id"], user["id"], "image-scene"):
+        return SocialMediaService(db).plan_image_scene(workspace, user, payload)
+
+
 @router.post("/generate-image", response_model=GenerateImageResponse)
 def generate_image(
     payload: GenerateImageRequest,
@@ -821,6 +870,8 @@ def generate_image(
             visual_treatment=payload.visualTreatment,
             concept_override=payload.concept.model_dump() if payload.concept else None,
             product_asset_id=payload.productAssetId or None,
+            visual_template=payload.visualTemplate or "",
+            scene=payload.scene,
         )
     with selected_models(models), metering_scope(db, workspace["id"], user["id"], "image"):
         return SocialMediaService(db).generate_image(

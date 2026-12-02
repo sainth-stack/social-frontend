@@ -17,7 +17,7 @@ from app.social.ai.visual_prompt import compact_context, strip_platform_labels
 
 logger = logging.getLogger(__name__)
 
-TECHNICAL_NEGATIVE = "text, letters, words, numbers, watermark, logo, signature, blurry, low quality, jpeg artifacts, distorted, malformed hands, cropped subject"
+TECHNICAL_NEGATIVE = "people, person, faces, hands, human figures, silhouettes, portraits, text, letters, words, numbers, watermark, logo, signature, blurry, low quality, jpeg artifacts, distorted, cropped subject"
 MAX_ROUNDS = 2
 
 
@@ -95,7 +95,7 @@ def direct_image(
     wants_text = _wants_text(spec)
     language = brand.get("primary_language") or policy_brand.get("primary_language") or "en"
     emojis = spec.include_emojis and str(policy_brand.get("emoji_usage") or "").strip().casefold() != "never"
-    locked = str((spec.concept_override or {}).get("subject") or "").strip()
+    locked = spec.scene.strip() or str((spec.concept_override or {}).get("subject") or "").strip()
     brief = (topic or "").strip()
     caption = strip_platform_labels(spec.caption) if spec.caption else ""
 
@@ -104,10 +104,15 @@ def direct_image(
     system = (
         "You are the art director for one social media post image. The brand profile and the post brief are your only sources of truth.\n"
         f"Reply with JSON only: {schema}\n"
-        "imagePrompt: 50 to 110 words written for an image generator. Describe one specific scene: who or what is in frame, "
+        "imagePrompt: 50 to 85 words, at most 600 characters, written for an image generator. Describe one specific scene: what is in frame, "
         "what is happening, the setting, camera angle, lighting, colour palette and mood. Choose photography, illustration or another "
         "medium to suit the brief and this brand. Follow the brand's image style and colours when given. "
-        "If the brief already describes a scene, keep it faithfully and do not replace it.\n"
+        "The approved caption is the final message; the brief supplies intent and explicit requirements. Resolve obsolete brief details in favour of the current caption. "
+        "If the user confirms a scene, preserve its subject and composition, including during corrections. "
+        "Never include people, faces, hands, body parts, silhouettes or human figures, even in illustrations or reflections. "
+        "For posts about people, communicate the idea using relevant objects or environments instead. "
+        "Use publication-quality art direction: clear focal hierarchy, intentional lighting, material detail, considered palette and balanced negative space. "
+        "Do not substitute generic offices, laptops or stock business symbols unless the post specifically calls for them.\n"
         "Describe only what should appear. Put anything to exclude in avoid (up to 8 short items).\n"
         "subject: a short phrase for what is pictured. look: one sentence naming the medium, lighting and palette, so a series of images can match.\n"
         "The picture must contain no written words, letters, numbers, logos or interface text. "
@@ -130,6 +135,11 @@ def direct_image(
         system += "The previous image was rejected for these reasons. Fix them in the new prompt: " + "; ".join(str(item) for item in feedback if item) + ".\n"
 
     lines: list[str] = []
+    if spec.visual_template:
+        from app.social.ai.visual_templates import visual_template
+
+        template = visual_template(spec.visual_template)
+        lines.append(f"User-selected template: {template['name']}. {template['direction']}")
     if locked:
         lines.append(f"Locked scene chosen by the user (keep it, add camera, lighting and palette): {locked}")
     if brief:
@@ -138,6 +148,8 @@ def direct_image(
         lines.append(f"Approved caption (context): {caption}")
     if spec.slide_prompt:
         lines.append(f"Slide subject: {spec.slide_prompt.strip()}")
+        if locked:
+            lines.append("For this carousel slide, keep the confirmed scene's visual treatment and adapt its objects to this slide's subject. Do not repeat the same picture on every slide.")
     if spec.series_style:
         lines.append(f"Series look: {spec.series_style}")
     lines.append(f"Format: {spec.format} for {spec.platform or hint_platform or 'social media'}")
@@ -205,15 +217,18 @@ def judge_images(candidates: Sequence[bytes], *, brief: str, prompt: str, text_a
         "2. No visible text, letters, numbers, logos or interface labels"
         + (" (text is added later by the tool)." if text_added_later else ".")
         + "\n3. No malformed anatomy, warped objects or unreadable composition.\n"
-        "4. It is not a generic stock cliche unrelated to the brief."
+        "4. It is not a generic stock cliche unrelated to the brief.\n"
+        "5. No people, faces, hands, body parts, human silhouettes or human figures, including illustrations and reflections.\n"
+        "6. Intentional composition, refined lighting and material detail; no clutter, cheap clip art or irrelevant decorative objects.\n"
+        "7. It follows the user-selected template and confirmed scene described in the intended image."
     )
     instruction = (
         "You are a strict creative director reviewing images for one social media post.\n"
         f"Post brief: {brief[:1200]}\nIntended image: {prompt[:800]}\n"
         f"An image is acceptable only if all of these hold:\n{rules}\n"
         f"Review each of the {len(candidates)} images in order. "
-        'Reply with JSON only: {"images":[{"relevance":0,"quality":0,"acceptable":true,"issues":["short problem, max 15 words"]}]}. '
-        "relevance and quality are 0 to 10. Use an empty issues list when acceptable."
+        'Reply with JSON only: {"images":[{"relevance":0,"quality":0,"acceptable":true,"peoplePresent":false,"issues":["short problem, max 15 words"]}]}. '
+        "relevance and quality are 0 to 10. Include peoplePresent as a boolean for every image. Use an empty issues list when acceptable."
     )
     content: list[dict] = [{"text": instruction}]
     for index, data in enumerate(candidates):
@@ -231,10 +246,20 @@ def judge_images(candidates: Sequence[bytes], *, brief: str, prompt: str, text_a
             raise ValueError("review reply did not match the candidates")
         verdicts: list[Verdict] = []
         for row in rows:
+            if not isinstance(row.get("peoplePresent"), bool) or not isinstance(row.get("acceptable"), bool) or not isinstance(row.get("issues"), list):
+                raise ValueError("review did not verify human presence and issues")
             issues = [_text(item, 120) for item in (row.get("issues") if isinstance(row.get("issues"), list) else [])]
             issues = [item for item in issues if item][:5]
-            acceptable = row.get("acceptable") is True and not issues
-            score = 0.6 * float(row.get("relevance") or 0) + 0.4 * float(row.get("quality") or 0)
+            acceptable = row.get("acceptable") is True and not issues and row.get("peoplePresent") is not True
+            if row["peoplePresent"]:
+                issues.insert(0, "People or human figures are visible")
+            relevance, quality = float(row.get("relevance") or 0), float(row.get("quality") or 0)
+            if not 0 <= relevance <= 10 or not 0 <= quality <= 10:
+                raise ValueError("Invalid image review score")
+            if relevance < 7 or quality < 7:
+                acceptable = False
+                issues.append("Relevance and visual quality must both score at least 7 out of 10")
+            score = 0.6 * relevance + 0.4 * quality
             verdicts.append(Verdict(acceptable=acceptable, score=score, issues=issues))
         return verdicts
     except Exception as exc:
@@ -312,6 +337,42 @@ def _failure_issues(verdicts: Sequence[Verdict]) -> list[str]:
     return best.issues or ["The image did not match the brief"]
 
 
+def review_exports(images: Sequence[bytes], *, brief: str, expected_copy: OverlayCopy, wants_text: bool) -> None:
+    from app.providers.llm.factory import _get_llm_client
+    from app.providers.llm.metering import metering_metadata
+    from app.core.config import settings
+    from app.social.ai.generator import _message_text, _parse_json_content
+    from app.social.ai.image_judge import _vision_model
+
+    expected = " | ".join(value for value in (expected_copy.headline, expected_copy.subtext, expected_copy.cta) if value) if wants_text else "No headline or CTA requested. A brand logo or slide number may be present."
+    instruction = (
+        "Review final platform-sized social images. Reject any people, faces, hands, silhouettes or human figures. "
+        "Check that the main subject survives cropping and the composition remains readable and balanced. "
+        "Check all requested overlay text is fully visible, accurate and readable, without truncation, overlap or spelling changes. "
+        "Do not reject legitimate brand logos or carousel slide numbers. "
+        f"Post content: {brief[:1500]}\nExpected overlay text: {expected}\n"
+        f'Return JSON only: {{"images":[{{"acceptable":true,"peoplePresent":false,"issues":[]}}]}} with exactly {len(images)} entries.'
+    )
+    content = [{"text": instruction}]
+    for image in images:
+        from app.social.ai.image_judge import _thumbnail
+
+        content.append({"image": {"format": "jpeg", "source": {"bytes": _thumbnail(image, edge=1280)}}})
+    try:
+        model = _vision_model()
+        client = _get_llm_client(model, settings.resolved_bedrock_region)
+        with metering_metadata(stage="image-export-review", input_text=instruction):
+            response = client.chat.completions.create(model=model, messages=[{"role": "user", "content": content}], max_completion_tokens=900)
+        data = _parse_json_content(_message_text(response.choices[0].message))
+        rows = data.get("images") if isinstance(data, dict) else None
+        if not isinstance(rows, list) or len(rows) != len(images) or not all(isinstance(row, dict) and isinstance(row.get("issues"), list) and isinstance(row.get("peoplePresent"), bool) for row in rows):
+            raise ValueError("Invalid export review")
+    except Exception as exc:
+        raise ImagePipelineError("IMAGE_EXPORT_REVIEW_UNAVAILABLE", "export_validation", "We couldn't check the final image. Please try again.") from exc
+    if any(row.get("acceptable") is not True or row["peoplePresent"] or row["issues"] for row in rows):
+        raise ImagePipelineError("IMAGE_EXPORT_REVIEW_FAILED", "export_validation", "The final image has a crop, text or visual issue. Please edit the scene or generate a new image.")
+
+
 def run_llm_pipeline(
     *,
     topic: str,
@@ -343,7 +404,9 @@ def run_llm_pipeline(
     style = (style or "").strip() or c._clean(effective_brand.get("visual_style"), 400) or None
     hint_platform = platforms[0] or None
     wants_text = _wants_text(spec)
-    brief_for_review = spec.slide_prompt.strip() or topic or strip_platform_labels(spec.caption or "")
+    brief_for_review = "\n".join(value for value in (spec.slide_prompt.strip(), strip_platform_labels(spec.caption or ""), topic) if value)[:8000]
+    if spec.visual_template == "product-spotlight" and product_image is None and base_image is None:
+        raise ImagePipelineError("PRODUCT_PHOTO_REQUIRED", "product", "Add a product photo to use Product spotlight.")
 
     copy = OverlayCopy(headline=spec.headline, subtext=spec.subtext, cta=spec.cta)
     direction: Optional[Direction] = None
@@ -405,6 +468,8 @@ def run_llm_pipeline(
 
         if recipe_callback is not None:
             recipe: dict[str, Any] = {"copy": {key: getattr(copy, key) for key in ("headline", "subtext", "cta")}, "prompt": prompt}
+            if spec.visual_template:
+                recipe.update(visualTemplate=spec.visual_template, scene=spec.scene)
             if negative:
                 recipe["negativePrompt"] = negative
             if series:
@@ -445,4 +510,7 @@ def run_llm_pipeline(
             prompt=prompt, logo_applied=logo_ok or use_lockup, negative_prompt=negative or "",
             concept=concept, warnings=list(warnings), model_id=chosen_model,
         )
+    if spec.visual_template:
+        report_image_stage("export_validation")
+        review_exports([result.image for result in results.values()], brief=brief_for_review, expected_copy=copy, wants_text=wants_text)
     return results

@@ -2,6 +2,7 @@ import apiClient from "@/api/client";
 import { getStoredAccessToken } from "@/lib/auth/session";
 import type { AIModelCatalog, AIModelSelection } from "@/types/ai-models";
 import type { StockProvider, StockSearchResponse } from "@/types/social-media.types";
+import type { VisualTemplate, ImageScenePayload, ImageSceneResult } from "@/types/social-media.types";
 import type {
   AnalyticsOverview,
   ApplyTemplateResult,
@@ -47,6 +48,16 @@ import type {
 } from "@/types/social-media.types";
 
 const base = (workspaceId: string) => `/api/v1/workspaces/${workspaceId}/social`;
+
+export async function getImageTemplates(workspaceId: string, signal?: AbortSignal): Promise<VisualTemplate[]> {
+  const { data } = await apiClient.get<{ items: VisualTemplate[] }>(`${base(workspaceId)}/image-templates`, { signal });
+  return data.items;
+}
+
+export async function planImageScene(workspaceId: string, payload: ImageScenePayload, selection?: AIModelSelection, signal?: AbortSignal): Promise<ImageSceneResult> {
+  const { data } = await apiClient.post<ImageSceneResult>(`${base(workspaceId)}/image-scene`, payload, { ...modelConfig(90000, selection), signal });
+  return data;
+}
 
 function modelConfig(timeout: number, selection?: AIModelSelection) {
   const headers: Record<string, string> = {};

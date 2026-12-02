@@ -1,12 +1,9 @@
 import { SiteHeader } from "@/components/landing/SiteHeader";
 import { Hero } from "@/components/landing/Hero";
-import { WeeklyPlannerDemo } from "@/components/landing/WeeklyPlannerDemo";
-import { PlatformGrid } from "@/components/landing/Sections";
 import { ProductJourney } from "@/components/landing/ExperienceSections";
-import { ProductOverview } from "@/components/landing/ProductOverview";
+import { BrandContext, ProductShowcase } from "@/components/landing/ProductShowcase";
 import { FAQ, FinalCTA, Pricing, SiteFooter } from "@/components/landing/Closing";
 import { brand, SITE_URL, seo } from "@/content/site";
-import { ContactForm } from "@/components/landing/ContactForm";
 import { MarketingAnalytics } from "@/components/landing/MarketingAnalytics";
 
 export default function HomePage() {
@@ -24,9 +21,9 @@ export default function HomePage() {
     <a href="#main" className="skip-link">Skip to content</a>
     <MarketingAnalytics />
     <SiteHeader />
-    <main id="main" tabIndex={-1} className="landing-simple">
-      <Hero /><PlatformGrid /><ProductJourney /><ProductOverview />
-      <WeeklyPlannerDemo compact /><Pricing /><FAQ /><ContactForm /><FinalCTA />
+    <main id="main" tabIndex={-1} className="product-site">
+      <Hero /><ProductJourney /><ProductShowcase /><BrandContext />
+      <Pricing compact /><FAQ /><FinalCTA />
     </main>
     <SiteFooter />
   </>;

@@ -17,11 +17,10 @@ export function Hero() {
           <p className="eyebrow hero-audience hero-anim-eyebrow">For founders, consultants and teams</p>
           <h1>
             <span className="hero-title-line hero-anim-line1">Your ideas.</span>
-            <span className="hero-title-line hero-title-accent hero-anim-line2">A week of content.</span>
+            <span className="hero-title-line hero-title-accent hero-anim-line2">Ready for your channels.</span>
           </h1>
           <p className="hero-description hero-anim-desc">
-            Plan posts, create brand-guided AI drafts and publish to Instagram, Facebook and LinkedIn.
-            One workspace. Your final say.
+            Create on-brand posts and AI images. Plan your content, review every detail and choose when it goes live.
           </p>
           <div className="hero-actions hero-anim-actions">
             <a href={SIGNUP_URL} className="btn btn-primary">
@@ -33,7 +32,7 @@ export function Hero() {
           </div>
           <p className="hero-microcopy hero-anim-micro">
             <Check className="size-3.5 text-mint-foreground" />
-            Free to start <span aria-hidden="true">·</span>No credit card <span aria-hidden="true">·</span>You choose what goes live
+            No credit card required. Your final say, always.
           </p>
         </div>
         <div className="hero-anim-orbit">

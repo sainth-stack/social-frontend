@@ -74,8 +74,8 @@ def test_judge_receives_only_valid_candidates_and_uses_slide_brief(pipeline, mon
     generate.side_effect = [{"imageB64": _png(color=(0, 0, 0))}, {"imageB64": _png()}, {"imageB64": _png((512, 512))}]
     creative.render_creative(topic="Bakery opening", style=None, spec=CreativeSpec(slide_prompt="Baker shaping dough", caption="Join our software team"), brand={})
     assert len(judge.call_args.args[0]) == 2
-    assert judge.call_args.kwargs["brief"] == "Baker shaping dough"
-    assert "software" not in judge.call_args.kwargs["brief"] and "software" not in judge.call_args.kwargs["prompt"]
+    assert judge.call_args.kwargs["brief"].startswith("Baker shaping dough")
+    assert "Join our software team" in judge.call_args.kwargs["brief"]
     compose.assert_called_once()
 
 

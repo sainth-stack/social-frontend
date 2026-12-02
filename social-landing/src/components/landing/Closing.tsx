@@ -1,17 +1,17 @@
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { legalLinks } from "@/content/legal";
-import { brand, companySocialLinks, CONTACT_SALES_URL, faqs, featureLinks, formatINR, LOGIN_URL, plans, SIGNUP_URL } from "@/content/site";
+import { brand, companySocialLinks, CONTACT_SALES_URL, faqs, formatINR, LOGIN_URL, plans, SIGNUP_URL } from "@/content/site";
 import { BrandLockup, PlatformIcon } from "./Brand";
 import { Reveal } from "./Reveal";
 
 const comparisonRows = [
   ["Connected social accounts", "accounts"], ["Posts per month", "posts"],
   ["AI text generations per month", "textGen"], ["AI images per month", "images"],
-  ["Brand voice", "brandVoice"],
+  ["Brand voice", "brandVoice"], ["Team approvals", "approvals"],
 ] as const;
 
-export function Pricing() {
+export function Pricing({ compact = false }: { compact?: boolean }) {
   return (
     <section id="pricing" className="section-y pricing-section">
       <div className="container-page">
@@ -35,11 +35,11 @@ export function Pricing() {
               <h3 id={`plan-${plan.id}`} className="pricing-plan-name">{plan.name}</h3>
               <p className="pricing-audience">{plan.audience}</p>
               <p className="pricing-price">
-                <span>{formatINR(plan.price)}</span>
-                <span className="pricing-period">{plan.price === 0 ? "/forever" : "/month"}</span>
+                <span className={plan.custom ? "pricing-custom" : undefined}>{plan.custom ? "Let’s talk" : formatINR(plan.price)}</span>
+                {!plan.custom && <span className="pricing-period">{plan.price === 0 ? "/forever" : "/month"}</span>}
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
-                {plan.custom ? "Talk to us about your plan" : plan.price === 0 ? "No credit card required" : "Billed monthly"}
+                {plan.custom ? "A plan tailored to your team" : plan.price === 0 ? "No credit card required" : "Billed monthly"}
               </p>
               <a
                 href={plan.custom ? CONTACT_SALES_URL : SIGNUP_URL}
@@ -63,7 +63,8 @@ export function Pricing() {
                     </span>
                   </li>
                 ))}
-                <li><Check className="size-4 text-primary" aria-hidden="true" />Brand voice</li>
+                {!compact && <li><Check className="size-4 text-primary" aria-hidden="true" />Brand voice</li>}
+                {!compact && plan.approvals === "Included" && <li><Check className="size-4 text-primary" aria-hidden="true" />Team approvals</li>}
               </ul>
             </Reveal>
           ))}
@@ -76,7 +77,7 @@ export function Pricing() {
           </p>
         </Reveal>
 
-        <details className="comparison-disclosure">
+        {compact ? <div className="mt-8 text-center"><Link href="/pricing" className="btn btn-outline">Compare plans <ArrowRight className="size-4" aria-hidden="true" /></Link></div> : <details className="comparison-disclosure" open>
           <summary className="btn btn-outline mx-auto w-fit">
             Compare the details <ChevronDown className="size-4" aria-hidden="true" />
           </summary>
@@ -90,7 +91,7 @@ export function Pricing() {
                     <th scope="col" key={plan.id}>
                       {plan.name}
                       <span className="mt-1 block font-normal text-muted-foreground">
-                        {formatINR(plan.price)} / {plan.price === 0 ? "forever" : "month"}
+                        {plan.custom ? "Contact sales" : `${formatINR(plan.price)} / ${plan.price === 0 ? "forever" : "month"}`}
                       </span>
                     </th>
                   ))}
@@ -106,20 +107,19 @@ export function Pricing() {
               </tbody>
             </table>
           </div>
-        </details>
+        </details>}
       </div>
     </section>
   );
 }
 
-export function FAQ() {
+export function FAQ({ expanded = false }: { expanded?: boolean }) {
   const questions = [
     "Is there a free plan?",
     "Which platforms can I use?",
-    "Do I need to connect a social account to start?",
+    "Can I edit AI-generated content?",
     "Does the planner publish posts automatically?",
-    "How do AI allowances work?",
-    "Can my team review posts?",
+    ...(expanded ? ["Do I need to connect a social account to start?", "How do AI allowances work?", "Can my team review posts?", "How do I get the Scale plan?"] : []),
   ];
   return (
     <section id="faq" className="section-y">
@@ -171,7 +171,7 @@ export function SiteFooter() {
               <BrandLockup />
             </Link>
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-muted-foreground">{brand.tagline}</p>
-            <p className="footer-publisher">From OpsBrain AI</p>
+            <p className="footer-publisher">EarnedVoice is a product of OpsBrain AI.</p>
             <nav className="footer-social-links" aria-label="OpsBrain AI social profiles">
               {companySocialLinks.map((link) => (
                 <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" aria-label={link.label}>
@@ -185,21 +185,16 @@ export function SiteFooter() {
           <div>
             <h2 className="text-sm font-semibold">Product</h2>
             <ul>
-              {featureLinks.map((link) => (
-                <li key={link.href}>
-                  <Link href={`/${link.href}`}>{link.label}</Link>
-                </li>
-              ))}
+              <li><Link href="/features">Features</Link></li>
+              <li><Link href="/features#weekly-planner">Weekly Planner</Link></li>
+              <li><Link href="/pricing">Pricing</Link></li>
             </ul>
           </div>
           <div>
             <h2 className="text-sm font-semibold">Explore</h2>
             <ul>
-              <li><Link href="/#why">Why EarnedVoice</Link></li>
               <li><Link href="/#how-it-works">How it works</Link></li>
-              <li><Link href="/#platforms">Social platforms</Link></li>
-              <li><Link href="/#trust">Publishing responsibly</Link></li>
-              <li><Link href="/#pricing">Pricing</Link></li>
+              <li><Link href="/features#platforms">Social platforms</Link></li>
               <li><Link href="/#faq">Questions &amp; answers</Link></li>
               <li><a href={CONTACT_SALES_URL.startsWith("#") ? `/${CONTACT_SALES_URL}` : CONTACT_SALES_URL}>Contact</a></li>
             </ul>

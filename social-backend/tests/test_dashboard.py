@@ -19,7 +19,7 @@ def test_dashboard_home_payload_shape(client):
     res = client.get(f"{API}/workspaces/{ws}/social/dashboard/home", headers=headers)
     assert res.status_code == 200, res.text
     body = res.json()
-    assert set(body) == {"stats", "activity", "recommendations", "scheduledPosts"}
+    assert set(body) == {"stats", "activity", "recommendations", "scheduledPosts", "summary"}
     stats = body["stats"]
     for key in (
         "connectedAccounts",
@@ -32,7 +32,8 @@ def test_dashboard_home_payload_shape(client):
     ):
         assert key in stats
     assert stats["usage"]["accounts"]["used"] == 0
-    assert len(body["recommendations"]) == 3
+    assert body["recommendations"] == []
+    assert body["summary"]["publishedCount"] == 0
 
 
 def test_dashboard_home_is_cached_and_invalidated_by_writes(client, db, fake_redis):

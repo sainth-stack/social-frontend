@@ -4,11 +4,11 @@ export const SITE_URL = MARKETING_URL;
 export { APP_URL, PRIVACY_URL, TERMS_URL };
 export const SIGNUP_URL = `${APP_URL}/register`;
 export const LOGIN_URL = `${APP_URL}/login`;
-export const CONTACT_SALES_URL = "#contact";
+export const CONTACT_SALES_URL = "/contact";
 
 export const seo = {
   title: "EarnedVoice: Plan, Create and Publish Social Content",
-  description: "Plan posts, create brand-guided AI drafts and publish to Instagram, Facebook and LinkedIn. More integrations coming soon. Start free with EarnedVoice.",
+  description: "Create on-brand posts and AI images. Plan your content, review every detail and choose when it goes live. Start free with EarnedVoice.",
 };
 
 export const brand = {
@@ -35,18 +35,18 @@ export const platforms: Platform[] = [
 ];
 
 export const featureLinks = [
-  { label: "Content Studio", href: "#ai-content-studio" },
-  { label: "Weekly Planner", href: "#weekly-planner" },
-  { label: "Brand Voice", href: "#brand-voice" },
-  { label: "Publishing & Calendar", href: "#publishing-calendar" },
-  { label: "Analytics", href: "#analytics" },
-  { label: "Teams & Approvals", href: "#teams-approvals" },
+  { label: "AI Studio", href: "/features#ai-content-studio" },
+  { label: "Weekly Planner", href: "/features#weekly-planner" },
+  { label: "Brand Voice", href: "/features#brand-voice" },
+  { label: "Publishing & Calendar", href: "/features#publishing-calendar" },
+  { label: "Analytics", href: "/features#analytics" },
+  { label: "Teams & Approvals", href: "/features#teams-approvals" },
 ];
 
 export const navLinks = [
-  { label: "How it works", href: "#how-it-works" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "Contact", href: CONTACT_SALES_URL },
+  { label: "Features", href: "/features" },
+  { label: "How it works", href: "/#how-it-works" },
+  { label: "Pricing", href: "/pricing" },
 ];
 
 export type Plan = {
@@ -75,6 +75,7 @@ export const plans: Plan[] = [
 export const formatINR = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 export const faqs = [
+  { q: "Can I edit AI-generated content?", a: "Yes. Copy and images are a starting point for your review. Edit the wording, request a new image and check facts and permissions before publishing." },
   { q: "What is EarnedVoice?", a: "EarnedVoice helps founders, consultants and teams communicate what they know. Turn your expertise, project lessons and business updates into brand-guided social drafts, a weekly content plan and a coordinated publishing workflow." },
   { q: "Is this a reputation management or PR agency service?", a: "EarnedVoice is a self-service content planning, drafting and publishing product, not a managed PR agency. It helps you communicate consistently, but does not guarantee enquiries, press coverage or professional opportunities." },
   { q: "Do I need to connect a social account to start?", a: "You can start with brand context, planning and editable drafts before connecting a social account. Connecting an available integration is required to schedule or publish through EarnedVoice." },
@@ -86,7 +87,7 @@ export const faqs = [
   { q: "Does the planner publish posts automatically?", a: "Generating a plan does not publish it. Review your content and deliberately choose scheduling or publishing on an available integration." },
   { q: "Is there a free plan?", a: "Yes. Start with the Free plan and its monthly content and AI allowances. A credit card is not required to create a free account." },
   { q: "How many social accounts can I connect?", a: "Every plan includes unlimited social accounts, including Free and Scale. You can connect accounts on currently available integrations. Monthly post and AI allowances still depend on your plan." },
-  { q: "How do I get the Scale plan?", a: "Scale is ₹4,999 per month and is available through sales, not self-service checkout. Use Contact sales to discuss your team's tailored post, AI text and image allowances. Social accounts are unlimited." },
+  { q: "How do I get the Scale plan?", a: "Contact sales to discuss a plan tailored to your team, with custom post, AI text and image allowances. Social accounts are unlimited. Scale is not available through self-service checkout." },
   { q: "How do AI allowances work?", a: "Plans include separate monthly allowances for AI text generations and AI images. Check your usage in the app before creating more content." },
   { q: "Can my team review posts?", a: "Yes. Pro, Growth and Scale include approval workflows so your team can review content before it is scheduled or published." },
   { q: "Does EarnedVoice guarantee reach or engagement?", a: "No. AI can help with planning and drafting, but audience response depends on your content, platform and business." },

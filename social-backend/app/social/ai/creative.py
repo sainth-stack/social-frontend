@@ -62,6 +62,8 @@ class CreativeSpec:
     brand_lockup: bool = False
     product_scene: bool = False
     product_asset_id: Optional[str] = None
+    visual_template: str = ""
+    scene: str = ""
 
 
 @dataclass
@@ -153,7 +155,7 @@ def _is_campaign_hero(spec: CreativeSpec) -> bool:
 
 
 def _wants_copy(spec: CreativeSpec) -> bool:
-    return spec.text_overlay or spec.format == "quote"
+    return spec.text_overlay or (spec.format == "quote" and not spec.visual_template)
 
 
 def _placement(spec: CreativeSpec) -> str:

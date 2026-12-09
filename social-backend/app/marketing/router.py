@@ -5,7 +5,9 @@ from pymongo.database import Database
 
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
+from app.billing.razorpay import RazorpayAdapter
 from app.marketing import launchcut, service
+from app.marketing.launchcut_pricing import get_launchcut_pricing
 from app.marketing.schemas import (
     ContactReceivedOut,
     ContactRequest,
@@ -15,6 +17,8 @@ from app.marketing.schemas import (
     LaunchCutCheckoutRequest,
     LaunchCutConfirmOut,
     LaunchCutConfirmRequest,
+    LaunchCutPublicConfigOut,
+    LaunchCutReadyOut,
 )
 
 router = APIRouter(prefix="/public", tags=["marketing"])
@@ -37,6 +41,22 @@ def submit_event(
     return EventReceivedOut()
 
 
+@router.get("/launchcut/ready", response_model=LaunchCutReadyOut)
+def launchcut_ready() -> LaunchCutReadyOut:
+    return LaunchCutReadyOut(ready=RazorpayAdapter().configured)
+
+
+@router.get("/launchcut/config", response_model=LaunchCutPublicConfigOut)
+def launchcut_public_config(db: Database = Depends(get_db)) -> LaunchCutPublicConfigOut:
+    pricing = get_launchcut_pricing(db)
+    return LaunchCutPublicConfigOut(
+        ready=RazorpayAdapter().configured,
+        price_usd_cents=pricing.price_usd_cents,
+        price_inr_paise=pricing.price_inr_paise,
+        default_currency=pricing.default_currency,
+    )
+
+
 @router.post("/launchcut/checkout", response_model=LaunchCutCheckoutOut)
 def launchcut_checkout(
     payload: LaunchCutCheckoutRequest, request: Request, db: Database = Depends(get_db)
@@ -49,6 +69,7 @@ def launchcut_checkout(
         email=str(payload.email).lower(),
         product_url=payload.product_url.strip(),
         name=payload.name,
+        currency=payload.currency,
     )
     return LaunchCutCheckoutOut(
         payment_id=session["paymentId"],

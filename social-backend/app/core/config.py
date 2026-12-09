@@ -239,6 +239,12 @@ class Settings(BaseSettings):
     launchcut_price_usd_cents: int = Field(
         default=14900, validation_alias="LAUNCHCUT_PRICE_USD_CENTS"
     )
+    launchcut_price_inr_paise: int = Field(
+        default=1249000, validation_alias="LAUNCHCUT_PRICE_INR_PAISE"
+    )
+    launchcut_default_currency: str = Field(
+        default="USD", validation_alias="LAUNCHCUT_DEFAULT_CURRENCY"
+    )
     launchcut_currency: str = Field(default="USD", validation_alias="LAUNCHCUT_CURRENCY")
     marketing_orders_email: Optional[str] = Field(
         default=None, validation_alias="MARKETING_ORDERS_EMAIL"

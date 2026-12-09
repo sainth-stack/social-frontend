@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; line-height: 1.6; color: #1b1f3b; background: #f5f6f8; margin: 0; }
+.top { padding: 20px 24px; background: #fff; border-bottom: 1px solid #e2e5ec; }
+.top a { color: inherit; font-weight: 700; text-decoration: none; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 40px 24px 64px; }
+h1 { font-size: 1.75rem; }
+a { color: #1b4fd8; }

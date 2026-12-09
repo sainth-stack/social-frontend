@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import PricingPlanCard from "@/components/admin/PricingPlanCard";
+import AdminLaunchCutPricing from "@/components/admin/AdminLaunchCutPricing";
 import PricingPlanEditModal from "@/components/admin/PricingPlanEditModal";
 import {
   selectPricingError,
@@ -138,6 +139,8 @@ function PricingContent() {
       <aside className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
         <span className="font-medium text-foreground">Scale is sales-only.</span> Tailored allowances are discussed with sales; Scale is not an assignable or editable plan here.
       </aside>
+
+      <AdminLaunchCutPricing />
 
       <PricingPlanEditModal
         plan={editingPlan}

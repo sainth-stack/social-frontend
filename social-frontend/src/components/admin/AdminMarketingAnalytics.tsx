@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import adminApi from "@/api/endpoints/admin.api";
@@ -11,13 +11,24 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { selectAccessToken, selectUser } from "@/features/auth/authSlice";
 import { getStoredAccessToken } from "@/lib/auth/session";
 import { useAppSelector } from "@/store/hooks";
-import type { MarketingAnalytics } from "@/types/admin";
+import type { MarketingAnalytics, MarketingSiteMetrics } from "@/types/admin";
 
 export default function AdminMarketingAnalytics() {
   const user = useAppSelector(selectUser);
   const token = useAppSelector(selectAccessToken);
   if (!user?.isPlatformAdmin) return <p role="alert">Platform administrator access is required.</p>;
   return <MarketingContent key={`${user.id}:${token}`} />;
+}
+
+function metricCards(metrics: MarketingSiteMetrics, labels: { submissions: string; paid?: string }) {
+  const rows: [string, number][] = [
+    ["Page views", metrics.pageViews],
+    ["Sign-up clicks", metrics.signupClicks],
+    ["Order / contact clicks", metrics.contactClicks],
+    [labels.submissions, metrics.submissions],
+  ];
+  if (labels.paid) rows.push([labels.paid, metrics.paidOrders]);
+  return rows;
 }
 
 function MarketingContent() {
@@ -56,75 +67,96 @@ function MarketingContent() {
     setAttempt((value) => value + 1);
   }
 
-  const cards = data ? [
-    ["Page views", data.pageViews30d],
-    ["Sign-up clicks", data.signupClicks30d],
-    ["Contact clicks", data.contactClicks30d],
-    ["Enquiries received", data.contacts30d],
-  ] as const : [];
+  const hasActivity = data
+    ? data.pageViews30d + data.signupClicks30d + data.contactClicks30d + data.contacts30d > 0
+    : false;
 
   return (
     <section aria-labelledby="marketing-heading" className="min-w-0 space-y-6 border-t border-border pt-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="marketing-heading" className="text-xl font-semibold tracking-tight">Marketing analytics</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Last 30 days (UTC). Event totals, not unique visitors. Sign-up clicks are not registrations.</p>
-          <p className="mt-2 text-xs text-muted-foreground">Landing-page event collection respects Do Not Track (DNT) and Global Privacy Control, so some activity is not recorded.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Last 30 days (UTC). Event totals are not unique visitors. Sign-up clicks are not registrations.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Collection respects Do Not Track and Global Privacy Control on each site.</p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
-        <Button className="min-h-11 sm:min-h-0" variant="outline" disabled={loading} onClick={refresh}><RefreshCw className="mr-2 size-4" aria-hidden />Refresh marketing analytics</Button>
-        <Button className="min-h-11 sm:min-h-0" variant="outline" asChild><Link href="/admin/contacts">View enquiries</Link></Button>
+          <Button className="min-h-11 sm:min-h-0" variant="outline" disabled={loading} onClick={refresh}><RefreshCw className="mr-2 size-4" aria-hidden />Refresh marketing analytics</Button>
+          <Button className="min-h-11 sm:min-h-0" variant="outline" asChild><Link href="/admin/contacts">View submissions</Link></Button>
         </div>
       </div>
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm"><p>Marketing analytics could not be loaded. {data ? "Showing previously loaded data; it may be out of date." : "No totals are available."}</p><Button variant="outline" disabled={loading} onClick={refresh}>Retry marketing analytics</Button></div>}
       {loading && data && <p role="status" className="text-sm text-muted-foreground">Refreshing marketing analytics… Showing previously loaded data.</p>}
       <div aria-busy={loading} className="space-y-6">
-      {loading && !data ? (
-        <div role="status" aria-label="Loading marketing analytics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}
-          <span className="sr-only">Loading marketing analytics…</span>
-        </div>
-      ) : data ? (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {cards.map(([label, value]) => (
-              <Card key={label}>
-                <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground"><h3>{label}</h3></CardTitle></CardHeader>
-                <CardContent><p className="text-3xl font-semibold tracking-tight tabular-nums">{value.toLocaleString()}</p><p className="mt-1 text-xs text-muted-foreground">Last 30 days · UTC</p></CardContent>
-              </Card>
-            ))}
+        {loading && !data ? (
+          <div role="status" aria-label="Loading marketing analytics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}
+            <span className="sr-only">Loading marketing analytics…</span>
           </div>
-          <Card>
-            <CardHeader><CardTitle className="text-base"><h3>Enquiry status · all time</h3></CardTitle></CardHeader>
-            <CardContent>
-              <dl className="grid gap-4 sm:grid-cols-3">
-                {([["New", data.newContacts], ["In progress", data.inProgressContacts], ["Resolved", data.resolvedContacts]] as const).map(([label, value]) => (
-                  <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value.toLocaleString()}</dd></div>
-                ))}
-              </dl>
-              <p className="mt-4 text-xs text-muted-foreground">Status counts include all enquiries, not just the last 30 days.</p>
-            </CardContent>
-          </Card>
-          <Card className="min-w-0">
-            <CardHeader><CardTitle className="text-base"><h3>Daily marketing activity</h3></CardTitle></CardHeader>
-            <CardContent className="min-w-0">
-              {cards.every(([, value]) => value === 0) && data.daily.every((day) => day.pageViews + day.signupClicks + day.contactClicks + day.contacts === 0) ? (
-                <p className="pb-4 text-sm text-muted-foreground">No marketing activity recorded in the last 30 days.</p>
-              ) : data.daily.length === 0 ? <p className="pb-4 text-sm text-muted-foreground">No daily breakdown returned. Aggregate totals are shown above.</p> : null}
-              {data.daily.length > 0 ? (
-                <AdminTableView><div className="overflow-x-auto rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:border" role="region" aria-label="Daily marketing totals" tabIndex={0}>
-                  <table className="w-full text-left text-sm">
-                    <caption className="sr-only">Daily event and enquiry totals for the last 30 days. Dates are UTC.</caption>
-                    <thead className="bg-muted/50"><tr>{["Date (UTC)", "Page views", "Sign-up clicks", "Contact clicks", "Enquiries"].map((label) => <th key={label} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}</tr></thead>
-                    <tbody>{data.daily.map((day) => <tr key={day.date} className="border-t"><th scope="row" className="block px-0 py-3 text-left font-medium md:table-cell md:whitespace-nowrap md:px-4 md:font-normal"><time dateTime={day.date}>{day.date.slice(0, 10)}</time><span aria-hidden="true" className="ml-1 text-xs text-muted-foreground md:hidden">UTC</span></th>{[["Page views", day.pageViews], ["Sign-up clicks", day.signupClicks], ["Contact clicks", day.contactClicks], ["Enquiries", day.contacts]].map(([label, value]) => <td key={label} data-label={label} className="px-4 py-3 tabular-nums">{Number(value).toLocaleString()}</td>)}</tr>)}</tbody>
-                  </table>
-                </div></AdminTableView>
-              ) : null}
-            </CardContent>
-          </Card>
-        </>
-      ) : null}
+        ) : data ? (
+          <>
+            <PropertySection title="EarnedVoice landing" metrics={metricCards(data.earnedVoice, { submissions: "Enquiries received" })} />
+            <PropertySection
+              title="LaunchCut (launch-cut.com)"
+              metrics={metricCards(data.launchCut, { submissions: "Checkout starts", paid: "Paid orders" })}
+              footer={<p className="text-xs text-muted-foreground">Checkout starts are recorded when a visitor begins payment. Paid orders use the payment completion date.</p>}
+            />
+            <Card>
+              <CardHeader><CardTitle className="text-base"><h3>Submission status · all types · all time</h3></CardTitle></CardHeader>
+              <CardContent>
+                <dl className="grid gap-4 sm:grid-cols-3">
+                  {([["New", data.newContacts], ["In progress", data.inProgressContacts], ["Resolved", data.resolvedContacts]] as const).map(([label, value]) => (
+                    <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value.toLocaleString()}</dd></div>
+                  ))}
+                </dl>
+                <p className="mt-4 text-xs text-muted-foreground">Includes EarnedVoice enquiries and LaunchCut orders.</p>
+              </CardContent>
+            </Card>
+            <Card className="min-w-0">
+              <CardHeader><CardTitle className="text-base"><h3>Daily breakdown</h3></CardTitle></CardHeader>
+              <CardContent className="min-w-0">
+                {!hasActivity && data.daily.every((day) => day.pageViews + day.contacts === 0) ? (
+                  <p className="pb-4 text-sm text-muted-foreground">No marketing activity recorded in the last 30 days.</p>
+                ) : data.daily.length === 0 ? <p className="pb-4 text-sm text-muted-foreground">No daily breakdown returned. Aggregate totals are shown above.</p> : null}
+                {data.daily.length > 0 ? (
+                  <AdminTableView><div className="overflow-x-auto rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:border" role="region" aria-label="Daily marketing totals by property" tabIndex={0}>
+                    <table className="w-full text-left text-sm">
+                      <caption className="sr-only">Daily event and submission totals for EarnedVoice and LaunchCut. Dates are UTC.</caption>
+                      <thead className="bg-muted/50"><tr>{["Date (UTC)", "EV views", "EV enquiries", "LC views", "LC orders", "LC paid"].map((label) => <th key={label} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}</tr></thead>
+                      <tbody>{data.daily.map((day) => (
+                        <tr key={day.date} className="border-t">
+                          <th scope="row" className="whitespace-nowrap px-4 py-3 font-normal"><time dateTime={day.date}>{day.date.slice(0, 10)}</time></th>
+                          <td className="px-4 py-3 tabular-nums">{day.earnedVoice.pageViews.toLocaleString()}</td>
+                          <td className="px-4 py-3 tabular-nums">{day.enquiries.toLocaleString()}</td>
+                          <td className="px-4 py-3 tabular-nums">{day.launchCut.pageViews.toLocaleString()}</td>
+                          <td className="px-4 py-3 tabular-nums">{day.launchcutOrders.toLocaleString()}</td>
+                          <td className="px-4 py-3 tabular-nums">{day.launchcutPaid.toLocaleString()}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div></AdminTableView>
+                ) : null}
+              </CardContent>
+            </Card>
+          </>
+        ) : null}
       </div>
     </section>
+  );
+}
+
+function PropertySection({ title, metrics, footer }: { title: string; metrics: [string, number][]; footer?: ReactNode }) {
+  return (
+    <div className="space-y-3">
+      <h3 className="text-base font-semibold">{title}</h3>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {metrics.map(([label, value]) => (
+          <Card key={label}>
+            <CardHeader><CardTitle className="text-sm font-medium text-muted-foreground"><span>{label}</span></CardTitle></CardHeader>
+            <CardContent><p className="text-3xl font-semibold tracking-tight tabular-nums">{value.toLocaleString()}</p><p className="mt-1 text-xs text-muted-foreground">Last 30 days · UTC</p></CardContent>
+          </Card>
+        ))}
+      </div>
+      {footer}
+    </div>
   );
 }

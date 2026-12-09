@@ -99,7 +99,7 @@ describe("Marketing proxy forwarding and deployment trust", () => {
     expect((await POST(request({ kind: "event", event: name }))).status).toBe(200);
     const [url, options] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe("https://backend.example.com/api/v1/public/events");
-    expect(JSON.parse(options!.body as string)).toEqual({ event: name, path: "/" });
+    expect(JSON.parse(options!.body as string)).toEqual({ event: name, path: "/", source: "earnedvoice" });
   });
 
   it.each(["", "not-a-url", "ftp://backend.example.com", "https://user:password@backend.example.com", "https://backend.example.com/api", "https://backend.example.com/?token=secret", "https://backend.example.com/#secret"])("fails closed for missing or invalid production origin %s", async config => {

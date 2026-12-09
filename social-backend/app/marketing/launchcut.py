@@ -13,14 +13,17 @@ from app.billing.service import PAYMENT_STATUS_PAID, PAYMENT_STATUS_PENDING, PAY
 from app.core.config import settings
 from app.core.mongo_utils import new_id, utcnow
 from app.email.service import email_service
+from app.marketing.launchcut_pricing import resolve_checkout_amount
 
 logger = logging.getLogger(__name__)
 
 PRODUCT_URL_RE = re.compile(r"^https?://", re.I)
 
 
-def _price_minor() -> int:
-    return max(int(settings.launchcut_price_usd_cents), 100)
+def _format_money(amount_minor: int, currency: str) -> str:
+    if currency == "INR":
+        return f"₹{amount_minor / 100:,.0f}"
+    return f"${amount_minor / 100:,.2f}".rstrip("0").rstrip(".")
 
 
 def _customer_name(name: str | None, email: str) -> str:
@@ -30,7 +33,14 @@ def _customer_name(name: str | None, email: str) -> str:
     return local.title() if local else "Customer"
 
 
-def create_checkout(db: Database, *, email: str, product_url: str, name: str | None) -> dict[str, Any]:
+def create_checkout(
+    db: Database,
+    *,
+    email: str,
+    product_url: str,
+    name: str | None,
+    currency: str | None = None,
+) -> dict[str, Any]:
     product_url = product_url.strip()
     if not PRODUCT_URL_RE.match(product_url):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Product URL must start with http:// or https://")
@@ -39,7 +49,7 @@ def create_checkout(db: Database, *, email: str, product_url: str, name: str | N
     if not adapter.configured:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Checkout is not configured yet")
 
-    amount = _price_minor()
+    amount, checkout_currency = resolve_checkout_amount(db, currency)
     now = utcnow()
     contact_id = new_id()
     payment_id = new_id()
@@ -77,7 +87,7 @@ def create_checkout(db: Database, *, email: str, product_url: str, name: str | N
             "list_price_paise": amount,
             "discount_paise": 0,
             "amount_paise": amount,
-            "currency": settings.launchcut_currency,
+            "currency": checkout_currency,
             "coupon_id": None,
             "coupon_code": None,
             "status": PAYMENT_STATUS_CREATED,
@@ -92,7 +102,7 @@ def create_checkout(db: Database, *, email: str, product_url: str, name: str | N
 
     checkout = adapter.create_order(
         amount_paise=amount,
-        currency=settings.launchcut_currency,
+        currency=checkout_currency,
         receipt=payment_id.replace("-", "")[:40],
         notes={
             "payment_id": payment_id,
@@ -117,7 +127,7 @@ def create_checkout(db: Database, *, email: str, product_url: str, name: str | N
         "paymentId": payment_id,
         "contactId": contact_id,
         "amountPaise": amount,
-        "currency": settings.launchcut_currency,
+        "currency": checkout_currency,
         "listPricePaise": amount,
     }
 
@@ -208,7 +218,9 @@ def _send_launchcut_emails(contact: dict, payment: dict) -> None:
     name = escape(contact.get("name") or "there")
     email = contact.get("email") or payment.get("customer_email")
     product_url = escape(contact.get("product_url") or payment.get("product_url") or "")
-    amount = int(payment.get("amount_paise") or 0) / 100
+    amount_minor = int(payment.get("amount_paise") or 0)
+    currency = (payment.get("currency") or "USD").upper()
+    amount_label = _format_money(amount_minor, currency)
 
     if email:
         customer_html = f"""
@@ -216,7 +228,7 @@ def _send_launchcut_emails(contact: dict, payment: dict) -> None:
           <h2 style="margin:0 0 12px;font-size:20px">Thanks — your LaunchCut order is in</h2>
           <p style="margin:0 0 16px;line-height:1.5">Hi {name},</p>
           <p style="margin:0 0 16px;line-height:1.5">
-            We received your payment of <strong>${amount:.0f} USD</strong> for a 30-second launch video.
+            We received your payment of <strong>{amount_label}</strong> for a 30-second launch video.
             Your 48-hour window starts now (weekend orders start Monday).
           </p>
           <p style="margin:0 0 8px;line-height:1.5"><strong>Product URL:</strong></p>
@@ -238,7 +250,7 @@ def _send_launchcut_emails(contact: dict, payment: dict) -> None:
         <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1e293b">
           <h2 style="margin:0 0 12px;font-size:20px">New LaunchCut order</h2>
           <p style="margin:0 0 8px"><strong>Customer:</strong> {name} &lt;{escape(email or "")}&gt;</p>
-          <p style="margin:0 0 8px"><strong>Amount:</strong> ${amount:.0f} USD</p>
+          <p style="margin:0 0 8px"><strong>Amount:</strong> {amount_label} ({currency})</p>
           <p style="margin:0 0 8px"><strong>Product URL:</strong> <a href="{product_url}">{product_url}</a></p>
           <p style="margin:0 0 8px"><strong>Submission ID:</strong> {escape(str(contact.get("id") or ""))}</p>
           <p style="margin:0 0 8px"><strong>Payment ID:</strong> {escape(str(payment.get("id") or ""))}</p>

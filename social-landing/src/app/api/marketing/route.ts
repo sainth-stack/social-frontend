@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
     const endpoint = payload.kind === "contact" ? "contact" : "events";
     const body = payload.kind === "contact"
       ? { name: payload.name, email: payload.email, company: payload.company, message: payload.message, website: payload.website }
-      : { event: payload.event, path: "/" };
+      : { event: payload.event, path: "/", source: "earnedvoice" as const };
     const response = await fetch(new URL(`/api/v1/public/${endpoint}`, backend), {
       method: "POST",
       headers,

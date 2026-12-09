@@ -72,10 +72,17 @@ function ContactCard({ contact, savingId, disabled, onSave }: {
             </Button>
           </div>
         </div>
-        <details className="rounded-lg border bg-muted/20 p-3">
-          <summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Read message from {contact.name}</summary>
-          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">{contact.message}</p>
-        </details>
+        {contact.type === "launchcut" ? (
+          <p className="rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
+            LaunchCut video order{contact.paymentStatus === "paid" ? " · payment completed" : contact.paymentStatus === "pending" ? " · checkout started, payment pending" : ""}.
+            {contact.paymentId ? ` Reference ${contact.paymentId.slice(0, 8)}…` : null}
+          </p>
+        ) : (
+          <details className="rounded-lg border bg-muted/20 p-3">
+            <summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Read message from {contact.name}</summary>
+            <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">{contact.message}</p>
+          </details>
+        )}
       </CardContent>
     </Card>
   );

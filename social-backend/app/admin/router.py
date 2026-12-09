@@ -28,12 +28,15 @@ from app.admin.schemas import (
 from app.auth.deps import require_platform_admin
 from app.core.database import get_db
 from app.marketing import service as marketing_service
+from app.marketing.launchcut_pricing import admin_pricing_payload, reset_launchcut_pricing, upsert_launchcut_pricing
 from app.marketing.schemas import (
     ContactListOut,
     ContactOut,
     ContactStatus,
     ContactStatusUpdate,
     ContactType,
+    LaunchCutAdminPricingOut,
+    LaunchCutAdminPricingUpdate,
     MarketingAnalyticsOut,
 )
 from app.plans import service as plans_service
@@ -143,6 +146,30 @@ def update_admin_pricing(
     plan_key: str, payload: PricingPlanUpdateRequest, db: Database = Depends(get_db)
 ) -> PricingPlanOut:
     return service.update_pricing_plan(db, plan_key, payload)
+
+
+@router.get("/launchcut-pricing", response_model=LaunchCutAdminPricingOut)
+def get_launchcut_admin_pricing(db: Database = Depends(get_db)) -> LaunchCutAdminPricingOut:
+    return LaunchCutAdminPricingOut(**admin_pricing_payload(db))
+
+
+@router.put("/launchcut-pricing", response_model=LaunchCutAdminPricingOut)
+def update_launchcut_admin_pricing(
+    payload: LaunchCutAdminPricingUpdate, db: Database = Depends(get_db)
+) -> LaunchCutAdminPricingOut:
+    upsert_launchcut_pricing(
+        db,
+        price_usd_cents=payload.price_usd_cents,
+        price_inr_paise=payload.price_inr_paise,
+        default_currency=payload.default_currency,
+    )
+    return LaunchCutAdminPricingOut(**admin_pricing_payload(db))
+
+
+@router.delete("/launchcut-pricing", response_model=LaunchCutAdminPricingOut)
+def reset_launchcut_admin_pricing(db: Database = Depends(get_db)) -> LaunchCutAdminPricingOut:
+    reset_launchcut_pricing(db)
+    return LaunchCutAdminPricingOut(**admin_pricing_payload(db))
 
 
 # ── Legacy admin CRUD (by-id lookups, not used by the current dashboard) ───

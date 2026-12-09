@@ -38,7 +38,21 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   vi.mocked(adminApi.getAnalytics).mockResolvedValue(analytics);
-  vi.mocked(adminApi.getMarketingAnalytics).mockResolvedValue({ pageViews30d: 10, signupClicks30d: 3, contactClicks30d: 2, contacts30d: 1, newContacts: 1, inProgressContacts: 0, resolvedContacts: 0, daily: [] });
+  vi.mocked(adminApi.getMarketingAnalytics).mockResolvedValue({
+    pageViews30d: 10,
+    signupClicks30d: 3,
+    contactClicks30d: 2,
+    contacts30d: 1,
+    enquiries30d: 1,
+    launchcutOrders30d: 0,
+    launchcutPaid30d: 0,
+    earnedVoice: { pageViews: 10, signupClicks: 3, contactClicks: 2, submissions: 1, paidOrders: 0 },
+    launchCut: { pageViews: 0, signupClicks: 0, contactClicks: 0, submissions: 0, paidOrders: 0 },
+    newContacts: 1,
+    inProgressContacts: 0,
+    resolvedContacts: 0,
+    daily: [],
+  });
 });
 afterEach(cleanup);
 
@@ -152,7 +166,7 @@ describe("AdminAnalytics", () => {
   it("keeps product and marketing on one accessible page with one h1", async () => {
     const { container } = renderAnalytics(true);
     await screen.findByText("Free: 3");
-    await screen.findByText("Page views");
+    await screen.findByText("EarnedVoice landing");
     fireEvent.click(screen.getByText("View daily publishing data"));
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 2, name: "Product analytics" })).toBeTruthy();

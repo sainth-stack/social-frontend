@@ -325,16 +325,64 @@ function analytics(params: Record<string, string>): AdminAnalytics {
   };
 }
 
+let launchCutPricing = {
+  priceUsdCents: 14900,
+  priceInrPaise: 1249000,
+  defaultCurrency: "USD" as const,
+  isOverride: false,
+  envPriceUsdCents: 14900,
+  envPriceInrPaise: 1249000,
+};
+
 function marketingAnalytics(): MarketingAnalytics {
   const daily = Array.from({ length: 30 }, (_, i) => {
     const date = dateAt(i - 29);
-    return { date, pageViews: 140 + i % 7 * 23, signupClicks: 12 + i % 5 * 2, contactClicks: 4 + i % 4, contacts: contacts.filter((row) => row.createdAt.startsWith(date)).length };
+    const evViews = 90 + i % 7 * 15;
+    const lcViews = 50 + i % 5 * 8;
+    const enquiries = contacts.filter((row) => row.type !== "launchcut" && row.createdAt.startsWith(date)).length;
+    const lcOrders = contacts.filter((row) => row.type === "launchcut" && row.createdAt.startsWith(date)).length;
+    const lcPaid = contacts.filter((row) => row.type === "launchcut" && row.paymentStatus === "paid" && row.createdAt.startsWith(date)).length;
+    return {
+      date,
+      pageViews: evViews + lcViews,
+      signupClicks: 8 + i % 4,
+      contactClicks: 3 + i % 3,
+      contacts: enquiries + lcOrders,
+      enquiries,
+      launchcutOrders: lcOrders,
+      launchcutPaid: lcPaid,
+      earnedVoice: { pageViews: evViews, signupClicks: 8 + i % 4, contactClicks: 2 + i % 2, submissions: enquiries, paidOrders: 0 },
+      launchCut: { pageViews: lcViews, signupClicks: 0, contactClicks: 1 + i % 2, submissions: lcOrders, paidOrders: lcPaid },
+    };
   });
+  const earnedVoice = {
+    pageViews: daily.reduce((t, row) => t + row.earnedVoice.pageViews, 0),
+    signupClicks: daily.reduce((t, row) => t + row.earnedVoice.signupClicks, 0),
+    contactClicks: daily.reduce((t, row) => t + row.earnedVoice.contactClicks, 0),
+    submissions: daily.reduce((t, row) => t + row.enquiries, 0),
+    paidOrders: 0,
+  };
+  const launchCut = {
+    pageViews: daily.reduce((t, row) => t + row.launchCut.pageViews, 0),
+    signupClicks: 0,
+    contactClicks: daily.reduce((t, row) => t + row.launchCut.contactClicks, 0),
+    submissions: daily.reduce((t, row) => t + row.launchcutOrders, 0),
+    paidOrders: daily.reduce((t, row) => t + row.launchcutPaid, 0),
+  };
   return {
-    pageViews30d: daily.reduce((total, row) => total + row.pageViews, 0), signupClicks30d: daily.reduce((total, row) => total + row.signupClicks, 0),
-    contactClicks30d: daily.reduce((total, row) => total + row.contactClicks, 0), contacts30d: daily.reduce((total, row) => total + row.contacts, 0),
-    newContacts: contacts.filter((row) => row.status === "new").length, inProgressContacts: contacts.filter((row) => row.status === "in_progress").length,
-    resolvedContacts: contacts.filter((row) => row.status === "resolved").length, daily,
+    pageViews30d: daily.reduce((total, row) => total + row.pageViews, 0),
+    signupClicks30d: daily.reduce((total, row) => total + row.signupClicks, 0),
+    contactClicks30d: daily.reduce((total, row) => total + row.contactClicks, 0),
+    contacts30d: daily.reduce((total, row) => total + row.contacts, 0),
+    enquiries30d: earnedVoice.submissions,
+    launchcutOrders30d: launchCut.submissions,
+    launchcutPaid30d: launchCut.paidOrders,
+    earnedVoice,
+    launchCut,
+    newContacts: contacts.filter((row) => row.status === "new").length,
+    inProgressContacts: contacts.filter((row) => row.status === "in_progress").length,
+    resolvedContacts: contacts.filter((row) => row.status === "resolved").length,
+    daily,
   };
 }
 
@@ -363,6 +411,24 @@ export function handleAdminMock(path: string, method: string, params: Record<str
     }
     if (collection === "analytics") return clone(analytics(params));
     if (collection === "marketing-analytics") return clone(marketingAnalytics());
+    if (collection === "launchcut-pricing" && verb === "GET") return clone(launchCutPricing);
+    if (collection === "launchcut-pricing" && verb === "PUT") {
+      const usd = body.priceUsdCents ?? body.price_usd_cents;
+      const inr = body.priceInrPaise ?? body.price_inr_paise;
+      const currency = body.defaultCurrency ?? body.default_currency;
+      launchCutPricing = {
+        ...launchCutPricing,
+        priceUsdCents: typeof usd === "number" ? usd : launchCutPricing.priceUsdCents,
+        priceInrPaise: typeof inr === "number" ? inr : launchCutPricing.priceInrPaise,
+        defaultCurrency: currency === "INR" ? "INR" : currency === "USD" ? "USD" : launchCutPricing.defaultCurrency,
+        isOverride: true,
+      };
+      return clone(launchCutPricing);
+    }
+    if (collection === "launchcut-pricing" && verb === "DELETE") {
+      launchCutPricing = { ...launchCutPricing, priceUsdCents: 14900, priceInrPaise: 1249000, defaultCurrency: "USD", isOverride: false };
+      return clone(launchCutPricing);
+    }
     if (collection === "ai-usage") return clone(aiReport(params));
     if (collection === "pricing") return clone(pricing);
     if (collection === "users") return paginate(users.filter((row) => matches(params.search, row.name, row.email, row.workspaceName) && (!params.plan || row.plan === params.plan) && (!params.status || row.status === params.status)), params);

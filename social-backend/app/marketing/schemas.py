@@ -11,6 +11,7 @@ ContactStatus = Literal["new", "in_progress", "resolved"]
 ContactType = Literal["enquiry", "launchcut"]
 ContactPaymentStatus = Literal["pending", "paid"]
 MarketingEvent = Literal["page_view", "signup_click", "contact_click"]
+MarketingSource = Literal["earnedvoice", "launchcut"]
 
 
 class ContactRequest(BaseModel):
@@ -38,6 +39,7 @@ class EventRequest(BaseModel):
 
     event: MarketingEvent
     path: Literal["/"]
+    source: MarketingSource = "earnedvoice"
 
 
 class EventReceivedOut(BaseModel):
@@ -54,6 +56,9 @@ class CamelOut(BaseModel):
     model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
 
 
+LaunchCutCurrency = Literal["USD", "INR"]
+
+
 class LaunchCutCheckoutRequest(BaseModel):
     model_config = ConfigDict(
         str_strip_whitespace=True,
@@ -65,6 +70,7 @@ class LaunchCutCheckoutRequest(BaseModel):
     email: EmailStr
     product_url: str = Field(min_length=8, max_length=2048)
     name: str | None = Field(default=None, max_length=100)
+    currency: LaunchCutCurrency | None = None
     website: str | None = Field(default=None, max_length=2048)
 
 
@@ -94,6 +100,34 @@ class LaunchCutConfirmOut(CamelOut):
     contact_id: str
 
 
+class LaunchCutReadyOut(CamelOut):
+    ready: bool
+
+
+class LaunchCutPublicConfigOut(CamelOut):
+    ready: bool
+    price_usd_cents: int
+    price_inr_paise: int
+    default_currency: LaunchCutCurrency
+
+
+class LaunchCutAdminPricingOut(CamelOut):
+    price_usd_cents: int
+    price_inr_paise: int
+    default_currency: LaunchCutCurrency
+    is_override: bool
+    env_price_usd_cents: int
+    env_price_inr_paise: int
+
+
+class LaunchCutAdminPricingUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, alias_generator=to_camel)
+
+    price_usd_cents: int | None = Field(default=None, ge=100, le=10_000_000)
+    price_inr_paise: int | None = Field(default=None, ge=100, le=1_000_000_000)
+    default_currency: LaunchCutCurrency | None = None
+
+
 class ContactOut(CamelOut):
     id: uuid.UUID
     type: ContactType = "enquiry"
@@ -117,12 +151,25 @@ class ContactListOut(CamelOut):
     total_pages: int
 
 
+class MarketingSiteMetricsOut(CamelOut):
+    page_views: int = 0
+    signup_clicks: int = 0
+    contact_clicks: int = 0
+    submissions: int = 0
+    paid_orders: int = 0
+
+
 class MarketingDailyOut(CamelOut):
     date: date
     page_views: int
     signup_clicks: int
     contact_clicks: int
     contacts: int
+    enquiries: int = 0
+    launchcut_orders: int = Field(default=0, alias="launchcutOrders")
+    launchcut_paid: int = Field(default=0, alias="launchcutPaid")
+    earned_voice: MarketingSiteMetricsOut = Field(default_factory=MarketingSiteMetricsOut, alias="earnedVoice")
+    launch_cut: MarketingSiteMetricsOut = Field(default_factory=MarketingSiteMetricsOut, alias="launchCut")
 
 
 class MarketingAnalyticsOut(CamelOut):
@@ -130,6 +177,11 @@ class MarketingAnalyticsOut(CamelOut):
     signup_clicks_30d: int = Field(alias="signupClicks30d")
     contact_clicks_30d: int = Field(alias="contactClicks30d")
     contacts_30d: int = Field(alias="contacts30d")
+    enquiries_30d: int = Field(default=0, alias="enquiries30d")
+    launchcut_orders_30d: int = Field(default=0, alias="launchcutOrders30d")
+    launchcut_paid_30d: int = Field(default=0, alias="launchcutPaid30d")
+    earned_voice: MarketingSiteMetricsOut = Field(default_factory=MarketingSiteMetricsOut, alias="earnedVoice")
+    launch_cut: MarketingSiteMetricsOut = Field(default_factory=MarketingSiteMetricsOut, alias="launchCut")
     new_contacts: int
     in_progress_contacts: int
     resolved_contacts: int

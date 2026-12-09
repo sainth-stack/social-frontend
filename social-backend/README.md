@@ -333,9 +333,10 @@ Paths below use the default `/api/v1` prefix. Exact schemas and behavior are in
   and unknown fields rejected. `website` is a honeypot, not a company URL: leave
   empty/omit it. A nonempty value returns success without storing a contact.
   Returns HTTP 200 `{id: UUID, status: "received"}`. Stored contacts start as `new`.
+- `GET /api/v1/public/launchcut/ready` — `{ready: boolean}`; true when Razorpay keys are configured.
 - `POST /api/v1/public/events` — unauthenticated; rate limit 120 requests/60 seconds.
-  JSON: `{event: "page_view" | "signup_click" | "contact_click", path: "/"}`;
-  both fields required, unknown fields rejected. Returns HTTP 200
+  JSON: `{event: "page_view" | "signup_click" | "contact_click", path: "/", source?: "earnedvoice" | "launchcut"}`;
+  `path` required; `source` defaults to `earnedvoice`. Unknown fields rejected. Returns HTTP 200
   `{status: "received"}`. Increments aggregate UTC daily counters, not unique
   visitor, completed-signup, or conversion counts.
 - `GET /api/v1/admin/contacts` — active platform-admin bearer authentication required.

@@ -152,11 +152,24 @@ export type AdminAnalytics = {
   platformMix: PlatformMixRow[];
 };
 
+export type MarketingSiteMetrics = {
+  pageViews: number;
+  signupClicks: number;
+  contactClicks: number;
+  submissions: number;
+  paidOrders: number;
+};
+
 export type MarketingAnalytics = {
   pageViews30d: number;
   signupClicks30d: number;
   contactClicks30d: number;
   contacts30d: number;
+  enquiries30d: number;
+  launchcutOrders30d: number;
+  launchcutPaid30d: number;
+  earnedVoice: MarketingSiteMetrics;
+  launchCut: MarketingSiteMetrics;
   newContacts: number;
   inProgressContacts: number;
   resolvedContacts: number;
@@ -166,6 +179,11 @@ export type MarketingAnalytics = {
     signupClicks: number;
     contactClicks: number;
     contacts: number;
+    enquiries: number;
+    launchcutOrders: number;
+    launchcutPaid: number;
+    earnedVoice: MarketingSiteMetrics;
+    launchCut: MarketingSiteMetrics;
   }[];
 };
 
@@ -222,4 +240,19 @@ export type UpdatePricingPlanPayload = Partial<
   Pick<PricingPlan, "priceMonthlyUsd" | "priceAnnualUsd" | "tagline">
 > & {
   limits?: Partial<PlanLimits>;
+};
+
+export type LaunchCutPricing = {
+  priceUsdCents: number;
+  priceInrPaise: number;
+  defaultCurrency: "USD" | "INR";
+  isOverride: boolean;
+  envPriceUsdCents: number;
+  envPriceInrPaise: number;
+};
+
+export type UpdateLaunchCutPricingPayload = {
+  priceUsdCents?: number;
+  priceInrPaise?: number;
+  defaultCurrency?: "USD" | "INR";
 };

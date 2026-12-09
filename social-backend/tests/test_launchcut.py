@@ -41,6 +41,27 @@ def admin_headers(db):
     return {"Authorization": f"Bearer {create_access_token(subject=user_id)}"}
 
 
+def test_launchcut_ready_reflects_configuration(client, monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_key_id", "")
+    monkeypatch.setattr(settings, "razorpay_key_secret", "")
+    assert client.get(f"{API}/public/launchcut/ready").json() == {"ready": False}
+    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_test")
+    monkeypatch.setattr(settings, "razorpay_key_secret", "secret")
+    assert client.get(f"{API}/public/launchcut/ready").json() == {"ready": True}
+
+
+def test_launchcut_checkout_inr_uses_inr_pricing(client, db, razorpay_provider, monkeypatch):
+    monkeypatch.setattr(settings, "launchcut_price_inr_paise", 19900)
+    response = client.post(
+        f"{API}/public/launchcut/checkout",
+        json={"email": "buyer@example.com", "productUrl": "https://example.com/app", "currency": "INR"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["currency"] == "INR"
+    assert body["amountPaise"] == 19900
+
+
 def test_launchcut_checkout_creates_submission(client, db, razorpay_provider):
     response = client.post(
         f"{API}/public/launchcut/checkout",
@@ -60,6 +81,43 @@ def test_launchcut_checkout_creates_submission(client, db, razorpay_provider):
     assert contact["payment_status"] == "pending"
     payment = db["billing_payments"].find_one({"id": body["paymentId"]})
     assert payment["purpose"] == "launchcut"
+
+
+def test_launchcut_public_config(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_test")
+    monkeypatch.setattr(settings, "razorpay_key_secret", "secret")
+    response = client.get(f"{API}/public/launchcut/config")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ready"] is True
+    assert body["priceUsdCents"] == settings.launchcut_price_usd_cents
+    assert body["priceInrPaise"] == settings.launchcut_price_inr_paise
+
+
+def test_admin_launchcut_pricing_override(client, db, admin_headers, monkeypatch, razorpay_provider):
+    monkeypatch.setattr(settings, "launchcut_price_usd_cents", 14900)
+    monkeypatch.setattr(settings, "launchcut_price_inr_paise", 1249000)
+    put = client.put(
+        f"{API}/admin/launchcut-pricing",
+        json={"priceUsdCents": 9900, "priceInrPaise": 100, "defaultCurrency": "INR"},
+        headers=admin_headers,
+    )
+    assert put.status_code == 200, put.text
+    body = put.json()
+    assert body["priceUsdCents"] == 9900
+    assert body["priceInrPaise"] == 100
+    assert body["defaultCurrency"] == "INR"
+    assert body["isOverride"] is True
+    get = client.get(f"{API}/admin/launchcut-pricing", headers=admin_headers)
+    assert get.json()["priceInrPaise"] == 100
+    checkout = client.post(
+        f"{API}/public/launchcut/checkout",
+        json={"email": "t@example.com", "productUrl": "https://x.test", "currency": "INR"},
+    )
+    assert checkout.json()["amountPaise"] == 100
+    reset = client.delete(f"{API}/admin/launchcut-pricing", headers=admin_headers)
+    assert reset.status_code == 200
+    assert reset.json()["isOverride"] is False
 
 
 def test_admin_can_filter_launchcut_only(client, db, razorpay_provider, admin_headers):

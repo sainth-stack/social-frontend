@@ -52,7 +52,8 @@ Static files only: upload the `site/` directory, point nginx at it, terminate TL
 5. **Nginx**: use `deploy/nginx-launch-cut.conf.example` as a template; `sudo nginx -t && sudo systemctl reload nginx`.
 6. **DNS** at your registrar (or Route 53): **A** records `launch-cut.com` and `www` → Elastic IP (or **CNAME** `www` → apex if your registrar supports ALIAS/ANAME).
 7. **HTTPS**: after DNS resolves, `sudo certbot --nginx -d launch-cut.com -d www.launch-cut.com`.
-8. **Backend** (wherever the API runs): in `.env` add `https://launch-cut.com` and `https://www.launch-cut.com` to `CORS_ORIGINS`, set `RAZORPAY_*`, `LAUNCHCUT_*`, and `MARKETING_ORDERS_EMAIL`. Razorpay webhook stays on the API host: `{API}/api/v1/billing/webhooks/razorpay`.
+8. **Backend** (wherever the API runs): set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `LAUNCHCUT_PRICE_USD_CENTS`, `LAUNCHCUT_CURRENCY`, and `MARKETING_ORDERS_EMAIL`. With `CORS_ORIGINS=*`, launch-cut.com can call the API cross-origin. Razorpay webhook: `{API}/api/v1/billing/webhooks/razorpay`.
+9. **Analytics & admin**: `site/index.html` posts `page_view` and order-button `contact_click` events to `{ev-api}/public/events` with `source: "launchcut"`. Orders appear under **EarnedVoice admin → Enquiries → LaunchCut orders**; traffic and paid counts appear under **Analytics → Marketing** (LaunchCut section).
 
 See [HANDOFF.md](HANDOFF.md) for Razorpay Payment Page vs integrated checkout.
 

@@ -12,7 +12,9 @@ import type {
   ContactSubmission,
   CreateAdminUserPayload,
   MarketingAnalytics,
+  LaunchCutPricing,
   PricingPlan,
+  UpdateLaunchCutPricingPayload,
   UpdatePricingPlanPayload,
 } from "@/types/admin";
 
@@ -115,6 +117,21 @@ export const adminApi = {
     payload: UpdatePricingPlanPayload,
   ): Promise<PricingPlan> {
     const { data } = await apiClient.put<PricingPlan>(`${base}/pricing/${planId}`, payload);
+    return data;
+  },
+
+  async getLaunchCutPricing(signal?: AbortSignal): Promise<LaunchCutPricing> {
+    const { data } = await apiClient.get<LaunchCutPricing>(`${base}/launchcut-pricing`, { signal });
+    return data;
+  },
+
+  async updateLaunchCutPricing(payload: UpdateLaunchCutPricingPayload): Promise<LaunchCutPricing> {
+    const { data } = await apiClient.put<LaunchCutPricing>(`${base}/launchcut-pricing`, payload);
+    return data;
+  },
+
+  async resetLaunchCutPricing(): Promise<LaunchCutPricing> {
+    const { data } = await apiClient.delete<LaunchCutPricing>(`${base}/launchcut-pricing`);
     return data;
   },
 };

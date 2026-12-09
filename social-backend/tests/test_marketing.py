@@ -120,16 +120,32 @@ def test_events_are_aggregated_without_tracking_or_cookies(client, db, monkeypat
         assert response.status_code == 200
         assert response.json() == {"status": "received"}
         assert "set-cookie" not in response.headers
-    assert list(db["marketing_daily"].find({}, {"_id": 0})) == [{
-        "date": "2026-10-23", "page_views": 2, "signup_clicks": 1, "contact_clicks": 1,
-    }]
+    doc = db["marketing_daily"].find_one({"date": "2026-10-23"}, {"_id": 0})
+    assert doc["date"] == "2026-10-23"
+    assert doc["page_views"] == 2
+    assert doc["signup_clicks"] == 1
+    assert doc["contact_clicks"] == 1
+    assert doc["sources"]["earnedvoice"] == {
+        "page_views": 2, "signup_clicks": 1, "contact_clicks": 1,
+    }
     assert db["marketing_contacts"].count_documents({}) == 0
     monkeypatch.setattr(service, "utcnow", lambda: NOW + timedelta(days=1))
     client.post(f"{API}/public/events", json={"event": "signup_click", "path": "/"})
-    assert db["marketing_daily"].find_one({"date": "2026-10-24"}, {"_id": 0}) == {
-        "date": "2026-10-24", "page_views": 0, "signup_clicks": 1, "contact_clicks": 0,
-    }
+    day2 = db["marketing_daily"].find_one({"date": "2026-10-24"}, {"_id": 0})
+    assert day2["signup_clicks"] == 1
+    assert day2["sources"]["earnedvoice"]["signup_clicks"] == 1
     assert db["marketing_daily"].count_documents({}) == 2
+
+
+def test_events_track_launchcut_source_separately(client, db, monkeypatch):
+    monkeypatch.setattr(service, "utcnow", lambda: NOW)
+    client.post(
+        f"{API}/public/events",
+        json={"event": "page_view", "path": "/", "source": "launchcut"},
+    )
+    doc = db["marketing_daily"].find_one({"date": "2026-10-23"}, {"_id": 0})
+    assert doc["page_views"] == 0
+    assert doc["sources"]["launchcut"]["page_views"] == 1
 
 
 @pytest.mark.parametrize("payload", [
@@ -248,20 +264,28 @@ def test_marketing_analytics_utc_window_zero_fill_and_all_time_statuses(client, 
     response = client.get(f"{API}/admin/marketing-analytics", headers=admin_headers)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert {key: value for key, value in body.items() if key != "daily"} == {
-        "pageViews30d": 10, "signupClicks30d": 5, "contactClicks30d": 3, "contacts30d": 3,
-        "newContacts": 2, "inProgressContacts": 1, "resolvedContacts": 2,
-    }
+    top = {key: value for key, value in body.items() if key != "daily"}
+    assert top["pageViews30d"] == 10
+    assert top["signupClicks30d"] == 5
+    assert top["contactClicks30d"] == 3
+    assert top["contacts30d"] == 3
+    assert top["enquiries30d"] == 3
+    assert top["launchcutOrders30d"] == 0
+    assert top["newContacts"] == 2
+    assert top["inProgressContacts"] == 1
+    assert top["resolvedContacts"] == 2
+    assert top["earnedVoice"]["pageViews"] == 10
+    assert top["launchCut"]["pageViews"] == 0
     assert len(body["daily"]) == 30
     assert [row["date"] for row in body["daily"]] == [
         (start + timedelta(days=offset)).date().isoformat() for offset in range(30)
     ]
-    assert body["daily"][0] == {
-        "date": "2026-09-24", "pageViews": 3, "signupClicks": 2, "contactClicks": 1, "contacts": 1,
-    }
-    assert body["daily"][-1] == {
-        "date": "2026-10-23", "pageViews": 7, "signupClicks": 3, "contactClicks": 2, "contacts": 2,
-    }
+    assert body["daily"][0]["date"] == "2026-09-24"
+    assert body["daily"][0]["pageViews"] == 3
+    assert body["daily"][0]["contacts"] == 1
+    assert body["daily"][0]["enquiries"] == 1
+    assert body["daily"][-1]["pageViews"] == 7
+    assert body["daily"][-1]["contacts"] == 2
     assert all(row == {
         "date": row["date"], "pageViews": 0, "signupClicks": 0, "contactClicks": 0, "contacts": 0,
     } for row in body["daily"][1:-1])

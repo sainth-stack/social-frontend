@@ -21,6 +21,7 @@ from app.marketing.schemas import (
     MarketingDailyOut,
     MarketingSiteMetricsOut,
     MarketingSource,
+    MarketingStatusCountsOut,
 )
 
 _EVENT_FIELDS = {
@@ -172,6 +173,46 @@ def update_contact_status(
     return _contact_out(doc)
 
 
+def _status_counts_by_type(db: Database) -> tuple[MarketingStatusCountsOut, MarketingStatusCountsOut]:
+    enquiry = {"new": 0, "in_progress": 0, "resolved": 0}
+    launchcut = {"new": 0, "in_progress": 0, "resolved": 0}
+    for row in db["marketing_contacts"].aggregate(
+        [
+            {
+                "$group": {
+                    "_id": {
+                        "status": "$status",
+                        "type": {
+                            "$cond": [
+                                {"$eq": ["$type", "launchcut"]},
+                                "launchcut",
+                                "enquiry",
+                            ]
+                        },
+                    },
+                    "count": {"$sum": 1},
+                }
+            }
+        ]
+    ):
+        bucket = launchcut if row["_id"]["type"] == "launchcut" else enquiry
+        status = row["_id"]["status"]
+        if status in bucket:
+            bucket[status] = row["count"]
+    return (
+        MarketingStatusCountsOut(
+            new=enquiry["new"],
+            in_progress=enquiry["in_progress"],
+            resolved=enquiry["resolved"],
+        ),
+        MarketingStatusCountsOut(
+            new=launchcut["new"],
+            in_progress=launchcut["in_progress"],
+            resolved=launchcut["resolved"],
+        ),
+    )
+
+
 def _contact_rollups(db: Database, since: datetime, until: datetime) -> tuple[dict, dict, dict]:
     by_day_type: dict[str, dict[str, int]] = {}
     by_day_paid: dict[str, int] = {}
@@ -237,6 +278,7 @@ def marketing_analytics(db: Database) -> MarketingAnalyticsOut:
         )
     }
     by_day_type, by_day_paid, statuses = _contact_rollups(db, since, until)
+    enquiry_status, launchcut_status = _status_counts_by_type(db)
     daily: list[MarketingDailyOut] = []
     for offset in range(30):
         day = start + timedelta(days=offset)
@@ -298,5 +340,7 @@ def marketing_analytics(db: Database) -> MarketingAnalyticsOut:
         new_contacts=statuses.get("new", 0),
         in_progress_contacts=statuses.get("in_progress", 0),
         resolved_contacts=statuses.get("resolved", 0),
+        enquiry_status=enquiry_status,
+        launchcut_status=launchcut_status,
         daily=daily,
     )

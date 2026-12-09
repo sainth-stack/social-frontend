@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment received · LaunchCut</title>
+<meta name="robots" content="noindex">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4h24v16l-8 8H4z' fill='%23F2A33A'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="checkout.css">
+<style>
+.complete-card { text-align: center; padding: 40px 28px; }
+.complete-card h1 { font-size: 1.85rem; margin-bottom: 12px; }
+.complete-card .lede { max-width: 28em; margin-inline: auto; }
+.complete-icon {
+  width: 56px; height: 56px; margin: 0 auto 20px;
+  border-radius: 50%; background: rgba(46, 181, 168, .2);
+  display: grid; place-items: center; font-size: 1.75rem;
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="index.html">LaunchCut</a>
+</header>
+
+<main class="checkout-main">
+  <div class="wrap">
+    <article class="card complete-card">
+      <div class="complete-icon" aria-hidden="true">✓</div>
+      <h1>Payment received</h1>
+      <p class="lede" id="complete-lede">
+        Your 48-hour window starts now (weekend orders start Monday).
+        Check your inbox for a confirmation email with next steps.
+      </p>
+      <p class="actions" style="justify-content: center">
+        <a class="btn" href="index.html">Back to LaunchCut</a>
+        <a class="btn-ghost btn" href="legal/contact.html">Contact us</a>
+      </p>
+    </article>
+  </div>
+</main>
+
+<footer>© 2026 LaunchCut</footer>
+
+<script>
+const params = new URLSearchParams(location.search);
+const email = params.get("email");
+if (email) {
+  const lede = document.getElementById("complete-lede");
+  lede.textContent =
+    "We sent a confirmation to " + decodeURIComponent(email) + ". " + lede.textContent;
+}
+</script>
+</body>
+</html>

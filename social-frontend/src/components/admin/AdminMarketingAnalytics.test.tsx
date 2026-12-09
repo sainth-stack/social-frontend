@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
-import adminApi from "@/api/endpoints/admin.api";
 import type { MarketingAnalytics } from "@/types/admin";
 import AdminMarketingAnalytics from "./AdminMarketingAnalytics";
 
 const auth = vi.hoisted(() => ({ user: { id: "admin", isPlatformAdmin: true }, token: "session-a", stored: "session-a" }));
+const adminMocks = vi.hoisted(() => ({
+  getMarketingAnalytics: vi.fn(),
+  listContacts: vi.fn(),
+}));
 vi.mock("@/store/hooks", () => ({ useAppSelector: (selector: (state: unknown) => unknown) => selector({ auth: { user: auth.user, accessToken: auth.token } }) }));
 vi.mock("@/lib/auth/session", () => ({ getStoredAccessToken: () => auth.stored }));
-vi.mock("@/api/endpoints/admin.api", () => ({ default: { getMarketingAnalytics: vi.fn() } }));
+vi.mock("@/api/endpoints/admin.api", () => ({ default: adminMocks }));
 
 const site = {
   pageViews: 1000,
@@ -31,6 +34,8 @@ const analytics: MarketingAnalytics = {
   newContacts: 12,
   inProgressContacts: 5,
   resolvedContacts: 28,
+  enquiryStatus: { new: 9, inProgress: 3, resolved: 20 },
+  launchcutStatus: { new: 3, inProgress: 2, resolved: 8 },
   daily: [{
     date: "2026-10-23",
     pageViews: 100,
@@ -48,38 +53,39 @@ const analytics: MarketingAnalytics = {
 beforeEach(() => {
   vi.resetAllMocks();
   auth.user = { id: "admin", isPlatformAdmin: true }; auth.token = "session-a"; auth.stored = "session-a";
-  vi.mocked(adminApi.getMarketingAnalytics).mockResolvedValue(analytics);
+  adminMocks.getMarketingAnalytics.mockResolvedValue(analytics);
+  adminMocks.listContacts.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 25, totalPages: 1 });
 });
 afterEach(cleanup);
 
 describe("AdminMarketingAnalytics", () => {
   it("shows a loading state without invented totals", () => {
-    vi.mocked(adminApi.getMarketingAnalytics).mockReturnValue(new Promise(() => {}));
+    adminMocks.getMarketingAnalytics.mockReturnValue(new Promise(() => {}));
     render(<AdminMarketingAnalytics />);
     expect(screen.getByRole("status", { name: "Loading marketing analytics" })).toBeTruthy();
     expect(screen.queryByText("EarnedVoice landing")).toBeNull();
   });
 
-  it("renders split property totals and daily table", async () => {
+  it("renders property tabs and LaunchCut totals", async () => {
     render(<AdminMarketingAnalytics />);
-    expect(await screen.findByText("EarnedVoice landing")).toBeTruthy();
-    expect(screen.getByText("LaunchCut (launch-cut.com)")).toBeTruthy();
-    expect(screen.getByText("1,000")).toBeTruthy();
-    expect(screen.getByText("234")).toBeTruthy();
-    const table = screen.getByRole("table");
-    expect(within(table).getByRole("columnheader", { name: "LC views" })).toBeTruthy();
-    expect(within(table).getByText("80")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "View submissions" }).getAttribute("href")).toBe("/admin/contacts");
+    fireEvent.click(await screen.findByRole("tab", { name: "LaunchCut" }));
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Daily marketing totals" })).toBeTruthy();
+    });
+    const table = screen.getByRole("region", { name: "Daily marketing totals" });
+    expect(within(table).getByRole("columnheader", { name: "Paid" })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Checkout starts" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open submissions" }).getAttribute("href")).toContain("/admin/contacts");
   });
 
   it("does not display totals on failure and supports retry", async () => {
-    vi.mocked(adminApi.getMarketingAnalytics).mockRejectedValueOnce(new Error("Offline"));
+    adminMocks.getMarketingAnalytics.mockRejectedValueOnce(new Error("Offline"));
     render(<AdminMarketingAnalytics />);
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByText("EarnedVoice landing")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry marketing analytics" }));
-    expect(await screen.findByText("EarnedVoice landing")).toBeTruthy();
-    expect(adminApi.getMarketingAnalytics).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("heading", { name: "EarnedVoice landing" })).toBeTruthy();
+    expect(adminMocks.getMarketingAnalytics).toHaveBeenCalledTimes(2);
   });
 
   it("shows an empty state for zero activity", async () => {
@@ -95,7 +101,7 @@ describe("AdminMarketingAnalytics", () => {
       earnedVoice: { pageViews: 0, signupClicks: 0, contactClicks: 0, submissions: 0, paidOrders: 0 },
       launchCut: { pageViews: 0, signupClicks: 0, contactClicks: 0, submissions: 0, paidOrders: 0 },
     };
-    vi.mocked(adminApi.getMarketingAnalytics).mockResolvedValue({
+    adminMocks.getMarketingAnalytics.mockResolvedValue({
       pageViews30d: 0,
       signupClicks30d: 0,
       contactClicks30d: 0,
@@ -105,25 +111,27 @@ describe("AdminMarketingAnalytics", () => {
       launchcutPaid30d: 0,
       earnedVoice: emptyDay.earnedVoice,
       launchCut: emptyDay.launchCut,
+      enquiryStatus: { new: 0, inProgress: 0, resolved: 0 },
+      launchcutStatus: { new: 0, inProgress: 0, resolved: 0 },
       newContacts: 0,
       inProgressContacts: 0,
       resolvedContacts: 0,
       daily: [emptyDay],
     });
     render(<AdminMarketingAnalytics />);
-    expect(await screen.findByText("No marketing activity recorded in the last 30 days.")).toBeTruthy();
+    expect(await screen.findByText(/No activity for this property/i)).toBeTruthy();
   });
 
   it("has accessible summary markup", async () => {
     const { container } = render(<AdminMarketingAnalytics />);
-    await screen.findByText("EarnedVoice landing");
+    await screen.findByRole("heading", { name: "EarnedVoice landing" });
     expect((await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
   });
 
   it("preserves stale totals on refresh failure", async () => {
     render(<AdminMarketingAnalytics />);
     await screen.findByText("1,000");
-    vi.mocked(adminApi.getMarketingAnalytics).mockReturnValueOnce(new Promise((_, reject) => reject(new Error("Offline"))));
+    adminMocks.getMarketingAnalytics.mockReturnValueOnce(new Promise((_, reject) => reject(new Error("Offline"))));
     fireEvent.click(screen.getByRole("button", { name: "Refresh marketing analytics" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText("1,000")).toBeTruthy();

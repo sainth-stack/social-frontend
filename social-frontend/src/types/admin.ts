@@ -160,6 +160,12 @@ export type MarketingSiteMetrics = {
   paidOrders: number;
 };
 
+export type MarketingStatusCounts = {
+  new: number;
+  inProgress: number;
+  resolved: number;
+};
+
 export type MarketingAnalytics = {
   pageViews30d: number;
   signupClicks30d: number;
@@ -173,6 +179,8 @@ export type MarketingAnalytics = {
   newContacts: number;
   inProgressContacts: number;
   resolvedContacts: number;
+  enquiryStatus: MarketingStatusCounts;
+  launchcutStatus: MarketingStatusCounts;
   daily: {
     date: string;
     pageViews: number;

@@ -254,27 +254,6 @@ footer .wrap {
 }
 footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
 
-.order-dialog {
-  border: 0; padding: 0; margin: auto; max-width: 520px; width: calc(100% - 24px);
-  border-radius: 14px; background: var(--paper); color: var(--ink);
-  box-shadow: 0 24px 64px rgba(14, 16, 34, .28);
-}
-.order-dialog::backdrop { background: rgba(14, 16, 34, .55); }
-.order-dialog form { padding: 28px 24px 24px; }
-.order-dialog h2 { margin: 0 0 8px; font-size: 1.5rem; font-stretch: 75%; font-weight: 800; }
-.order-dialog p { margin: 0 0 18px; color: var(--ink-2); font-size: .9375rem; }
-.order-dialog label { display: block; margin-bottom: 14px; font-size: .875rem; font-weight: 600; }
-.order-dialog input {
-  display: block; margin-top: 6px; width: 100%; border: 1px solid var(--line); border-radius: 8px;
-  padding: 12px 14px; font: inherit; background: var(--paper); color: var(--ink);
-}
-.order-dialog .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-.order-dialog .btn-ghost {
-  display: inline-block; background: transparent; color: var(--ink-2); border: 1px solid var(--line);
-  font-weight: 600; text-decoration: none; border-radius: 8px; padding: 12px 16px; line-height: 1.2; cursor: pointer;
-}
-.order-dialog [role="alert"] { color: #b42318; font-size: .875rem; margin: 0 0 12px; }
-
 .hero .frame { margin: 0; }
 
 @supports not (font-stretch: 75%) {
@@ -314,7 +293,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
 </head>
 <body>
 
-<div class="preview" role="note">Preview: checkout isn't connected yet, so the order buttons don't take payment.</div>
+<div class="preview" role="note">Preview: checkout isn't connected yet, so order buttons stay on the pricing section.</div>
 
 <header class="wrap top">
   <a class="mark" href="#">LaunchCut</a>
@@ -322,7 +301,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
     <a href="#how">How it works</a>
     <a href="#pricing">Pricing</a>
     <a href="#faq">Questions</a>
-    <a class="btn btn-sm" href="#pricing" data-order>Order a video for $149</a>
+    <a class="btn btn-sm" href="checkout.html" data-order>Order a video for $149</a>
   </nav>
 </header>
 
@@ -332,7 +311,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
       <div>
         <h1 id="hero-title">A 30-second launch video for the thing you just shipped.</h1>
         <p class="lede">Send a link. Within 48 hours you get a captioned video with voiceover and music, plus the post copy to share it on X, LinkedIn and Product Hunt.</p>
-        <a class="btn" href="#pricing" data-order>Order a video for $149</a>
+        <a class="btn" href="checkout.html" data-order>Order a video for $149</a>
         <p class="note">One payment. One round of changes included.</p>
       </div>
       <figure class="frame" id="frame">
@@ -410,7 +389,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
             <li>One round of changes</li>
             <li>Yours to use anywhere, including ads</li>
           </ul>
-          <a class="btn" href="#pricing" data-order data-main>Order a video for $149</a>
+          <a class="btn" href="checkout.html" data-order data-main>Order a video for $149</a>
           <p class="note" id="order-note">You'll be asked for your product's URL at checkout.</p>
         </div>
       </div>
@@ -448,33 +427,11 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
 
     <section class="final" aria-labelledby="final-title">
       <h2 id="final-title">Ship the video with the product.</h2>
-      <a class="btn" href="#pricing" data-order>Order a video for $149</a>
+      <a class="btn" href="checkout.html" data-order>Order a video for $149</a>
       <p class="note">One payment. One round of changes included.</p>
     </section>
   </div>
 </main>
-
-<dialog class="order-dialog" id="order-dialog" aria-labelledby="order-dialog-title">
-  <form id="order-form" method="dialog">
-    <h2 id="order-dialog-title">Order a 30-second launch video</h2>
-    <p id="order-dialog-lede">Pay once in USD or INR. We use your product URL to cut the video and email you when the first cut is ready.</p>
-    <fieldset id="order-currency" style="border:0;padding:0;margin:0 0 16px">
-      <legend style="font-weight:600;margin-bottom:8px">Pay in</legend>
-      <label style="margin-right:16px"><input type="radio" name="currency" value="USD" checked> USD</label>
-      <label><input type="radio" name="currency" value="INR"> INR</label>
-    </fieldset>
-    <label>Name (optional)<input name="name" id="order-name" autocomplete="name" maxlength="100"></label>
-    <label>Email<input name="email" id="order-email" type="email" autocomplete="email" required maxlength="254"></label>
-    <label>Product URL<input name="productUrl" id="order-product-url" type="url" inputmode="url" placeholder="https://your-product.example" required maxlength="2048"></label>
-    <p hidden aria-hidden="true"><label>Leave empty<input name="website" tabindex="-1" autocomplete="off"></label></p>
-    <p class="note" id="order-dialog-note"></p>
-    <p role="alert" id="order-error" hidden></p>
-    <div class="actions">
-      <button type="submit" class="btn" id="order-pay">Pay $149</button>
-      <button type="button" class="btn-ghost" id="order-cancel">Cancel</button>
-    </div>
-  </form>
-</dialog>
 
 <footer>
   <div class="wrap" style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:24px 0 40px;font-size:.875rem">
@@ -504,16 +461,6 @@ function formatUsd(cents) {
 function formatInr(paise) {
   return "₹" + Math.round(paise / 100).toLocaleString("en-IN");
 }
-function selectedCurrency() {
-  const picked = orderForm?.querySelector('input[name="currency"]:checked');
-  return picked ? picked.value : (launchcutConfig?.defaultCurrency || "USD");
-}
-function payLabel(currency) {
-  if (!launchcutConfig) return "Pay";
-  return currency === "INR"
-    ? "Pay " + formatInr(launchcutConfig.priceInrPaise)
-    : "Pay " + formatUsd(launchcutConfig.priceUsdCents);
-}
 function applyPricingToPage() {
   if (!launchcutConfig) return;
   const usd = formatUsd(launchcutConfig.priceUsdCents);
@@ -526,12 +473,6 @@ function applyPricingToPage() {
   for (const a of document.querySelectorAll("[data-order]")) {
     a.textContent = "Order a video for " + (def === "INR" ? inr : usd);
   }
-  syncPayButton();
-}
-function syncPayButton() {
-  if (!orderPay) return;
-  if (orderPay.disabled && orderPay.textContent.includes("…")) return;
-  orderPay.textContent = payLabel(selectedCurrency());
 }
 
 function trackMarketing(event) {
@@ -558,10 +499,6 @@ async function initCheckout() {
     if (res.ok) {
       launchcutConfig = await res.json();
       checkoutLive = Boolean(launchcutConfig.ready);
-      const def = launchcutConfig.defaultCurrency || "USD";
-      for (const input of orderForm?.querySelectorAll('input[name="currency"]') || []) {
-        input.checked = input.value === def;
-      }
       applyPricingToPage();
     }
   } catch (_) { /* keep checkoutLive false */ }
@@ -579,60 +516,27 @@ function sendPageView() {
   trackMarketing("page_view");
 }
 
-const orderDialog = document.getElementById("order-dialog");
-const orderForm = document.getElementById("order-form");
-const orderError = document.getElementById("order-error");
-const orderPay = document.getElementById("order-pay");
 const orderNote = document.getElementById("order-note");
-const orderDialogNote = document.getElementById("order-dialog-note");
-
-function showOrderError(message) {
-  orderError.hidden = !message;
-  orderError.textContent = message || "";
-}
-
-function loadRazorpay() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
-    document.head.appendChild(script);
-  });
-}
-
-function openOrderDialog() {
-  if (!checkoutLive) return;
-  showOrderError("");
-  orderDialog.showModal();
-  document.getElementById("order-email")?.focus();
-}
+const CHECKOUT_PAGE = "checkout.html";
 
 function configureOrderUi() {
   for (const a of document.querySelectorAll("[data-order]")) {
-    a.onclick = (event) => {
-      if (!checkoutLive) return;
-      event.preventDefault();
-      trackMarketing("contact_click");
-      openOrderDialog();
-    };
+    a.href = checkoutLive ? CHECKOUT_PAGE : "#pricing";
+    if (!checkoutLive) {
+      a.setAttribute("aria-disabled", "true");
+      a.addEventListener("click", (event) => {
+        if (!checkoutLive) event.preventDefault();
+      });
+    }
     if (!checkoutLive && a.hasAttribute("data-main")) {
       a.setAttribute("aria-disabled", "true");
     }
   }
-  if (!checkoutLive) {
-    orderNote.textContent = "Checkout opens soon.";
-    orderDialogNote.textContent = "Checkout opens soon.";
-  } else {
-    orderNote.textContent = "One payment. One round of changes included.";
-    orderDialogNote.textContent = "";
+  if (orderNote) {
+    orderNote.textContent = checkoutLive
+      ? "You'll enter your product URL on the checkout page."
+      : "Checkout opens soon.";
   }
-}
-
-document.getElementById("order-cancel")?.addEventListener("click", () => orderDialog.close());
-for (const input of orderForm?.querySelectorAll('input[name="currency"]') || []) {
-  input.addEventListener("change", syncPayButton);
 }
 
 if (CONTACT_EMAIL) {
@@ -640,73 +544,6 @@ if (CONTACT_EMAIL) {
   c.innerHTML = 'Questions? <a href="mailto:' + encodeURI(CONTACT_EMAIL) + '"></a>';
   c.querySelector("a").textContent = CONTACT_EMAIL;
 }
-
-orderForm?.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!checkoutLive) return;
-  const fd = new FormData(orderForm);
-  if ((fd.get("website") || "").toString().trim()) return;
-  showOrderError("");
-  orderPay.disabled = true;
-  orderPay.textContent = "Starting checkout…";
-  try {
-    const checkoutRes = await fetch(API_V1 + "/public/launchcut/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: (fd.get("name") || "").toString().trim() || undefined,
-        email: (fd.get("email") || "").toString().trim(),
-        productUrl: (fd.get("productUrl") || "").toString().trim(),
-        currency: selectedCurrency(),
-      }),
-    });
-    const checkout = await checkoutRes.json().catch(() => ({}));
-    if (!checkoutRes.ok) throw new Error(checkout.detail || "Checkout could not start. Try again shortly.");
-    if (!(await loadRazorpay())) throw new Error("Could not load the payment form.");
-    const rzp = new Razorpay({
-      key: checkout.keyId,
-      amount: checkout.amountPaise,
-      currency: checkout.currency,
-      name: "LaunchCut",
-      description: "30-second launch video",
-      order_id: checkout.orderId,
-      prefill: { email: (fd.get("email") || "").toString().trim(), name: (fd.get("name") || "").toString().trim() },
-      notes: { productUrl: (fd.get("productUrl") || "").toString().trim() },
-      handler(response) {
-        fetch(API_V1 + "/public/launchcut/confirm", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            paymentId: checkout.paymentId,
-            razorpayOrderId: response.razorpay_order_id,
-            razorpayPaymentId: response.razorpay_payment_id,
-            razorpaySignature: response.razorpay_signature,
-          }),
-        }).then((res) => {
-          if (!res.ok) throw new Error("Payment recorded but confirmation failed. Email support with your receipt.");
-          orderDialog.close();
-          orderForm.reset();
-          orderNote.textContent = "Thanks — payment received. Check your email for next steps.";
-          alert("Payment received. Your 48 hours start now (weekend orders start Monday).");
-        }).catch((reason) => {
-          showOrderError(reason.message || "Confirmation failed.");
-        }).finally(() => {
-          orderPay.disabled = false;
-          syncPayButton();
-        });
-      },
-      modal: { ondismiss() {
-        orderPay.disabled = false;
-        syncPayButton();
-      }},
-    });
-    rzp.open();
-  } catch (reason) {
-    showOrderError(reason instanceof Error ? reason.message : "Checkout failed.");
-    orderPay.disabled = false;
-    syncPayButton();
-  }
-});
 
 // Timeline geometry matches clip flex widths (30 s, 3px gaps between four clips).
 const BEAT_DUR = [4, 5, 15, 6];

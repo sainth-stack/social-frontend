@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Inbox, RefreshCw } from "lucide-react";
 import adminApi from "@/api/endpoints/admin.api";
 import { AdminFilters } from "./AdminMobile";
@@ -95,8 +96,20 @@ export default function AdminContacts() {
   return <ContactsContent key={`${user.id}:${token}`} />;
 }
 
+function initialTypeFromUrl(params: URLSearchParams): Filters["type"] {
+  const value = params.get("type");
+  if (value === "launchcut" || value === "enquiry") return value;
+  return "all";
+}
+
 function ContactsContent() {
-  const [filters, setFilters] = useState<Filters>({ search: "", status: "all", type: "all", page: 1 });
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<Filters>(() => ({
+    search: "",
+    status: "all",
+    type: initialTypeFromUrl(searchParams),
+    page: 1,
+  }));
   const [result, setResult] = useState<ContactList | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -215,8 +228,8 @@ function ContactsContent() {
       </header>
       <Card><CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1.5">
-          <label htmlFor="contact-search" className="text-sm font-medium">Search enquiries</label>
-          <Input id="contact-search" value={filters.search} placeholder="Name, email, company or message" onChange={(event) => changeFilters({ ...filters, search: event.target.value, page: 1 })} />
+          <label htmlFor="contact-search" className="text-sm font-medium">Search submissions</label>
+          <Input id="contact-search" value={filters.search} placeholder={filters.type === "launchcut" ? "Name, email, or product URL" : "Name, email, company, or message"} onChange={(event) => changeFilters({ ...filters, search: event.target.value, page: 1 })} />
         </div>
         <AdminFilters activeCount={Number(filters.status !== "all") + Number(filters.type !== "all")}><div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5 sm:w-48">

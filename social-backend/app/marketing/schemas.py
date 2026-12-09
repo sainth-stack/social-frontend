@@ -38,7 +38,7 @@ class EventRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event: MarketingEvent
-    path: Literal["/"]
+    path: Literal["/", "/checkout"]
     source: MarketingSource = "earnedvoice"
 
 
@@ -172,6 +172,12 @@ class MarketingDailyOut(CamelOut):
     launch_cut: MarketingSiteMetricsOut = Field(default_factory=MarketingSiteMetricsOut, alias="launchCut")
 
 
+class MarketingStatusCountsOut(CamelOut):
+    new: int = 0
+    in_progress: int = Field(default=0, alias="inProgress")
+    resolved: int = 0
+
+
 class MarketingAnalyticsOut(CamelOut):
     page_views_30d: int = Field(alias="pageViews30d")
     signup_clicks_30d: int = Field(alias="signupClicks30d")
@@ -185,4 +191,10 @@ class MarketingAnalyticsOut(CamelOut):
     new_contacts: int
     in_progress_contacts: int
     resolved_contacts: int
+    enquiry_status: MarketingStatusCountsOut = Field(
+        default_factory=MarketingStatusCountsOut, alias="enquiryStatus"
+    )
+    launchcut_status: MarketingStatusCountsOut = Field(
+        default_factory=MarketingStatusCountsOut, alias="launchcutStatus"
+    )
     daily: list[MarketingDailyOut]

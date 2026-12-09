@@ -48,6 +48,8 @@ beforeEach(() => {
     launchcutPaid30d: 0,
     earnedVoice: { pageViews: 10, signupClicks: 3, contactClicks: 2, submissions: 1, paidOrders: 0 },
     launchCut: { pageViews: 0, signupClicks: 0, contactClicks: 0, submissions: 0, paidOrders: 0 },
+    enquiryStatus: { new: 1, inProgress: 0, resolved: 0 },
+    launchcutStatus: { new: 0, inProgress: 0, resolved: 0 },
     newContacts: 1,
     inProgressContacts: 0,
     resolvedContacts: 0,

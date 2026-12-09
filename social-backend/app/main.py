@@ -13,6 +13,7 @@ from app.billing.router import webhooks_router as billing_webhooks_router
 from app.auth.router import router as auth_router
 from app.core.bootstrap import seed_platform_admin
 from app.core.config import settings
+from app.core.cors_origins import resolved_cors_origins
 from app.core.database import init_db
 from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import configure_logging
@@ -44,26 +45,29 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.add_middleware(RequestLoggingMiddleware)
 
-    origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
-    cors_allow_all = len(origins) == 1 and origins[0] in ("*", "all")
+    origins, cors_allow_all = resolved_cors_origins()
+    cors_kwargs: dict = {
+        "allow_credentials": True,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+        "allow_private_network": True,
+    }
+
+    def _add_cors(**extra: object) -> None:
+        try:
+            app.add_middleware(CORSMiddleware, **cors_kwargs, **extra)
+        except TypeError:
+            slim = {k: v for k, v in cors_kwargs.items() if k != "allow_private_network"}
+            app.add_middleware(CORSMiddleware, **slim, **extra)
+
     if cors_allow_all:
         if not settings.debug:
             logger.warning("CORS_ORIGINS allows any origin — use explicit hosts if you need a tighter policy.")
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origin_regex=r"https?://.*",
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        # file:// and some editor previews send Origin: null; allow in debug only.
+        origin_regex = r"(https?://.*|null)" if settings.debug else r"https?://.*"
+        _add_cors(allow_origin_regex=origin_regex)
     else:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=origins,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        _add_cors(allow_origins=origins)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.get("/health", tags=["health"])

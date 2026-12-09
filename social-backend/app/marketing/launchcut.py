@@ -14,6 +14,8 @@ from app.core.config import settings
 from app.core.mongo_utils import new_id, utcnow
 from app.email.service import email_service
 from app.marketing.launchcut_pricing import resolve_checkout_amount
+from app.marketing.schemas import EventRequest
+from app.marketing import service as marketing_service
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,11 @@ def create_checkout(
     payment_id = new_id()
     display_name = _customer_name(name, email)
     message = f"LaunchCut order — product URL: {product_url}"
+
+    marketing_service.record_event(
+        db,
+        EventRequest(event="contact_click", path="/", source="launchcut"),
+    )
 
     db["marketing_contacts"].insert_one(
         {

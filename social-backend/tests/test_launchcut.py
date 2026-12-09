@@ -81,6 +81,8 @@ def test_launchcut_checkout_creates_submission(client, db, razorpay_provider):
     assert contact["payment_status"] == "pending"
     payment = db["billing_payments"].find_one({"id": body["paymentId"]})
     assert payment["purpose"] == "launchcut"
+    daily = db["marketing_daily"].find_one({}, {"_id": 0, "sources": 1})
+    assert daily["sources"]["launchcut"]["contact_clicks"] == 1
 
 
 def test_launchcut_public_config(client, db, monkeypatch):

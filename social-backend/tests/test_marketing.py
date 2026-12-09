@@ -137,6 +137,15 @@ def test_events_are_aggregated_without_tracking_or_cookies(client, db, monkeypat
     assert db["marketing_daily"].count_documents({}) == 2
 
 
+def test_events_accept_launchcut_checkout_path(client, db, monkeypatch):
+    monkeypatch.setattr(service, "utcnow", lambda: NOW)
+    response = client.post(
+        f"{API}/public/events",
+        json={"event": "page_view", "path": "/checkout", "source": "launchcut"},
+    )
+    assert response.status_code == 200
+
+
 def test_events_track_launchcut_source_separately(client, db, monkeypatch):
     monkeypatch.setattr(service, "utcnow", lambda: NOW)
     client.post(
@@ -271,6 +280,8 @@ def test_marketing_analytics_utc_window_zero_fill_and_all_time_statuses(client, 
     assert top["contacts30d"] == 3
     assert top["enquiries30d"] == 3
     assert top["launchcutOrders30d"] == 0
+    assert top["enquiryStatus"]["new"] >= 0
+    assert top["launchcutStatus"]["new"] >= 0
     assert top["newContacts"] == 2
     assert top["inProgressContacts"] == 1
     assert top["resolvedContacts"] == 2

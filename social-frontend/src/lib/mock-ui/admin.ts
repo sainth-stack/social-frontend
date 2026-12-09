@@ -382,6 +382,16 @@ function marketingAnalytics(): MarketingAnalytics {
     newContacts: contacts.filter((row) => row.status === "new").length,
     inProgressContacts: contacts.filter((row) => row.status === "in_progress").length,
     resolvedContacts: contacts.filter((row) => row.status === "resolved").length,
+    enquiryStatus: {
+      new: contacts.filter((row) => row.type !== "launchcut" && row.status === "new").length,
+      inProgress: contacts.filter((row) => row.type !== "launchcut" && row.status === "in_progress").length,
+      resolved: contacts.filter((row) => row.type !== "launchcut" && row.status === "resolved").length,
+    },
+    launchcutStatus: {
+      new: contacts.filter((row) => row.type === "launchcut" && row.status === "new").length,
+      inProgress: contacts.filter((row) => row.type === "launchcut" && row.status === "in_progress").length,
+      resolved: contacts.filter((row) => row.type === "launchcut" && row.status === "resolved").length,
+    },
     daily,
   };
 }

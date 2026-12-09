@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout · LaunchCut</title>
+<meta name="description" content="Order your 30-second launch video. Pay once in USD or INR.">
+<meta name="robots" content="noindex">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="ev-api" content="http://localhost:8000/api/v1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4h24v16l-8 8H4z' fill='%23F2A33A'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="checkout.css">
+</head>
+<body>
+
+<div class="preview" role="note">Preview: checkout is not available yet.</div>
+
+<header class="top">
+  <a class="mark" href="index.html">LaunchCut</a>
+  <a class="back" href="index.html">← Back to home</a>
+</header>
+
+<main class="checkout-main">
+  <div class="wrap">
+    <article class="card">
+      <h1>Order a 30-second launch video</h1>
+      <p class="lede">Pay once in USD or INR. We use your product URL to cut the video and email you when the first cut is ready.</p>
+
+      <div class="price-strip" aria-live="polite">
+        <span>One-time</span>
+        <strong id="price-usd">$149</strong>
+        <span>or <strong id="price-inr">₹12,490</strong></span>
+      </div>
+
+      <ul class="includes">
+        <li>30-second MP4 with voiceover, music and captions</li>
+        <li>Post copy for X, LinkedIn and Product Hunt</li>
+        <li>One round of changes included</li>
+      </ul>
+
+      <div id="order-unavailable" hidden>
+        <p class="note">Checkout is not connected yet. Try again later or email us from the <a href="legal/contact.html">contact page</a>.</p>
+        <p class="actions"><a class="btn-ghost btn" href="index.html">Return home</a></p>
+      </div>
+
+      <form id="order-form" novalidate>
+        <fieldset class="currency" id="order-currency">
+          <legend>Pay in</legend>
+          <label><input type="radio" name="currency" value="USD" checked> USD</label>
+          <label><input type="radio" name="currency" value="INR"> INR</label>
+        </fieldset>
+        <label class="field">Name (optional)
+          <input name="name" id="order-name" autocomplete="name" maxlength="100">
+        </label>
+        <label class="field">Email
+          <input name="email" id="order-email" type="email" autocomplete="email" required maxlength="254">
+        </label>
+        <label class="field">Product URL
+          <input name="productUrl" id="order-product-url" type="url" inputmode="url" placeholder="https://your-product.example" required maxlength="2048">
+        </label>
+        <p hidden aria-hidden="true"><label>Leave empty<input name="website" tabindex="-1" autocomplete="off"></label></p>
+        <p class="note">Secure payment via Razorpay. Your 48-hour delivery window starts when payment clears (weekend orders start Monday).</p>
+        <p role="alert" id="order-error" hidden></p>
+        <div class="actions">
+          <button type="submit" class="btn" id="order-pay">Pay $149</button>
+          <a class="btn-ghost btn" href="index.html">Cancel</a>
+        </div>
+      </form>
+    </article>
+  </div>
+</main>
+
+<footer>© 2026 LaunchCut · <a href="legal/terms.html">Terms</a> · <a href="legal/refund.html">Refunds</a></footer>
+
+<script src="checkout.js" defer></script>
+</body>
+</html>

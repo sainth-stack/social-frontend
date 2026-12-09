@@ -243,14 +243,16 @@ function DailyTable({ data, property }: { data: MarketingAnalytics; property: Pr
       ? ["Date (UTC)", "Page views", "Checkout clicks", "Checkout starts", "Paid"]
       : ["Date (UTC)", "EV views", "EV enquiries", "LC views", "LC orders", "LC paid"];
 
-  const rows = data.daily.map((day) => {
+  type DailyRow = [date: string, ...metrics: number[]];
+  const rows: DailyRow[] = data.daily.map((day) => {
+    const date = day.date.slice(0, 10);
     if (property === "earnedvoice") {
-      return [day.date.slice(0, 10), day.earnedVoice.pageViews, day.earnedVoice.signupClicks, day.earnedVoice.contactClicks, day.enquiries];
+      return [date, day.earnedVoice.pageViews, day.earnedVoice.signupClicks, day.earnedVoice.contactClicks, day.enquiries];
     }
     if (property === "launchcut") {
-      return [day.date.slice(0, 10), day.launchCut.pageViews, day.launchCut.contactClicks, day.launchcutOrders, day.launchcutPaid];
+      return [date, day.launchCut.pageViews, day.launchCut.contactClicks, day.launchcutOrders, day.launchcutPaid];
     }
-    return [day.date.slice(0, 10), day.earnedVoice.pageViews, day.enquiries, day.launchCut.pageViews, day.launchcutOrders, day.launchcutPaid];
+    return [date, day.earnedVoice.pageViews, day.enquiries, day.launchCut.pageViews, day.launchcutOrders, day.launchcutPaid];
   });
 
   const empty = rows.every((row) => row.slice(1).every((value) => value === 0));

@@ -7,6 +7,7 @@ import type {
   AdminUser,
   AdminWorkspace,
   ContactSubmission,
+  LaunchCutPricing,
   MarketingAnalytics,
   PlanLimits,
   PricingPlan,
@@ -325,10 +326,10 @@ function analytics(params: Record<string, string>): AdminAnalytics {
   };
 }
 
-let launchCutPricing = {
+let launchCutPricing: LaunchCutPricing = {
   priceUsdCents: 14900,
   priceInrPaise: 1249000,
-  defaultCurrency: "USD" as const,
+  defaultCurrency: "USD",
   isOverride: false,
   envPriceUsdCents: 14900,
   envPriceInrPaise: 1249000,
@@ -421,24 +422,7 @@ export function handleAdminMock(path: string, method: string, params: Record<str
     }
     if (collection === "analytics") return clone(analytics(params));
     if (collection === "marketing-analytics") return clone(marketingAnalytics());
-    if (collection === "launchcut-pricing" && verb === "GET") return clone(launchCutPricing);
-    if (collection === "launchcut-pricing" && verb === "PUT") {
-      const usd = body.priceUsdCents ?? body.price_usd_cents;
-      const inr = body.priceInrPaise ?? body.price_inr_paise;
-      const currency = body.defaultCurrency ?? body.default_currency;
-      launchCutPricing = {
-        ...launchCutPricing,
-        priceUsdCents: typeof usd === "number" ? usd : launchCutPricing.priceUsdCents,
-        priceInrPaise: typeof inr === "number" ? inr : launchCutPricing.priceInrPaise,
-        defaultCurrency: currency === "INR" ? "INR" : currency === "USD" ? "USD" : launchCutPricing.defaultCurrency,
-        isOverride: true,
-      };
-      return clone(launchCutPricing);
-    }
-    if (collection === "launchcut-pricing" && verb === "DELETE") {
-      launchCutPricing = { ...launchCutPricing, priceUsdCents: 14900, priceInrPaise: 1249000, defaultCurrency: "USD", isOverride: false };
-      return clone(launchCutPricing);
-    }
+    if (collection === "launchcut-pricing") return clone(launchCutPricing);
     if (collection === "ai-usage") return clone(aiReport(params));
     if (collection === "pricing") return clone(pricing);
     if (collection === "users") return paginate(users.filter((row) => matches(params.search, row.name, row.email, row.workspaceName) && (!params.plan || row.plan === params.plan) && (!params.status || row.status === params.status)), params);
@@ -453,6 +437,23 @@ export function handleAdminMock(path: string, method: string, params: Record<str
         && (!params.type || row.type === params.type)), params);
     }
     if (collection === "coupons") return arrayPage(coupons.filter((row) => matches(params.search, row.code, row.notes) && (!params.planKey || row.planKey === params.planKey) && (!params.isActive || row.isActive === (params.isActive === "true"))), params);
+  }
+  if (!id && collection === "launchcut-pricing" && verb === "PUT") {
+    const usd = body.priceUsdCents ?? body.price_usd_cents;
+    const inr = body.priceInrPaise ?? body.price_inr_paise;
+    const currency = body.defaultCurrency ?? body.default_currency;
+    launchCutPricing = {
+      ...launchCutPricing,
+      priceUsdCents: typeof usd === "number" ? usd : launchCutPricing.priceUsdCents,
+      priceInrPaise: typeof inr === "number" ? inr : launchCutPricing.priceInrPaise,
+      defaultCurrency: currency === "INR" ? "INR" : currency === "USD" ? "USD" : launchCutPricing.defaultCurrency,
+      isOverride: true,
+    };
+    return clone(launchCutPricing);
+  }
+  if (!id && collection === "launchcut-pricing" && verb === "DELETE") {
+    launchCutPricing = { ...launchCutPricing, priceUsdCents: 14900, priceInrPaise: 1249000, defaultCurrency: "USD", isOverride: false };
+    return clone(launchCutPricing);
   }
   if (collection === "coupons" && id === "redemptions" && !action && verb === "GET") return arrayPage(redemptions.filter((row) => (!params.couponId || row.couponId === params.couponId) && (!params.workspaceId || row.workspaceId === params.workspaceId) && matches(params.search, row.couponCode, row.workspaceName, row.userEmail)), params);
   if (collection === "pricing" && id && !action && (verb === "PUT" || verb === "PATCH")) return updatePricing(required(pricing.find((row) => row.id === id)), body);

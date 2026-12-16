@@ -246,6 +246,13 @@ class Settings(BaseSettings):
         default="USD", validation_alias="LAUNCHCUT_DEFAULT_CURRENCY"
     )
     launchcut_currency: str = Field(default="USD", validation_alias="LAUNCHCUT_CURRENCY")
+    # Customer reference files uploaded on the LaunchCut checkout page (total per order).
+    launchcut_max_attachment_mb: int = Field(
+        default=50, ge=1, le=200, validation_alias="LAUNCHCUT_MAX_ATTACHMENT_MB"
+    )
+    launchcut_max_attachment_files: int = Field(
+        default=10, ge=1, le=50, validation_alias="LAUNCHCUT_MAX_ATTACHMENT_FILES"
+    )
     marketing_orders_email: Optional[str] = Field(
         default=None, validation_alias="MARKETING_ORDERS_EMAIL"
     )

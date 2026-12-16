@@ -94,6 +94,191 @@ def test_launchcut_public_config(client, db, monkeypatch):
     assert body["ready"] is True
     assert body["priceUsdCents"] == settings.launchcut_price_usd_cents
     assert body["priceInrPaise"] == settings.launchcut_price_inr_paise
+    assert body["maxAttachmentBytes"] == settings.launchcut_max_attachment_mb * 1024 * 1024
+    assert body["maxAttachmentFiles"] == settings.launchcut_max_attachment_files
+
+
+class FakeStorage:
+    def __init__(self):
+        self.objects: dict[str, bytes] = {}
+        self.public_flags: dict[str, bool] = {}
+
+    def upload_bytes(self, key, data, *, content_type=None, bucket=None, public=True):
+        self.objects[key] = data
+        self.public_flags[key] = public
+
+    def delete_object(self, key, *, bucket=None):
+        self.objects.pop(key, None)
+
+    def presigned_get_url(self, key, *, bucket=None, expires_in=3600, download_filename=None):
+        return f"https://files.test/{key}?name={download_filename}&exp={expires_in}"
+
+
+@pytest.fixture()
+def storage(monkeypatch):
+    from app.providers.storage import factory
+
+    fake = FakeStorage()
+    monkeypatch.setattr(factory, "get_storage_provider", lambda: fake)
+    return fake
+
+
+def _start_order(client, **extra):
+    response = client.post(
+        f"{API}/public/launchcut/checkout",
+        json={"email": "maker@example.com", "productUrl": "https://app.example.com", **extra},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _upload(client, payment_id, name="logo.png", data=b"x" * 2048, content_type="image/png"):
+    return client.post(
+        f"{API}/public/launchcut/orders/{payment_id}/attachments",
+        files={"file": (name, data, content_type)},
+    )
+
+
+def test_checkout_stores_notes(client, db, razorpay_provider):
+    body = _start_order(client, notes="  Use a friendly tone.\nShow the dashboard first.  ")
+    contact = db["marketing_contacts"].find_one({"id": body["contactId"]})
+    assert contact["notes"] == "Use a friendly tone.\nShow the dashboard first."
+    assert contact["attachments"] == []
+
+
+def test_checkout_rejects_overlong_notes(client, razorpay_provider):
+    response = client.post(
+        f"{API}/public/launchcut/checkout",
+        json={"email": "a@example.com", "productUrl": "https://x.test", "notes": "n" * 2001},
+    )
+    assert response.status_code == 422
+
+
+def test_attachment_upload_is_private_and_recorded(client, db, razorpay_provider, storage):
+    order = _start_order(client)
+    response = _upload(client, order["paymentId"], name="../my logo?.png")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["attachment"]["filename"] == "my logo_.png"
+    assert body["attachment"]["sizeBytes"] == 2048
+    assert body["totalBytes"] == 2048
+    assert body["fileCount"] == 1
+    assert len(storage.objects) == 1
+    key = next(iter(storage.objects))
+    assert key.startswith(f"launchcut/{order['contactId']}/")
+    assert storage.public_flags[key] is False
+    contact = db["marketing_contacts"].find_one({"id": order["contactId"]})
+    assert contact["attachment_bytes"] == 2048
+    assert len(contact["attachments"]) == 1
+
+
+def test_attachment_total_size_limit(client, db, razorpay_provider, storage, monkeypatch):
+    monkeypatch.setattr(settings, "launchcut_max_attachment_mb", 1)
+    order = _start_order(client)
+    assert _upload(client, order["paymentId"], data=b"a" * 700_000).status_code == 200
+    too_big = _upload(client, order["paymentId"], name="b.png", data=b"b" * 400_000)
+    assert too_big.status_code == 413
+    assert "1 MB" in too_big.json()["detail"]
+    assert len(storage.objects) == 1
+    assert db["marketing_contacts"].find_one({"id": order["contactId"]})["attachment_bytes"] == 700_000
+
+
+def test_attachment_single_file_over_limit(client, razorpay_provider, storage, monkeypatch):
+    monkeypatch.setattr(settings, "launchcut_max_attachment_mb", 1)
+    order = _start_order(client)
+    response = _upload(client, order["paymentId"], data=b"a" * (1024 * 1024 + 1))
+    assert response.status_code == 413
+    assert storage.objects == {}
+
+
+def test_attachment_file_count_limit(client, razorpay_provider, storage, monkeypatch):
+    monkeypatch.setattr(settings, "launchcut_max_attachment_files", 2)
+    order = _start_order(client)
+    assert _upload(client, order["paymentId"], name="1.png").status_code == 200
+    assert _upload(client, order["paymentId"], name="2.png").status_code == 200
+    assert _upload(client, order["paymentId"], name="3.png").status_code == 413
+
+
+def test_attachment_rejects_executables_and_empty_files(client, razorpay_provider, storage):
+    order = _start_order(client)
+    assert _upload(client, order["paymentId"], name="setup.EXE").status_code == 415
+    assert _upload(client, order["paymentId"], name="empty.png", data=b"").status_code == 400
+    assert storage.objects == {}
+
+
+def test_attachment_unknown_order(client, storage):
+    assert _upload(client, "does-not-exist").status_code == 404
+
+
+def test_attachment_expired_unpaid_checkout(client, db, razorpay_provider, storage):
+    from datetime import timedelta
+
+    from app.core.mongo_utils import utcnow
+
+    order = _start_order(client)
+    db["billing_payments"].update_one(
+        {"id": order["paymentId"]}, {"$set": {"created_at": utcnow() - timedelta(hours=25)}}
+    )
+    assert _upload(client, order["paymentId"]).status_code == 410
+
+
+def test_admin_sees_notes_and_downloads_attachment(client, db, razorpay_provider, storage, admin_headers):
+    order = _start_order(client, notes="Show the dashboard first.")
+    attachment = _upload(client, order["paymentId"], name="brand.pdf", content_type="application/pdf").json()["attachment"]
+
+    listing = client.get(f"{API}/admin/contacts", params={"type": "launchcut"}, headers=admin_headers)
+    assert listing.status_code == 200
+    item = listing.json()["items"][0]
+    assert item["notes"] == "Show the dashboard first."
+    assert item["attachments"][0]["filename"] == "brand.pdf"
+    assert item["attachments"][0]["sizeBytes"] == 2048
+    assert "key" not in item["attachments"][0]
+
+    searched = client.get(f"{API}/admin/contacts", params={"search": "dashboard first"}, headers=admin_headers)
+    assert searched.json()["total"] == 1
+
+    download = client.get(
+        f"{API}/admin/contacts/{order['contactId']}/attachments/{attachment['id']}", headers=admin_headers
+    )
+    assert download.status_code == 200
+    assert download.json()["filename"] == "brand.pdf"
+    assert download.json()["url"].startswith("https://files.test/launchcut/")
+    assert "exp=600" in download.json()["url"]
+
+    missing = client.get(
+        f"{API}/admin/contacts/{order['contactId']}/attachments/nope", headers=admin_headers
+    )
+    assert missing.status_code == 404
+
+
+def test_attachment_download_requires_admin(client, razorpay_provider, storage):
+    order = _start_order(client)
+    attachment = _upload(client, order["paymentId"]).json()["attachment"]
+    response = client.get(f"{API}/admin/contacts/{order['contactId']}/attachments/{attachment['id']}")
+    assert response.status_code in (401, 403)
+
+
+def test_paid_order_email_includes_notes_and_attachment_links(client, db, razorpay_provider, storage, monkeypatch):
+    from app.email.service import email_service
+    from app.marketing import launchcut as launchcut_service
+
+    sent: list[dict] = []
+    monkeypatch.setattr(email_service, "send_html_email", lambda **kw: sent.append(kw) or True)
+    monkeypatch.setattr(settings, "marketing_orders_email", "orders@example.com")
+    order = _start_order(client, notes="Please <b>show</b> pricing")
+    _upload(client, order["paymentId"], name="deck.pdf", content_type="application/pdf")
+
+    launchcut_service.fulfill_launchcut_payment(
+        db, payment_id=order["paymentId"], provider_payment_id="pay_test", provider_order_id=order["orderId"]
+    )
+
+    admin_mail = next(mail for mail in sent if mail["to"] == "orders@example.com")
+    assert "Please &lt;b&gt;show&lt;/b&gt; pricing" in admin_mail["html"]
+    assert "https://files.test/launchcut/" in admin_mail["html"]
+    assert "deck.pdf" in admin_mail["html"]
+    customer_mail = next(mail for mail in sent if mail["to"] == "maker@example.com")
+    assert "deck.pdf" in customer_mail["html"]
+    assert "https://files.test" not in customer_mail["html"]
 
 
 def test_admin_launchcut_pricing_override(client, db, admin_headers, monkeypatch, razorpay_provider):

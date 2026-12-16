@@ -109,6 +109,50 @@ label.field input:focus {
   box-shadow: 0 0 0 3px rgba(140, 140, 232, .25);
 }
 
+label.field textarea {
+  display: block; margin-top: 6px; width: 100%; resize: vertical; min-height: 96px;
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; font: inherit; line-height: 1.5;
+  background: var(--paper); color: var(--ink);
+}
+label.field textarea:focus {
+  border-color: var(--hook);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(140, 140, 232, .25);
+}
+.hint { margin: 4px 0 0; font-size: .8125rem; font-weight: 400; color: var(--ink-2); }
+label.field .hint { display: block; text-align: right; }
+
+.field { margin-bottom: 16px; }
+.field-label { display: block; font-size: .875rem; font-weight: 600; margin-bottom: 6px; }
+.dropzone {
+  position: relative; text-align: center; padding: 20px 16px;
+  border: 2px dashed var(--line); border-radius: 10px;
+  background: rgba(140, 140, 232, .06); cursor: pointer;
+}
+.dropzone p { margin: 0; font-size: .9375rem; }
+.dropzone:hover, .dropzone.is-over { border-color: var(--hook); background: rgba(140, 140, 232, .14); }
+.dropzone:focus-within { border-color: var(--hook); box-shadow: 0 0 0 3px rgba(140, 140, 232, .25); }
+.dropzone input[type="file"] {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+.file-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.file-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: .875rem;
+}
+.file-list .file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.file-list .file-meta { flex: none; color: var(--ink-2); font-size: .8125rem; }
+.file-list .file-remove {
+  flex: none; border: 0; background: transparent; color: var(--ink-2); cursor: pointer;
+  font: inherit; font-size: 1.125rem; line-height: 1; padding: 4px 8px; border-radius: 6px;
+}
+.file-list .file-remove:hover { color: #b42318; background: rgba(180, 35, 24, .08); }
+.file-list li.is-done .file-meta::after { content: " · uploaded"; color: #1a7f5a; }
+.progress { height: 6px; margin-top: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.progress > span { display: block; height: 100%; width: 0; background: var(--cta); transition: width .15s linear; }
+.progress[hidden] { display: none; }
+
 .note { margin: 0 0 16px; font-size: .875rem; color: var(--ink-2); }
 [role="alert"] {
   color: #b42318; font-size: .875rem; margin: 0 0 16px;

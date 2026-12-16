@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { selectAccessToken, selectUser } from "@/features/auth/authSlice";
 import { getStoredAccessToken } from "@/lib/auth/session";
 import { useAppSelector } from "@/store/hooks";
-import type { ContactList, ContactSubmission } from "@/types/admin";
+import type { ContactAttachment, ContactList, ContactSubmission } from "@/types/admin";
 
 type Status = ContactSubmission["status"];
 type ContactType = ContactSubmission["type"];
@@ -34,6 +34,63 @@ const typeLabels: Record<ContactType, string> = { enquiry: "Enquiry", launchcut:
 function dateLabel(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
+}
+
+function sizeLabel(bytes: number) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function LaunchCutDetails({ contact }: { contact: ContactSubmission }) {
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState("");
+  const attachments = contact.attachments ?? [];
+
+  async function download(attachment: ContactAttachment) {
+    if (downloadingId) return;
+    setDownloadingId(attachment.id);
+    setDownloadError("");
+    try {
+      const { url } = await adminApi.getContactAttachmentDownload(contact.id, attachment.id);
+      window.location.assign(url);
+    } catch {
+      setDownloadError(`Could not prepare ${attachment.filename}. Try again.`);
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border bg-muted/20 p-3 text-sm">
+      <p className="text-muted-foreground">
+        LaunchCut video order{contact.paymentStatus === "paid" ? " · payment completed" : contact.paymentStatus === "pending" ? " · checkout started, payment pending" : ""}.
+        {contact.paymentId ? ` Reference ${contact.paymentId.slice(0, 8)}…` : null}
+      </p>
+      {contact.notes ? (
+        <div>
+          <p className="font-medium">Customer notes</p>
+          <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed">{contact.notes}</p>
+        </div>
+      ) : null}
+      {attachments.length ? (
+        <div>
+          <p className="font-medium">Attachments ({attachments.length})</p>
+          <ul className="mt-1 space-y-1">
+            {attachments.map((attachment) => (
+              <li key={attachment.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-all">{attachment.filename} <span className="text-xs text-muted-foreground">· {sizeLabel(attachment.sizeBytes)}</span></span>
+                <Button type="button" variant="outline" size="sm" disabled={downloadingId !== null} onClick={() => void download(attachment)} aria-label={`Download ${attachment.filename}`}>
+                  {downloadingId === attachment.id ? "Preparing…" : "Download"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {downloadError ? <p role="alert" className="mt-2 text-destructive">{downloadError}</p> : null}
+        </div>
+      ) : null}
+      {!contact.notes && !attachments.length ? <p className="text-xs text-muted-foreground">No notes or attachments.</p> : null}
+    </div>
+  );
 }
 
 function ContactCard({ contact, savingId, disabled, onSave }: {
@@ -74,10 +131,7 @@ function ContactCard({ contact, savingId, disabled, onSave }: {
           </div>
         </div>
         {contact.type === "launchcut" ? (
-          <p className="rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
-            LaunchCut video order{contact.paymentStatus === "paid" ? " · payment completed" : contact.paymentStatus === "pending" ? " · checkout started, payment pending" : ""}.
-            {contact.paymentId ? ` Reference ${contact.paymentId.slice(0, 8)}…` : null}
-          </p>
+          <LaunchCutDetails contact={contact} />
         ) : (
           <details className="rounded-lg border bg-muted/20 p-3">
             <summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Read message from {contact.name}</summary>
@@ -96,8 +150,8 @@ export default function AdminContacts() {
   return <ContactsContent key={`${user.id}:${token}`} />;
 }
 
-function initialTypeFromUrl(params: URLSearchParams): Filters["type"] {
-  const value = params.get("type");
+function initialTypeFromUrl(params: URLSearchParams | null): Filters["type"] {
+  const value = params?.get("type");
   if (value === "launchcut" || value === "enquiry") return value;
   return "all";
 }
@@ -229,7 +283,7 @@ function ContactsContent() {
       <Card><CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1.5">
           <label htmlFor="contact-search" className="text-sm font-medium">Search submissions</label>
-          <Input id="contact-search" value={filters.search} placeholder={filters.type === "launchcut" ? "Name, email, or product URL" : "Name, email, company, or message"} onChange={(event) => changeFilters({ ...filters, search: event.target.value, page: 1 })} />
+          <Input id="contact-search" value={filters.search} placeholder={filters.type === "launchcut" ? "Name, email, product URL, or notes" : "Name, email, company, or message"} onChange={(event) => changeFilters({ ...filters, search: event.target.value, page: 1 })} />
         </div>
         <AdminFilters activeCount={Number(filters.status !== "all") + Number(filters.type !== "all")}><div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5 sm:w-48">

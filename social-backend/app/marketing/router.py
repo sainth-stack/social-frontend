@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pymongo.database import Database
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
 from app.billing.razorpay import RazorpayAdapter
@@ -13,6 +14,7 @@ from app.marketing.schemas import (
     ContactRequest,
     EventReceivedOut,
     EventRequest,
+    LaunchCutAttachmentUploadOut,
     LaunchCutCheckoutOut,
     LaunchCutCheckoutRequest,
     LaunchCutConfirmOut,
@@ -54,6 +56,8 @@ def launchcut_public_config(db: Database = Depends(get_db)) -> LaunchCutPublicCo
         price_usd_cents=pricing.price_usd_cents,
         price_inr_paise=pricing.price_inr_paise,
         default_currency=pricing.default_currency,
+        max_attachment_bytes=launchcut.max_attachment_bytes(),
+        max_attachment_files=settings.launchcut_max_attachment_files,
     )
 
 
@@ -70,6 +74,7 @@ def launchcut_checkout(
         product_url=payload.product_url.strip(),
         name=payload.name,
         currency=payload.currency,
+        notes=payload.notes,
     )
     return LaunchCutCheckoutOut(
         payment_id=session["paymentId"],
@@ -80,6 +85,21 @@ def launchcut_checkout(
         currency=session["currency"],
         list_price_paise=session["listPricePaise"],
     )
+
+
+@router.post(
+    "/launchcut/orders/{payment_id}/attachments",
+    response_model=LaunchCutAttachmentUploadOut,
+)
+def launchcut_upload_attachment(
+    payment_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Database = Depends(get_db),
+) -> LaunchCutAttachmentUploadOut:
+    enforce_rate_limit(request, key_prefix="launchcut_upload", limit=20, window_seconds=60)
+    result = launchcut.add_attachment(db, payment_id=payment_id, upload=file)
+    return LaunchCutAttachmentUploadOut(**result)
 
 
 @router.post("/launchcut/confirm", response_model=LaunchCutConfirmOut)

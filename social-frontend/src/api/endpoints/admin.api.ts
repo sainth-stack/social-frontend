@@ -8,6 +8,7 @@ import type {
   AdminUser,
   AdminUserListResponse,
   AdminWorkspace,
+  ContactAttachmentDownload,
   ContactList,
   ContactSubmission,
   CreateAdminUserPayload,
@@ -44,6 +45,13 @@ export const adminApi = {
 
   async updateContact(id: string, payload: Pick<ContactSubmission, "status">): Promise<ContactSubmission> {
     const { data } = await apiClient.patch<ContactSubmission>(`${base}/contacts/${encodeURIComponent(id)}`, payload);
+    return data;
+  },
+
+  async getContactAttachmentDownload(contactId: string, attachmentId: string): Promise<ContactAttachmentDownload> {
+    const { data } = await apiClient.get<ContactAttachmentDownload>(
+      `${base}/contacts/${encodeURIComponent(contactId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    );
     return data;
   },
 

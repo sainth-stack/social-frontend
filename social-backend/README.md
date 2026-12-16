@@ -334,6 +334,17 @@ Paths below use the default `/api/v1` prefix. Exact schemas and behavior are in
   empty/omit it. A nonempty value returns success without storing a contact.
   Returns HTTP 200 `{id: UUID, status: "received"}`. Stored contacts start as `new`.
 - `GET /api/v1/public/launchcut/ready` — `{ready: boolean}`; true when Razorpay keys are configured.
+- `GET /api/v1/public/launchcut/config` — prices, default currency and attachment limits
+  (`maxAttachmentBytes`, `maxAttachmentFiles`).
+- `POST /api/v1/public/launchcut/checkout` — JSON `{email, productUrl, name?, currency?, notes?}`
+  (`notes` max 2000 chars). Creates the order and returns `paymentId` + Razorpay order details.
+- `POST /api/v1/public/launchcut/orders/{paymentId}/attachments` — multipart field `file`, one file
+  per request (rate limit 20/60 seconds). Files go to private S3 (`launchcut/{contactId}/…`), never
+  public. Limits per order: `LAUNCHCUT_MAX_ATTACHMENT_MB` total (default 50) and
+  `LAUNCHCUT_MAX_ATTACHMENT_FILES` (default 10); executables are rejected (415). Unpaid orders accept
+  uploads for 24 hours. nginx must allow `client_max_body_size` ≥ 51M (already set in `deploy/nginx`).
+- `GET /api/v1/admin/contacts/{contactId}/attachments/{attachmentId}` — platform admin only; returns
+  `{url, filename}`, a 10-minute presigned download link.
 - `POST /api/v1/public/events` — unauthenticated; rate limit 120 requests/60 seconds.
   JSON: `{event: "page_view" | "signup_click" | "contact_click", path: "/", source?: "earnedvoice" | "launchcut"}`;
   `path` required; `source` defaults to `earnedvoice`. Unknown fields rejected. Returns HTTP 200

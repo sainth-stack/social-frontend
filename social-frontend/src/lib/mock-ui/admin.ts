@@ -114,6 +114,10 @@ const contacts: ContactSubmission[] = Array.from({ length: 28 }, (_, i) => ({
     ? "LaunchCut order — product URL: https://demo-product.example.test"
     : `Demo enquiry: ${["We would like a walkthrough of team approvals.", "Can you explain the Growth plan allowances?", "We are exploring a shared content calendar for our team."][i % 3]}`,
   productUrl: i % 7 === 0 ? "https://demo-product.example.test" : null,
+  notes: i % 7 === 0 ? "Demo notes: keep the tone friendly and show the dashboard first." : null,
+  attachments: i % 7 === 0
+    ? [{ id: `mock-demo-att-${i + 1}`, filename: "brand-guidelines.pdf", sizeBytes: 2_411_724, contentType: "application/pdf" }]
+    : [],
   paymentStatus: i % 7 === 0 ? ((["pending", "paid"] as const)[i % 2]) : null,
   paymentId: i % 7 === 0 ? `mock-demo-lc-pay-${i + 1}` : null,
   status: (["new", "in_progress", "resolved"] as const)[i % 3],
@@ -410,6 +414,9 @@ export function handleAdminMock(path: string, method: string, params: Record<str
     if (action === "plans") return clone(billingPlans());
     if (action === "payments") return clone(payments.filter((row) => row.workspaceId === workspaceId));
     return previewCoupon(body);
+  }
+  if (verb === "GET" && /^\/api\/v1\/admin\/contacts\/[^/]+\/attachments\/[^/]+$/.test(route)) {
+    throw new Error("Mock UI: attachment downloads are disabled.");
   }
   const match = route.match(/^\/api\/v1\/admin\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/);
   if (!match) return undefined;

@@ -153,7 +153,7 @@ def test_events_track_launchcut_source_separately(client, db, monkeypatch):
         json={"event": "page_view", "path": "/", "source": "launchcut"},
     )
     doc = db["marketing_daily"].find_one({"date": "2026-10-23"}, {"_id": 0})
-    assert doc["page_views"] == 0
+    assert doc.get("page_views", 0) == 0
     assert doc["sources"]["launchcut"]["page_views"] == 1
 
 
@@ -208,7 +208,8 @@ def test_admin_literal_search_pagination_and_status_updates(client, db, admin_he
     assert (body["total"], body["page"], body["pageSize"], body["totalPages"]) == (3, 1, 2, 2)
     assert [row["id"] for row in body["items"]] == [newest["id"], middle["id"]]
     assert set(body["items"][0]) == {
-        "id", "name", "email", "company", "message", "status", "createdAt", "updatedAt",
+        "id", "type", "name", "email", "company", "message", "productUrl", "notes", "attachments",
+        "paymentStatus", "paymentId", "status", "createdAt", "updatedAt",
     }
     second = client.get(f"{API}/admin/contacts?pageSize=2&page=2", headers=admin_headers).json()
     assert [row["id"] for row in second["items"]] == [oldest["id"]]
@@ -297,9 +298,18 @@ def test_marketing_analytics_utc_window_zero_fill_and_all_time_statuses(client, 
     assert body["daily"][0]["enquiries"] == 1
     assert body["daily"][-1]["pageViews"] == 7
     assert body["daily"][-1]["contacts"] == 2
-    assert all(row == {
-        "date": row["date"], "pageViews": 0, "signupClicks": 0, "contactClicks": 0, "contacts": 0,
-    } for row in body["daily"][1:-1])
+    assert all(_is_zero_day(row) for row in body["daily"][1:-1])
+
+
+def _is_zero(value) -> bool:
+    """True for 0 or any nested dict whose leaves are all 0 (per-property metrics)."""
+    if isinstance(value, dict):
+        return all(_is_zero(item) for item in value.values())
+    return value == 0
+
+
+def _is_zero_day(row: dict) -> bool:
+    return all(_is_zero(value) for key, value in row.items() if key != "date")
 
 
 def test_empty_marketing_analytics(client, admin_headers):
@@ -307,8 +317,8 @@ def test_empty_marketing_analytics(client, admin_headers):
     assert response.status_code == 200
     body = response.json()
     assert len(body["daily"]) == 30
-    assert all(value == 0 for key, value in body.items() if key != "daily")
-    assert all(all(value == 0 for key, value in row.items() if key != "date") for row in body["daily"])
+    assert all(_is_zero(value) for key, value in body.items() if key != "daily")
+    assert all(_is_zero_day(row) for row in body["daily"])
 
 
 def test_marketing_indexes(db):

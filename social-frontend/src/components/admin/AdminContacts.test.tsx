@@ -9,7 +9,8 @@ import AdminContacts from "./AdminContacts";
 const auth = vi.hoisted(() => ({ user: { id: "admin", isPlatformAdmin: true }, token: "session-a", stored: "session-a" }));
 vi.mock("@/store/hooks", () => ({ useAppSelector: (selector: (state: unknown) => unknown) => selector({ auth: { user: auth.user, accessToken: auth.token } }) }));
 vi.mock("@/lib/auth/session", () => ({ getStoredAccessToken: () => auth.stored }));
-vi.mock("@/api/endpoints/admin.api", () => ({ default: { listContacts: vi.fn(), updateContact: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/api/endpoints/admin.api", () => ({ default: { listContacts: vi.fn(), updateContact: vi.fn(), getContactAttachmentDownload: vi.fn() } }));
 
 const contact: ContactSubmission = {
   id: "contact-one", type: "enquiry", name: "Ada Lovelace", email: "ada@example.com", company: "Analytical Engines",
@@ -58,7 +59,7 @@ describe("AdminContacts", () => {
     expect(screen.getByRole("status", { name: "Loading enquiries" })).toBeTruthy();
     expect(await screen.findByRole("heading", { name: contact.name })).toBeTruthy();
     expect(screen.getByRole("link", { name: contact.email }).getAttribute("href")).toBe(`mailto:${contact.email}`);
-    expect(screen.getByText(contact.company!)).toBeTruthy();
+    expect(screen.getByText(new RegExp(contact.company!))).toBeTruthy();
     const disclosure = screen.getByText(`Read message from ${contact.name}`);
     expect(disclosure.closest("details")?.open).toBe(false);
     fireEvent.click(disclosure);
@@ -68,10 +69,34 @@ describe("AdminContacts", () => {
     expect(adminApi.listContacts).toHaveBeenCalledWith({ search: undefined, status: undefined, page: 1, pageSize: 20 }, expect.any(AbortSignal));
   });
 
+  it("shows LaunchCut customer notes and downloads attachments through a signed link", async () => {
+    const order: ContactSubmission = {
+      ...contact, id: "order-1", type: "launchcut", name: "Maker", company: null, productUrl: "https://app.example.com",
+      notes: "Show the dashboard first.", paymentStatus: "paid",
+      attachments: [{ id: "att-1", filename: "brand.pdf", sizeBytes: 2_411_724, contentType: "application/pdf" }],
+    };
+    vi.mocked(adminApi.listContacts).mockResolvedValue(list([order]));
+    vi.mocked(adminApi.getContactAttachmentDownload).mockResolvedValue({ url: "https://files.test/brand.pdf", filename: "brand.pdf" });
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+    try {
+      render(<AdminContacts />);
+      expect(await screen.findByText("Show the dashboard first.")).toBeTruthy();
+      expect(screen.getByText("Attachments (1)")).toBeTruthy();
+      expect(screen.getByText(/2\.3 MB/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Download brand.pdf" }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://files.test/brand.pdf"));
+      expect(adminApi.getContactAttachmentDownload).toHaveBeenCalledWith("order-1", "att-1");
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+    }
+  });
+
   it("shows a readable fallback when company is absent", async () => {
     vi.mocked(adminApi.listContacts).mockResolvedValue(list([{ ...contact, company: null }]));
     render(<AdminContacts />);
-    expect(await screen.findByText("No company provided")).toBeTruthy();
+    expect(await screen.findByText(/No company provided/)).toBeTruthy();
   });
 
   it("shows errors rather than empty success and retries the request", async () => {
@@ -101,8 +126,8 @@ describe("AdminContacts", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Next" }));
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), expect.any(AbortSignal)));
     const calls = vi.mocked(adminApi.listContacts).mock.calls.length;
-    fireEvent.change(screen.getByRole("textbox", { name: "Search enquiries" }), { target: { value: "agency" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Search enquiries" }), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search submissions" }), { target: { value: "agency" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search submissions" }), { target: { value: "Ada" } });
     expect(adminApi.listContacts).toHaveBeenCalledTimes(calls);
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenLastCalledWith({ search: "Ada", status: "new", page: 1, pageSize: 20 }, expect.any(AbortSignal)));
     expect(adminApi.listContacts).toHaveBeenCalledTimes(calls + 1);
@@ -112,10 +137,10 @@ describe("AdminContacts", () => {
     vi.mocked(adminApi.listContacts).mockResolvedValue(list([]));
     render(<AdminContacts />);
     await screen.findByText("No enquiries found");
-    fireEvent.change(screen.getByRole("textbox", { name: "Search enquiries" }), { target: { value: "missing" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search submissions" }), { target: { value: "missing" } });
     fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenLastCalledWith(expect.objectContaining({ search: undefined, page: 1 }), expect.any(AbortSignal)));
-    expect((screen.getByRole("textbox", { name: "Search enquiries" }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("textbox", { name: "Search submissions" }) as HTMLInputElement).value).toBe("");
   });
 
   it("ignores a late response immediately during the search debounce", async () => {
@@ -124,7 +149,7 @@ describe("AdminContacts", () => {
     render(<AdminContacts />);
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenCalledTimes(1));
     const signal = vi.mocked(adminApi.listContacts).mock.calls[0][1];
-    fireEvent.change(screen.getByRole("textbox", { name: "Search enquiries" }), { target: { value: "Grace" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search submissions" }), { target: { value: "Grace" } });
     expect(signal?.aborted).toBe(true);
     await act(async () => old.resolve(list()));
     expect(screen.queryByRole("heading", { name: contact.name })).toBeNull();
@@ -136,7 +161,7 @@ describe("AdminContacts", () => {
     await screen.findByRole("heading", { name: contact.name });
     await choose("Filter status", "New");
     await screen.findByRole("heading", { name: contact.name });
-    fireEvent.change(screen.getByRole("textbox", { name: "Search enquiries" }), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search submissions" }), { target: { value: "Ada" } });
     await screen.findByRole("heading", { name: contact.name });
     await choose(`Status for ${contact.name}`, "Resolved");
     expect(adminApi.updateContact).not.toHaveBeenCalled();
@@ -170,7 +195,7 @@ describe("AdminContacts", () => {
     await choose(`Status for ${contact.name}`, "Resolved");
     fireEvent.click(screen.getByRole("button", { name: `Save status for ${contact.name}` }));
     vi.mocked(adminApi.listContacts).mockReturnValueOnce(stale.promise).mockResolvedValue(list([{ ...contact, id: "grace", name: "Grace Hopper" }]));
-    fireEvent.change(screen.getByRole("textbox", { name: "Search enquiries" }), { target: { value: "Grace" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search submissions" }), { target: { value: "Grace" } });
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenCalledTimes(2));
     const signal = vi.mocked(adminApi.listContacts).mock.calls[1][1];
     await act(async () => mutation.resolve({ ...contact, status: "resolved" }));
@@ -261,7 +286,7 @@ describe("AdminContacts", () => {
     expect((refresh as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(refresh);
     expect(adminApi.listContacts).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByLabelText("Search enquiries"), { target: { value: "Grace" } });
+    fireEvent.change(screen.getByLabelText("Search submissions"), { target: { value: "Grace" } });
     await act(async () => mutation.resolve({ ...contact, status: "resolved" }));
     expect(screen.queryByText("Enquiry status saved.")).toBeNull();
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenLastCalledWith(expect.objectContaining({ search: "Grace" }), expect.any(AbortSignal)));
@@ -274,7 +299,7 @@ describe("AdminContacts", () => {
     await screen.findByRole("heading", { name: contact.name });
     await choose(`Status for ${contact.name}`, "Resolved");
     fireEvent.click(screen.getByRole("button", { name: `Save status for ${contact.name}` }));
-    fireEvent.change(screen.getByLabelText("Search enquiries"), { target: { value: "Grace" } });
+    fireEvent.change(screen.getByLabelText("Search submissions"), { target: { value: "Grace" } });
     await act(async () => reject(new Error("Offline")));
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -284,13 +309,13 @@ describe("AdminContacts", () => {
     const view = render(<AdminContacts />);
     await screen.findByRole("heading", { name: contact.name });
     vi.mocked(adminApi.listContacts).mockReturnValueOnce(stale.promise).mockResolvedValue(list([{ ...contact, name: "New session" }]));
-    fireEvent.change(screen.getByLabelText("Search enquiries"), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByLabelText("Search submissions"), { target: { value: "Ada" } });
     await waitFor(() => expect(adminApi.listContacts).toHaveBeenCalledTimes(2));
     const signal = vi.mocked(adminApi.listContacts).mock.calls[1][1];
     auth.token = "session-b"; auth.stored = "session-b";
     view.rerender(<AdminContacts />);
     expect(signal?.aborted).toBe(true);
-    expect((screen.getByLabelText("Search enquiries") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Search submissions") as HTMLInputElement).value).toBe("");
     await screen.findByRole("heading", { name: "New session" });
     await act(async () => stale.resolve(list()));
     expect(screen.queryByRole("heading", { name: contact.name })).toBeNull();

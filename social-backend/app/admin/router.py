@@ -27,10 +27,12 @@ from app.admin.schemas import (
 )
 from app.auth.deps import require_platform_admin
 from app.core.database import get_db
+from app.marketing import launchcut as marketing_launchcut
 from app.marketing import service as marketing_service
 from app.marketing.launchcut_pricing import admin_pricing_payload, reset_launchcut_pricing, upsert_launchcut_pricing
 from app.marketing.schemas import (
     ContactListOut,
+    LaunchCutAttachmentDownloadOut,
     ContactOut,
     ContactStatus,
     ContactStatusUpdate,
@@ -86,6 +88,22 @@ def update_admin_contact(
     db: Database = Depends(get_db),
 ) -> ContactOut:
     return marketing_service.update_contact_status(db, contact_id, payload.status)
+
+
+@router.get(
+    "/contacts/{contact_id}/attachments/{attachment_id}",
+    response_model=LaunchCutAttachmentDownloadOut,
+)
+def download_admin_contact_attachment(
+    contact_id: uuid.UUID,
+    attachment_id: str,
+    db: Database = Depends(get_db),
+) -> LaunchCutAttachmentDownloadOut:
+    return LaunchCutAttachmentDownloadOut(
+        **marketing_launchcut.attachment_download(
+            db, contact_id=str(contact_id), attachment_id=attachment_id
+        )
+    )
 
 
 @router.get("/marketing-analytics", response_model=MarketingAnalyticsOut)

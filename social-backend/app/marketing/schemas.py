@@ -71,7 +71,27 @@ class LaunchCutCheckoutRequest(BaseModel):
     product_url: str = Field(min_length=8, max_length=2048)
     name: str | None = Field(default=None, max_length=100)
     currency: LaunchCutCurrency | None = None
+    notes: str | None = Field(default=None, max_length=2000)
     website: str | None = Field(default=None, max_length=2048)
+
+
+class LaunchCutAttachmentOut(CamelOut):
+    id: str
+    filename: str
+    size_bytes: int
+    content_type: str | None = None
+    uploaded_at: datetime | None = None
+
+
+class LaunchCutAttachmentUploadOut(CamelOut):
+    attachment: LaunchCutAttachmentOut
+    total_bytes: int
+    file_count: int
+
+
+class LaunchCutAttachmentDownloadOut(CamelOut):
+    url: str
+    filename: str
 
 
 class LaunchCutCheckoutOut(CamelOut):
@@ -109,6 +129,8 @@ class LaunchCutPublicConfigOut(CamelOut):
     price_usd_cents: int
     price_inr_paise: int
     default_currency: LaunchCutCurrency
+    max_attachment_bytes: int
+    max_attachment_files: int
 
 
 class LaunchCutAdminPricingOut(CamelOut):
@@ -136,6 +158,8 @@ class ContactOut(CamelOut):
     company: str | None
     message: str
     product_url: str | None = None
+    notes: str | None = None
+    attachments: list[LaunchCutAttachmentOut] = Field(default_factory=list)
     payment_status: ContactPaymentStatus | None = None
     payment_id: str | None = None
     status: ContactStatus

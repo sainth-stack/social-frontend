@@ -58,9 +58,25 @@
         <label class="field">Product URL
           <input name="productUrl" id="order-product-url" type="url" inputmode="url" placeholder="https://your-product.example" required maxlength="2048">
         </label>
+        <label class="field">Notes (optional)
+          <textarea name="notes" id="order-notes" rows="4" maxlength="2000" placeholder="Tone, key features to show, audience, links to demo logins, anything we should know."></textarea>
+          <span class="hint"><span id="notes-count">0</span> / 2000</span>
+        </label>
+        <div class="field" id="attachments-field">
+          <span class="field-label" id="attachments-label">Attachments (optional)</span>
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="order-files" multiple aria-labelledby="attachments-label" aria-describedby="attachments-hint">
+            <p><strong>Choose files</strong> or drag them here</p>
+            <p class="hint" id="attachments-hint">Logos, screenshots, screen recordings, brand guidelines. Up to <span id="max-size">50 MB</span> in total, <span id="max-files">10</span> files.</p>
+          </div>
+          <ul class="file-list" id="file-list" aria-live="polite"></ul>
+          <p class="hint" id="file-total" hidden></p>
+          <p role="alert" id="file-error" hidden></p>
+        </div>
         <p hidden aria-hidden="true"><label>Leave empty<input name="website" tabindex="-1" autocomplete="off"></label></p>
         <p class="note">Secure payment via Razorpay. Your 48-hour delivery window starts when payment clears (weekend orders start Monday).</p>
         <p role="alert" id="order-error" hidden></p>
+        <div class="progress" id="upload-progress" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
         <div class="actions">
           <button type="submit" class="btn" id="order-pay">Pay $149</button>
           <a class="btn-ghost btn" href="index.html">Cancel</a>

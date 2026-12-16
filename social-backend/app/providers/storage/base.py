@@ -34,8 +34,9 @@ class ObjectStorageProvider(ABC):
         *,
         content_type: str | None = None,
         bucket: str | None = None,
+        public: bool = True,
     ) -> None:
-        """Upload raw bytes to the given key."""
+        """Upload raw bytes to the given key. Pass public=False for private customer files."""
 
     @abstractmethod
     def upload_fileobj(
@@ -79,5 +80,6 @@ class ObjectStorageProvider(ABC):
         *,
         bucket: str | None = None,
         expires_in: int = 3600,
+        download_filename: str | None = None,
     ) -> str:
         """Return a pre-signed URL that allows a client to GET an object."""

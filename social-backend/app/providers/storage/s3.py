@@ -64,6 +64,7 @@ class S3StorageProvider(ObjectStorageProvider):
         *,
         content_type: str | None = None,
         bucket: str | None = None,
+        public: bool = True,
     ) -> None:
         bucket_name = bucket or self._bucket
         full_key = self._full_key(key)
@@ -72,6 +73,9 @@ class S3StorageProvider(ObjectStorageProvider):
             extra["ContentType"] = content_type
         try:
             client = _client()
+            if not public:
+                client.put_object(Bucket=bucket_name, Key=full_key, Body=data, **extra)
+                return
             try:
                 client.put_object(
                     Bucket=bucket_name,
@@ -158,14 +162,19 @@ class S3StorageProvider(ObjectStorageProvider):
         *,
         bucket: str | None = None,
         expires_in: int = 3600,
+        download_filename: str | None = None,
     ) -> str:
         bucket_name = bucket or self._bucket
         full_key = self._full_key(key)
         safe_expires = max(1, min(int(expires_in), 604800))
+        params: dict = {"Bucket": bucket_name, "Key": full_key}
+        if download_filename:
+            safe_name = download_filename.replace('"', "").replace("\\", "")
+            params["ResponseContentDisposition"] = f'attachment; filename="{safe_name}"'
         try:
             return _client().generate_presigned_url(
                 "get_object",
-                Params={"Bucket": bucket_name, "Key": full_key},
+                Params=params,
                 ExpiresIn=safe_expires,
             )
         except (ClientError, BotoCoreError) as exc:

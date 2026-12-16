@@ -101,6 +101,17 @@ def _contact_out(doc: dict) -> ContactOut:
         "company": doc.get("company"),
         "message": doc["message"],
         "product_url": doc.get("product_url"),
+        "notes": doc.get("notes"),
+        "attachments": [
+            {
+                "id": item["id"],
+                "filename": item["filename"],
+                "size_bytes": int(item.get("size_bytes") or 0),
+                "content_type": item.get("content_type"),
+                "uploaded_at": item.get("uploaded_at"),
+            }
+            for item in doc.get("attachments") or []
+        ],
         "payment_status": doc.get("payment_status"),
         "payment_id": doc.get("payment_id"),
         "status": doc["status"],
@@ -134,7 +145,7 @@ def list_contacts(
         and_parts.append({
             "$or": [
                 {field: {"$regex": pattern, "$options": "i"}}
-                for field in ("name", "email", "company", "message", "product_url")
+                for field in ("name", "email", "company", "message", "product_url", "notes")
             ]
         })
     if not and_parts:

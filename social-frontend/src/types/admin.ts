@@ -197,6 +197,19 @@ export type MarketingAnalytics = {
 
 export type ContactSubmissionType = "enquiry" | "launchcut";
 
+export type ContactAttachment = {
+  id: string;
+  filename: string;
+  sizeBytes: number;
+  contentType?: string | null;
+  uploadedAt?: string | null;
+};
+
+export type ContactAttachmentDownload = {
+  url: string;
+  filename: string;
+};
+
 export type ContactSubmission = {
   id: string;
   type: ContactSubmissionType;
@@ -205,6 +218,8 @@ export type ContactSubmission = {
   company: string | null;
   message: string;
   productUrl?: string | null;
+  notes?: string | null;
+  attachments?: ContactAttachment[];
   paymentStatus?: "pending" | "paid" | null;
   paymentId?: string | null;
   status: "new" | "in_progress" | "resolved";

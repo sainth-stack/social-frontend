@@ -1,7 +1,7 @@
 # Brag Plan: LaunchCut
 
 ## What is this app?
-LaunchCut is a $149 service: send a link to the product you just shipped and, within 48 hours, get a 30-second launch video with voiceover, music and captions, plus post copy for X, LinkedIn and Product Hunt.
+LaunchCut is a $99 service: send a link to the product you just shipped and, within 48 hours, get a 30-second launch video with voiceover, music and captions, plus post copy for X, LinkedIn and Product Hunt.
 
 ## The angle
 The video is cut on the same four-beat timeline the page promises (Hook 0:00-0:04, Before 0:04-0:09, Your product 0:09-0:24, The ask 0:24-0:30). A playhead runs along the bottom of the frame on the page's own clip track, so the viewer watches the structure while living through it. The sample proves the offer: this is what your 30 seconds look like.
@@ -16,7 +16,7 @@ Huge condensed type on the page's cool paper: "Building got easy." then "Getting
 - The delivery: the deliverables from the price block arrive as a checklist: "A 30-second video, 1920 × 1080 MP4", "Voiceover, music and burned-in captions", "Post copy for X, LinkedIn and Product Hunt".
 
 ## Outro / punchline
-Wordmark LaunchCut with the mango cut-corner mark, "$149", "Paid once. One round of changes included." Hold.
+Wordmark LaunchCut with the mango cut-corner mark, "$99", "Paid once. One round of changes included." Hold.
 
 ## User flow worth showing
 Send link (type URL) → the cut assembles on the track (four clips) → deliverables arrive (checklist). This is the service's flow as the page describes it in "Link in, video out".
@@ -40,7 +40,7 @@ Deliberately over the 25s default: the product's promise is a 30-second video an
 - Strongest visual element: the 30-second clip track with ruler and playhead
 
 ## Share copy (draft)
-This is a 30-second launch video, cut on the same four beats we'd cut yours on. Send a link, get yours in 48 hours: $149.
+This is a 30-second launch video, cut on the same four beats we'd cut yours on. Send a link, get yours in 48 hours: $99.
 
 ## Audio direction
 - Role: warm bed under a voiceover, light interface accents
@@ -85,7 +85,7 @@ Audio intent: momentum. Audio-coupled idea: key ticks, card place on first and l
 Transition mood: slide → Scene 4
 
 ### Scene 4 — The ask — 6s (24.0-30.0)
-LaunchCut wordmark lands (beat-locked 24.23), "$149" and "Paid once. One round of changes included." Track complete, playhead reaches 0:30.
+LaunchCut wordmark lands (beat-locked 24.23), "$99" and "Paid once. One round of changes included." Track complete, playhead reaches 0:30.
 Audio intent: payoff. Audio-coupled idea: bell on logo.
 
 **Music mood for this video:** upbeat, warm

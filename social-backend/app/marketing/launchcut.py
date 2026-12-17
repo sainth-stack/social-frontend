@@ -15,6 +15,13 @@ from app.billing.service import PAYMENT_STATUS_PAID, PAYMENT_STATUS_PENDING, PAY
 from app.core.config import settings
 from app.core.mongo_utils import new_id, utcnow
 from app.email.service import email_service
+from app.marketing.launchcut_emails import (
+    EmailAttachment,
+    OrderEmailData,
+    build_admin_email,
+    build_customer_email,
+    parse_recipients,
+)
 from app.marketing.launchcut_pricing import resolve_checkout_amount
 from app.marketing.schemas import EventRequest
 from app.marketing import service as marketing_service
@@ -353,8 +360,10 @@ def fulfill_launchcut_payment(
         return {"status": "paid", "contactId": payment.get("contact_id")}
 
     now = utcnow()
-    db["billing_payments"].update_one(
-        {"id": payment_id},
+    # Atomic transition: if the confirm call and the Razorpay webhook race, only one wins and
+    # only the winner sends the emails.
+    claimed = db["billing_payments"].find_one_and_update(
+        {"id": payment_id, "status": {"$ne": PAYMENT_STATUS_PAID}},
         {
             "$set": {
                 "status": PAYMENT_STATUS_PAID,
@@ -365,6 +374,8 @@ def fulfill_launchcut_payment(
             }
         },
     )
+    if claimed is None:
+        return {"status": "paid", "contactId": payment.get("contact_id")}
 
     contact_id = payment.get("contact_id")
     contact = None
@@ -376,99 +387,103 @@ def fulfill_launchcut_payment(
         )
 
     if contact:
-        _send_launchcut_emails(contact, payment)
+        _send_launchcut_emails(
+            contact,
+            {**payment, "provider_payment_id": provider_payment_id,
+             "provider_order_id": provider_order_id or payment.get("provider_order_id")},
+            paid_at=now,
+        )
 
     logger.info("launchcut payment fulfilled payment_id=%s contact_id=%s", payment_id, contact_id)
     return {"status": "paid", "contactId": contact_id}
 
 
-def _send_launchcut_emails(contact: dict, payment: dict) -> None:
-    name = escape(contact.get("name") or "there")
-    email = contact.get("email") or payment.get("customer_email")
-    product_url = escape(contact.get("product_url") or payment.get("product_url") or "")
-    amount_minor = int(payment.get("amount_paise") or 0)
+def _launchcut_sender() -> str:
+    address = (settings.launchcut_from_email or settings.resend_from_email or "").strip()
+    if address.lower().endswith("@resend.dev"):
+        logger.warning(
+            "LaunchCut email is using the Resend test sender %s: it can only deliver to the Resend account "
+            "owner. Set LAUNCHCUT_FROM_EMAIL to an address on a verified domain.",
+            address,
+        )
+    return f"LaunchCut <{address}>" if "<" not in address else address
+
+
+def _send_launchcut_emails(contact: dict, payment: dict, *, paid_at=None) -> None:
+    """Send the customer confirmation and the internal new-order alert. Never raises."""
+    recipients = parse_recipients(settings.marketing_orders_email or settings.admin_email)
+    support = (settings.launchcut_support_email or (recipients[0] if recipients else "") or "").strip()
+    customer_email = (contact.get("email") or payment.get("customer_email") or "").strip()
     currency = (payment.get("currency") or "USD").upper()
-    amount_label = _format_money(amount_minor, currency)
-    notes = (contact.get("notes") or "").strip()
+    when = _as_aware(paid_at or payment.get("paid_at") or utcnow())
+    payment_id = str(payment.get("id") or "")
     attachments = contact.get("attachments") or []
 
-    customer_extra = ""
-    if notes:
-        customer_extra += (
-            '<p style="margin:0 0 8px;line-height:1.5"><strong>Your notes:</strong></p>'
-            f'<p style="margin:0 0 16px;line-height:1.5;white-space:pre-wrap">{escape(notes)}</p>'
-        )
-    if attachments:
-        names = "".join(f"<li>{escape(a['filename'])}</li>" for a in attachments)
-        customer_extra += (
-            f'<p style="margin:0 0 8px;line-height:1.5"><strong>Files received ({len(attachments)}):</strong></p>'
-            f'<ul style="margin:0 0 16px;padding-left:20px;line-height:1.5">{names}</ul>'
+    def build(*, signed: bool) -> OrderEmailData:
+        items: list[EmailAttachment] = []
+        storage = None
+        if signed and attachments:
+            try:
+                from app.providers.storage.factory import get_storage_provider
+
+                storage = get_storage_provider()
+            except Exception:  # noqa: BLE001 — never block fulfilment on email link generation
+                logger.exception("launchcut storage unavailable for email links contact_id=%s", contact.get("id"))
+        for a in attachments:
+            url = None
+            if storage is not None:
+                try:
+                    url = storage.presigned_get_url(a["key"], expires_in=604800, download_filename=a["filename"])
+                except Exception:  # noqa: BLE001
+                    logger.exception("launchcut attachment link failed contact_id=%s", contact.get("id"))
+            items.append(EmailAttachment(a["filename"], _format_bytes(int(a.get("size_bytes") or 0)), url))
+        return OrderEmailData(
+            name=(contact.get("name") or "").strip(),
+            email=customer_email,
+            product_url=contact.get("product_url") or payment.get("product_url") or "",
+            notes=(contact.get("notes") or "").strip(),
+            amount_label=_format_money(int(payment.get("amount_paise") or 0), currency),
+            currency=currency,
+            order_ref="LC-" + payment_id.replace("-", "")[:8].upper(),
+            payment_id=payment_id,
+            razorpay_payment_id=str(payment.get("provider_payment_id") or ""),
+            razorpay_order_id=str(payment.get("provider_order_id") or ""),
+            paid_at=when,
+            contact_id=str(contact.get("id") or ""),
+            attachments=items,
+            site_url=settings.launchcut_site_url,
+            support_email=support,
+            admin_url=f"{settings.frontend_url.rstrip('/')}/admin/contacts?type=launchcut",
+            attachment_links_note="Download links expire in 7 days. Files stay available from the admin page.",
         )
 
-    admin_extra = ""
-    if notes:
-        admin_extra += (
-            '<p style="margin:0 0 4px"><strong>Notes:</strong></p>'
-            f'<p style="margin:0 0 12px;white-space:pre-wrap">{escape(notes)}</p>'
-        )
-    if attachments:
-        links: list[str] = []
+    sender = _launchcut_sender()
+    if customer_email:
         try:
-            from app.providers.storage.factory import get_storage_provider
+            mail = build_customer_email(build(signed=False))
+            email_service.send_html_email(
+                to=customer_email,
+                subject=mail["subject"],
+                html=mail["html"],
+                text=mail["text"],
+                from_email=sender,
+                reply_to=support or None,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("launchcut customer email failed contact_id=%s", contact.get("id"))
 
-            storage = get_storage_provider()
-            for a in attachments:
-                url = storage.presigned_get_url(a["key"], expires_in=604800, download_filename=a["filename"])
-                links.append(
-                    f'<li><a href="{escape(url, quote=True)}">{escape(a["filename"])}</a> '
-                    f'({_format_bytes(int(a.get("size_bytes") or 0))})</li>'
-                )
-        except Exception:  # noqa: BLE001 — never block fulfilment on email link generation
-            logger.exception("launchcut attachment links failed contact_id=%s", contact.get("id"))
-            links = [f"<li>{escape(a['filename'])}</li>" for a in attachments]
-        admin_extra += (
-            f'<p style="margin:0 0 4px"><strong>Attachments ({len(attachments)}, links valid 7 days):</strong></p>'
-            f'<ul style="margin:0 0 12px;padding-left:20px">{"".join(links)}</ul>'
-        )
-
-    if email:
-        customer_html = f"""
-        <div style="font-family:Inter,system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1e293b">
-          <h2 style="margin:0 0 12px;font-size:20px">Thanks — your LaunchCut order is in</h2>
-          <p style="margin:0 0 16px;line-height:1.5">Hi {name},</p>
-          <p style="margin:0 0 16px;line-height:1.5">
-            We received your payment of <strong>{amount_label}</strong> for a 30-second launch video.
-            Your 48-hour window starts now (weekend orders start Monday).
-          </p>
-          <p style="margin:0 0 8px;line-height:1.5"><strong>Product URL:</strong></p>
-          <p style="margin:0 0 16px;line-height:1.5;word-break:break-all"><a href="{product_url}">{product_url}</a></p>
-          {customer_extra}
-          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5">
-            One round of changes is included. Reply to this email if you need anything else.
-          </p>
-        </div>
-        """
-        email_service.send_html_email(
-            to=email,
-            subject="LaunchCut order confirmed",
-            html=customer_html,
-        )
-
-    notify_to = (settings.marketing_orders_email or settings.admin_email or "").strip()
-    if notify_to:
-        admin_html = f"""
-        <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1e293b">
-          <h2 style="margin:0 0 12px;font-size:20px">New LaunchCut order</h2>
-          <p style="margin:0 0 8px"><strong>Customer:</strong> {name} &lt;{escape(email or "")}&gt;</p>
-          <p style="margin:0 0 8px"><strong>Amount:</strong> {amount_label} ({currency})</p>
-          <p style="margin:0 0 8px"><strong>Product URL:</strong> <a href="{product_url}">{product_url}</a></p>
-          <p style="margin:0 0 8px"><strong>Submission ID:</strong> {escape(str(contact.get("id") or ""))}</p>
-          <p style="margin:0 0 8px"><strong>Payment ID:</strong> {escape(str(payment.get("id") or ""))}</p>
-          {admin_extra}
-        </div>
-        """
-        email_service.send_html_email(
-            to=notify_to,
-            subject="LaunchCut: new paid order",
-            html=admin_html,
-        )
+    if recipients:
+        try:
+            mail = build_admin_email(build(signed=True))
+            email_service.send_html_email(
+                to=recipients,
+                subject=mail["subject"],
+                html=mail["html"],
+                text=mail["text"],
+                from_email=sender,
+                reply_to=customer_email or None,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("launchcut admin email failed contact_id=%s", contact.get("id"))
+    else:
+        logger.warning("launchcut order email skipped: MARKETING_ORDERS_EMAIL / ADMIN_EMAIL not set")

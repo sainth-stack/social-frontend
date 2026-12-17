@@ -331,12 +331,12 @@ function analytics(params: Record<string, string>): AdminAnalytics {
 }
 
 let launchCutPricing: LaunchCutPricing = {
-  priceUsdCents: 14900,
-  priceInrPaise: 1249000,
+  priceUsdCents: 9900,
+  priceInrPaise: 829900,
   defaultCurrency: "USD",
   isOverride: false,
-  envPriceUsdCents: 14900,
-  envPriceInrPaise: 1249000,
+  envPriceUsdCents: 9900,
+  envPriceInrPaise: 829900,
 };
 
 function marketingAnalytics(): MarketingAnalytics {
@@ -459,7 +459,7 @@ export function handleAdminMock(path: string, method: string, params: Record<str
     return clone(launchCutPricing);
   }
   if (!id && collection === "launchcut-pricing" && verb === "DELETE") {
-    launchCutPricing = { ...launchCutPricing, priceUsdCents: 14900, priceInrPaise: 1249000, defaultCurrency: "USD", isOverride: false };
+    launchCutPricing = { ...launchCutPricing, priceUsdCents: 9900, priceInrPaise: 829900, defaultCurrency: "USD", isOverride: false };
     return clone(launchCutPricing);
   }
   if (collection === "coupons" && id === "redemptions" && !action && verb === "GET") return arrayPage(redemptions.filter((row) => (!params.couponId || row.couponId === params.couponId) && (!params.workspaceId || row.workspaceId === params.workspaceId) && matches(params.search, row.couponCode, row.workspaceName, row.userEmail)), params);

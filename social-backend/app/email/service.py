@@ -18,6 +18,9 @@ class EmailService:
         to: Union[str, Sequence[str]],
         subject: str,
         html: str,
+        text: Optional[str] = None,
+        from_email: Optional[str] = None,
+        reply_to: Optional[str] = None,
     ) -> bool:
         if not settings.resend_api_key:
             logger.warning("RESEND_API_KEY is not configured; skipping email (%s)", subject)
@@ -31,14 +34,17 @@ class EmailService:
             import resend
 
             resend.api_key = settings.resend_api_key
-            resend.Emails.send(
-                {
-                    "from": settings.resend_from_email,
-                    "to": recipients,
-                    "subject": subject,
-                    "html": html,
-                }
-            )
+            payload: dict = {
+                "from": from_email or settings.resend_from_email,
+                "to": recipients,
+                "subject": subject,
+                "html": html,
+            }
+            if text:
+                payload["text"] = text
+            if reply_to:
+                payload["reply_to"] = reply_to
+            resend.Emails.send(payload)
             return True
         except Exception:
             logger.exception("Failed to send email: %s", subject)

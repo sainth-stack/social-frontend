@@ -235,12 +235,12 @@ class Settings(BaseSettings):
         default=99900, validation_alias="BILLING_GROWTH_MONTHLY_PAISE"
     )
 
-    # ── LaunchCut (one-time $149 USD via Razorpay + marketing_contacts) ───────
+    # ── LaunchCut (one-time $99 USD via Razorpay + marketing_contacts) ───────
     launchcut_price_usd_cents: int = Field(
-        default=14900, validation_alias="LAUNCHCUT_PRICE_USD_CENTS"
+        default=9900, validation_alias="LAUNCHCUT_PRICE_USD_CENTS"
     )
     launchcut_price_inr_paise: int = Field(
-        default=1249000, validation_alias="LAUNCHCUT_PRICE_INR_PAISE"
+        default=829900, validation_alias="LAUNCHCUT_PRICE_INR_PAISE"
     )
     launchcut_default_currency: str = Field(
         default="USD", validation_alias="LAUNCHCUT_DEFAULT_CURRENCY"
@@ -253,9 +253,18 @@ class Settings(BaseSettings):
     launchcut_max_attachment_files: int = Field(
         default=10, ge=1, le=50, validation_alias="LAUNCHCUT_MAX_ATTACHMENT_FILES"
     )
+    # Comma-separated list of internal recipients for "new paid order" emails.
     marketing_orders_email: Optional[str] = Field(
         default=None, validation_alias="MARKETING_ORDERS_EMAIL"
     )
+    # Customer-facing sender for LaunchCut mail, e.g. "orders@launch-cut.com". Must be on a domain
+    # verified in Resend; falls back to RESEND_FROM_EMAIL. Display name is added automatically.
+    launchcut_from_email: Optional[str] = Field(default=None, validation_alias="LAUNCHCUT_FROM_EMAIL")
+    # Reply-To on customer emails (a monitored inbox). Falls back to the first order-notification address.
+    launchcut_support_email: Optional[str] = Field(
+        default=None, validation_alias="LAUNCHCUT_SUPPORT_EMAIL"
+    )
+    launchcut_site_url: str = Field(default="https://launch-cut.com", validation_alias="LAUNCHCUT_SITE_URL")
 
     # ── Misc ──────────────────────────────────────────────────────────────────
     default_workspace_timezone: str = Field(

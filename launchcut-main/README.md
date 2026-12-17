@@ -1,6 +1,6 @@
 # LaunchCut
 
-A one-page offer site for a flat-fee service: send a link to the product you just shipped and, within 48 hours, get a 30-second launch video ($149). The page includes a sample video that was cut on the same four-beat timeline the page sells.
+A one-page offer site for a flat-fee service: send a link to the product you just shipped and, within 48 hours, get a 30-second launch video ($99). The page includes a sample video that was cut on the same four-beat timeline the page sells.
 
 **Engineers start with [HANDOFF.md](HANDOFF.md).** It covers the Razorpay integration, deployment and what "done" means.
 

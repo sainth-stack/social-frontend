@@ -258,32 +258,139 @@ def test_attachment_download_requires_admin(client, razorpay_provider, storage):
     assert response.status_code in (401, 403)
 
 
-def test_paid_order_email_includes_notes_and_attachment_links(client, db, razorpay_provider, storage, monkeypatch):
-    from app.email.service import email_service
+def _fulfil(db, order):
     from app.marketing import launchcut as launchcut_service
 
-    sent: list[dict] = []
-    monkeypatch.setattr(email_service, "send_html_email", lambda **kw: sent.append(kw) or True)
-    monkeypatch.setattr(settings, "marketing_orders_email", "orders@example.com")
-    order = _start_order(client, notes="Please <b>show</b> pricing")
-    _upload(client, order["paymentId"], name="deck.pdf", content_type="application/pdf")
-
-    launchcut_service.fulfill_launchcut_payment(
+    return launchcut_service.fulfill_launchcut_payment(
         db, payment_id=order["paymentId"], provider_payment_id="pay_test", provider_order_id=order["orderId"]
     )
 
-    admin_mail = next(mail for mail in sent if mail["to"] == "orders@example.com")
+
+def _capture_mail(monkeypatch):
+    from app.email.service import email_service
+
+    sent: list[dict] = []
+    monkeypatch.setattr(email_service, "send_html_email", lambda **kw: sent.append(kw) or True)
+    monkeypatch.setattr(settings, "marketing_orders_email", "atharva@example.com, sainath@example.com")
+    monkeypatch.setattr(settings, "launchcut_from_email", "orders@launch-cut.com")
+    monkeypatch.setattr(settings, "launchcut_support_email", "")
+    return sent
+
+
+def test_paid_order_email_includes_notes_and_attachment_links(client, db, razorpay_provider, storage, monkeypatch):
+    sent = _capture_mail(monkeypatch)
+    order = _start_order(client, notes="Please <b>show</b> pricing")
+    _upload(client, order["paymentId"], name="deck.pdf", content_type="application/pdf")
+
+    _fulfil(db, order)
+
+    admin_mail = next(mail for mail in sent if mail["to"] == ["atharva@example.com", "sainath@example.com"])
     assert "Please &lt;b&gt;show&lt;/b&gt; pricing" in admin_mail["html"]
+    assert "<b>show</b>" not in admin_mail["html"]
     assert "https://files.test/launchcut/" in admin_mail["html"]
     assert "deck.pdf" in admin_mail["html"]
+    assert "https://files.test/launchcut/" in admin_mail["text"]
     customer_mail = next(mail for mail in sent if mail["to"] == "maker@example.com")
     assert "deck.pdf" in customer_mail["html"]
     assert "https://files.test" not in customer_mail["html"]
+    assert "https://files.test" not in customer_mail["text"]
+
+
+def test_paid_order_sends_one_customer_and_one_team_email_with_headers(client, db, razorpay_provider, storage, monkeypatch):
+    sent = _capture_mail(monkeypatch)
+    order = _start_order(client, notes="hello")
+
+    _fulfil(db, order)
+
+    assert len(sent) == 2
+    customer = next(m for m in sent if m["to"] == "maker@example.com")
+    team = next(m for m in sent if isinstance(m["to"], list))
+    assert customer["from_email"] == team["from_email"] == "LaunchCut <orders@launch-cut.com>"
+    assert customer["reply_to"] == "atharva@example.com"  # falls back to first team address
+    assert team["reply_to"] == "maker@example.com"  # replying reaches the customer
+    for mail in sent:
+        assert mail["html"].lstrip().lower().startswith("<!doctype html")
+        assert mail["text"].strip()
+    assert customer["subject"].startswith("Order confirmed")
+    assert "$99" in customer["html"] or "₹" in customer["html"]
+    assert "pay_test" in customer["html"] and "pay_test" in team["html"]
+    assert "/admin/contacts?type=launchcut" in team["html"]
+
+
+def test_fulfilment_is_idempotent_and_never_double_emails(client, db, razorpay_provider, storage, monkeypatch):
+    sent = _capture_mail(monkeypatch)
+    order = _start_order(client)
+
+    _fulfil(db, order)
+    _fulfil(db, order)  # e.g. confirm call followed by the Razorpay webhook
+
+    assert len(sent) == 2
+
+
+def test_one_failing_email_does_not_block_the_other_or_fulfilment(client, db, razorpay_provider, storage, monkeypatch):
+    from app.email.service import email_service
+
+    delivered: list[dict] = []
+
+    def flaky(**kw):
+        if kw["to"] == "maker@example.com":
+            raise RuntimeError("resend down")
+        delivered.append(kw)
+        return True
+
+    monkeypatch.setattr(email_service, "send_html_email", flaky)
+    monkeypatch.setattr(settings, "marketing_orders_email", "atharva@example.com")
+    order = _start_order(client)
+
+    result = _fulfil(db, order)
+
+    assert result["status"] == "paid"
+    assert len(delivered) == 1 and delivered[0]["to"] == ["atharva@example.com"]
+
+
+def test_team_recipients_parse_and_weekend_deadline():
+    from datetime import datetime, timezone
+
+    from app.marketing.launchcut_emails import IST, delivery_deadline, parse_recipients
+
+    assert parse_recipients(" A@x.com; b@y.io ,a@x.com\nnot-an-email  <c@z.co> ") == ["A@x.com", "b@y.io", "c@z.co"]
+    assert parse_recipients(None) == [] and parse_recipients("") == []
+
+    wed = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)  # Wednesday
+    assert delivery_deadline(wed) == wed.astimezone(IST) + __import__("datetime").timedelta(hours=48)
+    sat = datetime(2026, 12, 19, 10, 0, tzinfo=timezone.utc)  # Saturday -> clock starts Monday 00:00 IST
+    due = delivery_deadline(sat)
+    assert (due.year, due.month, due.day, due.hour) == (2026, 12, 23, 0)
+
+
+def test_email_header_injection_and_html_escaping():
+    from datetime import datetime, timezone
+
+    from app.marketing.launchcut_emails import OrderEmailData, build_admin_email, build_customer_email
+
+    data = OrderEmailData(
+        name='Eve\r\nBcc: x@evil.test <script>alert(1)</script>',
+        email="eve@example.com",
+        product_url='javascript:alert(1)',
+        notes="<img src=x onerror=alert(1)>",
+        amount_label="$99",
+        currency="USD",
+        order_ref="LC-ABCD1234",
+        payment_id="p",
+        razorpay_payment_id="pay_1",
+        razorpay_order_id="order_1",
+        paid_at=datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc),
+        contact_id="c",
+    )
+    for mail in (build_admin_email(data), build_customer_email(data)):
+        assert "<script>" not in mail["html"] and "<img src=x" not in mail["html"]
+        assert 'href="javascript:' not in mail["html"]
+        assert "\n" not in mail["subject"] and "\r" not in mail["subject"]
 
 
 def test_admin_launchcut_pricing_override(client, db, admin_headers, monkeypatch, razorpay_provider):
-    monkeypatch.setattr(settings, "launchcut_price_usd_cents", 14900)
-    monkeypatch.setattr(settings, "launchcut_price_inr_paise", 1249000)
+    monkeypatch.setattr(settings, "launchcut_price_usd_cents", 9900)
+    monkeypatch.setattr(settings, "launchcut_price_inr_paise", 829900)
     put = client.put(
         f"{API}/admin/launchcut-pricing",
         json={"priceUsdCents": 9900, "priceInrPaise": 100, "defaultCurrency": "INR"},

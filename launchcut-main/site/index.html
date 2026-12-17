@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LaunchCut | 30-second launch videos for indie products</title>
-<meta name="description" content="Send a link to the product you just shipped. Within 48 hours you get a 30-second launch video with voiceover and captions, plus the post copy to share it. $149.">
+<meta name="description" content="Send a link to the product you just shipped. Within 48 hours you get a 30-second launch video with voiceover and captions, plus the post copy to share it. $99.">
 <!-- ponytail: noindex while the page is a preview; remove at launch -->
 <meta name="robots" content="noindex">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
@@ -195,20 +195,24 @@ h2 {
 
 .steps { list-style: none; margin: 40px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; position: relative; }
 .steps::before {
-  content: ""; position: absolute; left: calc(100% / 6); right: calc(100% / 6);
+  content: ""; position: absolute; left: 0; right: 0;
   top: 7px; height: 2px; background: var(--line);
 }
 .steps li { position: relative; padding-top: 32px; text-align: left; }
 .steps li::before {
-  content: ""; position: absolute; top: 0; left: 50%; width: 16px; height: 16px; border-radius: 50%;
-  margin-left: -8px; background: var(--paper); border: 3px solid var(--ink);
+  content: ""; position: absolute; top: 0; left: 0; width: 16px; height: 16px; border-radius: 50%;
+  margin-left: 0; background: var(--paper); border: 3px solid var(--ink); z-index: 1; box-sizing: border-box;
 }
 .steps li:last-child::before { background: var(--cta); border-color: var(--cta); }
 .steps .when { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .steps h3 { margin: 2px 0 8px; font-size: 1.5rem; font-stretch: 75%; font-weight: 800; line-height: 1.1; }
 .steps p { margin: 0; color: var(--ink-2); max-width: 36ch; }
 @media (min-width: 861px) {
-  .steps li > .when, .steps li > h3, .steps li > p { margin-inline: auto; text-align: left; max-width: 34ch; }
+  /* dot, connector and text all start at the column's left edge */
+  .steps::before { display: none; }
+  .steps li:not(:last-child)::after {
+    content: ""; position: absolute; top: 7px; left: 16px; right: -32px; height: 2px; background: var(--line);
+  }
 }
 
 .price {
@@ -301,7 +305,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
     <a href="#how">How it works</a>
     <a href="#pricing">Pricing</a>
     <a href="#faq">Questions</a>
-    <a class="btn btn-sm" href="checkout.html" data-order>Order a video for $149</a>
+    <a class="btn btn-sm" href="checkout.html" data-order>Order a video for $99</a>
   </nav>
 </header>
 
@@ -311,7 +315,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
       <div>
         <h1 id="hero-title">A 30-second launch video for the thing you just shipped.</h1>
         <p class="lede">Send a link. Within 48 hours you get a captioned video with voiceover, plus the post copy to share it on X, LinkedIn and Product Hunt.</p>
-        <a class="btn" href="checkout.html" data-order>Order a video for $149</a>
+        <a class="btn" href="checkout.html" data-order>Order a video for $99</a>
         <p class="note">One payment. One round of changes included.</p>
       </div>
       <figure class="frame" id="frame">
@@ -379,7 +383,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
     <section class="block" id="pricing" aria-labelledby="price-title">
       <h2 id="price-title">One video, one price</h2>
       <div class="price">
-        <div class="amount" id="price-amount">$149<small>USD or INR, paid once.<br>No subscription.</small></div>
+        <div class="amount" id="price-amount">$99<small>USD or INR, paid once.<br>No subscription.</small></div>
         <div class="price-body">
           <ul class="includes">
             <li>A 30-second video, 1920 × 1080 MP4</li>
@@ -389,7 +393,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
             <li>One round of changes</li>
             <li>Yours to use anywhere, including ads</li>
           </ul>
-          <a class="btn" href="checkout.html" data-order data-main>Order a video for $149</a>
+          <a class="btn" href="checkout.html" data-order data-main>Order a video for $99</a>
           <p class="note" id="order-note">You'll be asked for your product's URL at checkout.</p>
         </div>
       </div>
@@ -427,7 +431,7 @@ footer .wrap:has(#contact:not(:empty)) { justify-content: space-between; }
 
     <section class="final" aria-labelledby="final-title">
       <h2 id="final-title">Ship the video with the product.</h2>
-      <a class="btn" href="checkout.html" data-order>Order a video for $149</a>
+      <a class="btn" href="checkout.html" data-order>Order a video for $99</a>
       <p class="note">One payment. One round of changes included.</p>
     </section>
   </div>

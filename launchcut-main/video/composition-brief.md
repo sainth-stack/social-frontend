@@ -20,13 +20,13 @@ A 30-second launch video for LaunchCut that doubles as the service's first sampl
   - "A 30-second video, 1920 × 1080 MP4"
   - "Voiceover, music and burned-in captions"
   - "Post copy for X, LinkedIn and Product Hunt"
-  - "$149"
+  - "$99"
 - Fictional stand-ins: the typed URL is `your-product.example`; feed posts are generic, no names or handles.
 
 ## Creative Direction
 - Tone preset: app-store; direction: an edit suite cutting its own launch video
 - Hook: page headline pair, slammed in, held
-- Outro: wordmark + $149 + "Paid once. One round of changes included." (both on the page)
+- Outro: wordmark + $99 + "Paid once. One round of changes included." (both on the page)
 - Avoid: generic SaaS language, abstract filler, any claim not on the page (no customer counts, no speed claims beyond 48 hours)
 
 ## Visual Identity

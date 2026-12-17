@@ -2,7 +2,7 @@
 
 ## Goal
 
-A visitor clicks "Order a video for $149", pays **149 USD** through Razorpay, and enters their product's URL while paying. The owner sees each order, with its product URL and email, in Razorpay. The site is live on a public domain.
+A visitor clicks "Order a video for $99", pays **99 USD** through Razorpay, and enters their product's URL while paying. The owner sees each order, with its product URL and email, in Razorpay. The site is live on a public domain.
 
 This is a 14-day paid test. Keep it simple: no accounts, database or custom backend unless Option B below is chosen.
 
@@ -26,7 +26,7 @@ There's no backend. Razorpay hosts the checkout. This takes about an hour once t
 1. **Account:** In the owner's Razorpay account, turn on **international payments**. They're off by default, need documents, and take a few business days, so start this first. Without it, Razorpay can't charge USD or take foreign cards.
 2. **Payment Page** (Payment Pages, then Create):
    - Title: "30-second launch video". Description: the six items listed under the page's pricing section.
-   - Price field: **149**, currency **USD**. A page supports one currency.
+   - Price field: **99**, currency **USD**. A page supports one currency.
    - Add a required input field (Single Line Text) named **"Product URL"**.
    - Keep the customer email and phone fields required.
    - Success message: "Thanks! Your 48 hours start now. Orders placed on a Saturday or Sunday start on Monday. We'll email you if we need anything." This wording matches the page's FAQ.
@@ -37,7 +37,7 @@ There's no backend. Razorpay hosts the checkout. This takes about an hour once t
 
 Use this only if the owner wants the payment pop-up on the site instead of a redirect. It needs a small server (for example, serverless functions on the same host):
 
-- `POST /api/order`: creates a Razorpay Order (`amount: 14900`, `currency: "USD"`, product URL in `notes`) using the key secret. Returns `order_id`.
+- `POST /api/order`: creates a Razorpay Order (`amount: 9900`, `currency: "USD"`, product URL in `notes`) using the key secret. Returns `order_id`.
 - On the page: Razorpay Checkout.js opens with that `order_id` and the **key id only**.
 - `POST /api/verify`: checks `razorpay_signature` = HMAC-SHA256(`order_id|payment_id`, key secret) before showing success.
 - Webhook `payment.captured`: verify `X-Razorpay-Signature`. This is the source of truth for fulfilment.
@@ -79,8 +79,8 @@ Check the current list in the Razorpay dashboard during activation. Build each p
 
 Test in **Razorpay test mode first**, then repeat one real payment in live mode and refund it.
 
-- [ ] The preview banner is gone. Every "Order a video for $149" button opens the Razorpay Payment Page.
-- [ ] Checkout shows 149 USD and won't submit without "Product URL".
+- [ ] The preview banner is gone. Every "Order a video for $99" button opens the Razorpay Payment Page.
+- [ ] Checkout shows 99 USD and won't submit without "Product URL".
 - [ ] A successful payment shows the success message, and the owner receives the notification with the product URL and buyer email.
 - [ ] A failed or cancelled payment leaves no order.
 - [ ] The footer shows the support email and links to all five policy pages.

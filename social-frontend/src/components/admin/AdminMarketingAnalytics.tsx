@@ -291,13 +291,20 @@ function SubmissionsTable({ loading, rows, property }: { loading: boolean; rows:
   );
 }
 
+function notesAndFilesLabel(row: ContactSubmission): string {
+  if (row.type !== "launchcut") return "—";
+  const files = row.attachments?.length ?? 0;
+  const parts = [row.notes ? "Notes" : null, files ? `${files} ${files === 1 ? "file" : "files"}` : null].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
 function SubmissionsTableBody({ rows, showProduct }: { rows: ContactSubmission[]; showProduct: boolean }) {
   return (
     <div className="overflow-x-auto rounded-lg md:border">
       <table className="w-full text-left text-sm">
         <thead className="bg-muted/50">
           <tr>
-            {["Name", "Email", ...(showProduct ? ["Product URL"] : []), "Type", "Payment", "Status", "Received"].map((label) => (
+            {["Name", "Email", ...(showProduct ? ["Product URL", "Notes / files"] : []), "Type", "Payment", "Status", "Received"].map((label) => (
               <th key={label} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>
             ))}
           </tr>
@@ -308,6 +315,7 @@ function SubmissionsTableBody({ rows, showProduct }: { rows: ContactSubmission[]
               <td className="px-4 py-3 font-medium">{row.name}</td>
               <td className="px-4 py-3 break-all">{row.email}</td>
               {showProduct ? <td className="max-w-[200px] truncate px-4 py-3" title={row.productUrl ?? ""}>{row.productUrl || "—"}</td> : null}
+              {showProduct ? <td className="whitespace-nowrap px-4 py-3">{notesAndFilesLabel(row)}</td> : null}
               <td className="px-4 py-3">{row.type === "launchcut" ? "LaunchCut" : "Enquiry"}</td>
               <td className="px-4 py-3">{row.type === "launchcut" ? (row.paymentStatus ?? "—") : "—"}</td>
               <td className="px-4 py-3">{row.status.replace("_", " ")}</td>

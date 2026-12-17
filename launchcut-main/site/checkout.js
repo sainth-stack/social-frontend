@@ -90,6 +90,7 @@ function setCheckoutEnabled(enabled) {
   checkoutLive = enabled;
   document.documentElement.classList.toggle("is-preview", !enabled);
   if (orderForm) orderForm.hidden = !enabled;
+  if (orderPay) orderPay.disabled = !enabled;
   if (orderUnavailable) orderUnavailable.hidden = enabled;
   if (previewBanner && !enabled) {
     previewBanner.textContent = API_V1
@@ -341,7 +342,7 @@ orderForm?.addEventListener("submit", async (event) => {
       description: "30-second launch video",
       order_id: checkout.orderId,
       prefill: { email: values.email, name: values.name },
-      notes: { productUrl: values.productUrl },
+      remember_customer: false,      notes: { productUrl: values.productUrl },
       handler(response) {
         orderPay.textContent = "Confirming payment…";
         fetch(API_V1 + "/public/launchcut/confirm", {

@@ -279,3 +279,96 @@ export type UpdateLaunchCutPricingPayload = {
   priceInrPaise?: number;
   defaultCurrency?: "USD" | "INR";
 };
+
+
+/* ── LaunchCut workspace (admin) ─────────────────────────────────────────── */
+
+export type LaunchCutMoney = {
+  currency: string;
+  /** Minor units (cents / paise). */
+  paidMinor: number;
+  orders: number;
+  averageMinor: number;
+};
+
+export type LaunchCutOverview = {
+  generatedAt: string;
+  revenueAllTime: LaunchCutMoney[];
+  revenue30d: LaunchCutMoney[];
+  paidAllTime: number;
+  paid30d: number;
+  checkoutsAllTime: number;
+  checkouts30d: number;
+  pendingCheckouts: number;
+  abandonedCheckouts: number;
+  failedPayments: number;
+  /** 0–1 */
+  conversion30d: number;
+  conversionAllTime: number;
+  pipeline: { new: number; inProgress: number; resolved: number };
+  attention: { overdue: number; dueSoon: number; notStarted: number };
+  files: { ordersWithFiles: number; ordersWithNotes: number; totalFiles: number; totalBytes: number };
+  funnel30d: { pageViews: number; checkoutClicks: number; checkoutsStarted: number; paid: number };
+  daily: {
+    date: string;
+    pageViews: number;
+    checkouts: number;
+    paid: number;
+    revenueUsdMinor: number;
+    revenueInrMinor: number;
+  }[];
+};
+
+export type LaunchCutPayment = {
+  id: string;
+  status: "created" | "pending" | "paid" | "failed" | string;
+  amountMinor: number;
+  listPriceMinor: number;
+  discountMinor: number;
+  currency: string;
+  couponCode?: string | null;
+  providerOrderId?: string | null;
+  providerPaymentId?: string | null;
+  createdAt?: string | null;
+  paidAt?: string | null;
+};
+
+export type LaunchCutOrder = {
+  id: string;
+  orderRef: string;
+  name: string;
+  email: string;
+  productUrl?: string | null;
+  notes?: string | null;
+  attachments: ContactAttachment[];
+  attachmentBytes: number;
+  status: ContactSubmission["status"];
+  paymentStatus: string;
+  payment?: LaunchCutPayment | null;
+  dueAt?: string | null;
+  overdue: boolean;
+  dueSoon: boolean;
+  abandoned: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type LaunchCutOrderList = {
+  items: LaunchCutOrder[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+export type LaunchCutPaymentFilter = "all" | "paid" | "pending" | "failed";
+export type LaunchCutAttentionFilter = "overdue" | "due_soon" | "not_started";
+
+export type LaunchCutOrderQuery = {
+  search?: string;
+  payment?: LaunchCutPaymentFilter;
+  status?: ContactSubmission["status"];
+  attention?: LaunchCutAttentionFilter;
+  page?: number;
+  pageSize?: number;
+};

@@ -31,6 +31,7 @@ const LABELS: Record<string, string> = {
   workspaces: "Workspaces",
   "ai-usage": "AI Usage & Costs",
   contacts: "Enquiries",
+  launchcut: "LaunchCut",
   coupons: "Coupons",
   pricing: "Pricing",
   overview: "Overview",

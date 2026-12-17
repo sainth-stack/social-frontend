@@ -52,6 +52,11 @@ class OrderEmailData:
     attachment_links_note: str = ""
 
 
+def order_ref(payment_id: str) -> str:
+    """Short, human-friendly order reference shown to the customer and in the admin."""
+    return "LC-" + str(payment_id).replace("-", "")[:8].upper()
+
+
 def parse_recipients(raw: str | None) -> list[str]:
     """Split a comma / semicolon / whitespace separated list into unique, plausible addresses."""
     seen: dict[str, str] = {}

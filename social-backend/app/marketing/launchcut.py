@@ -20,6 +20,7 @@ from app.marketing.launchcut_emails import (
     OrderEmailData,
     build_admin_email,
     build_customer_email,
+    order_ref,
     parse_recipients,
 )
 from app.marketing.launchcut_pricing import resolve_checkout_amount
@@ -444,7 +445,7 @@ def _send_launchcut_emails(contact: dict, payment: dict, *, paid_at=None) -> Non
             notes=(contact.get("notes") or "").strip(),
             amount_label=_format_money(int(payment.get("amount_paise") or 0), currency),
             currency=currency,
-            order_ref="LC-" + payment_id.replace("-", "")[:8].upper(),
+            order_ref=order_ref(payment_id),
             payment_id=payment_id,
             razorpay_payment_id=str(payment.get("provider_payment_id") or ""),
             razorpay_order_id=str(payment.get("provider_order_id") or ""),

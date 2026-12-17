@@ -439,3 +439,129 @@ def test_admin_can_filter_launchcut_only(client, db, razorpay_provider, admin_he
     assert len(items) == 1
     assert items[0]["type"] == "launchcut"
     assert items[0]["productUrl"] == "https://ship.example.com"
+
+# ── Admin LaunchCut workspace ────────────────────────────────────────────────
+
+
+def _seed_workspace(client, db, storage):
+    """Paid USD order (late, with notes+file), paid INR order (on time), fresh pending, abandoned pending."""
+    from datetime import timedelta
+
+    from app.core.mongo_utils import utcnow
+
+    late = _start_order(client, notes="Show the dashboard first", email="late@example.com", name="Late Buyer")
+    _upload(client, late["paymentId"], name="brand.pdf", data=b"p" * 4096, content_type="application/pdf")
+    ontime = _start_order(client, email="ontime@example.com", name="On Time", currency="INR")
+    fresh = _start_order(client, email="fresh@example.com")
+    stale = _start_order(client, email="stale@example.com")
+    now = utcnow()
+    db["billing_payments"].update_one(
+        {"id": late["paymentId"]},
+        {"$set": {"status": "paid", "paid_at": now - timedelta(days=5), "provider_payment_id": "pay_LATE1", "created_at": now - timedelta(days=5)}},
+    )
+    db["marketing_contacts"].update_one({"id": late["contactId"]}, {"$set": {"payment_status": "paid"}})
+    db["billing_payments"].update_one(
+        {"id": ontime["paymentId"]},
+        {"$set": {"status": "paid", "paid_at": now, "provider_payment_id": "pay_ONTIME1"}},
+    )
+    db["marketing_contacts"].update_one(
+        {"id": ontime["contactId"]}, {"$set": {"payment_status": "paid", "status": "in_progress"}}
+    )
+    old = now - timedelta(days=2)
+    db["billing_payments"].update_one({"id": stale["paymentId"]}, {"$set": {"created_at": old}})
+    db["marketing_contacts"].update_one({"id": stale["contactId"]}, {"$set": {"created_at": old}})
+    return {"late": late, "ontime": ontime, "fresh": fresh, "stale": stale}
+
+
+def test_admin_launchcut_overview_kpis(client, db, razorpay_provider, storage, admin_headers):
+    _seed_workspace(client, db, storage)
+
+    response = client.get(f"{API}/admin/launchcut/overview", headers=admin_headers)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    revenue = {row["currency"]: row for row in body["revenueAllTime"]}
+    assert revenue["USD"]["orders"] == 1 and revenue["USD"]["paidMinor"] == 9900 and revenue["USD"]["averageMinor"] == 9900
+    assert revenue["INR"]["orders"] == 1 and revenue["INR"]["paidMinor"] == 829900
+    assert [row["currency"] for row in body["revenue30d"]] == ["USD", "INR"]  # USD first
+    assert body["paidAllTime"] == 2 and body["paid30d"] == 2
+    assert body["checkoutsAllTime"] == 4
+    assert body["pendingCheckouts"] == 2 and body["abandonedCheckouts"] == 1
+    assert body["conversion30d"] == 0.5
+    assert body["pipeline"] == {"new": 1, "inProgress": 1, "resolved": 0}
+    assert body["attention"] == {"overdue": 1, "dueSoon": 0, "notStarted": 1}
+    assert body["files"]["ordersWithFiles"] == 1 and body["files"]["totalFiles"] == 1
+    assert body["files"]["totalBytes"] == 4096 and body["files"]["ordersWithNotes"] == 1
+    assert len(body["daily"]) == 30
+    assert sum(day["paid"] for day in body["daily"]) == 2
+    assert body["funnel30d"]["checkoutsStarted"] == 4 and body["funnel30d"]["paid"] == 2
+    assert body["funnel30d"]["checkoutClicks"] == 4  # one server-side click per checkout start
+
+
+def test_admin_launchcut_overview_empty_is_safe(client, db, admin_headers):
+    body = client.get(f"{API}/admin/launchcut/overview", headers=admin_headers).json()
+    assert body["revenueAllTime"] == [] and body["paidAllTime"] == 0
+    assert body["conversion30d"] == 0 and body["conversionAllTime"] == 0
+    assert len(body["daily"]) == 30
+
+
+def test_admin_launchcut_orders_join_payment_and_files(client, db, razorpay_provider, storage, admin_headers):
+    seeded = _seed_workspace(client, db, storage)
+
+    body = client.get(f"{API}/admin/launchcut/orders", headers=admin_headers).json()
+
+    assert body["total"] == 4
+    by_email = {row["email"]: row for row in body["items"]}
+    late = by_email["late@example.com"]
+    assert late["orderRef"].startswith("LC-") and late["orderRef"] == "LC-" + seeded["late"]["paymentId"].replace("-", "")[:8].upper()
+    assert late["notes"] == "Show the dashboard first"
+    assert [(a["filename"], a["sizeBytes"]) for a in late["attachments"]] == [("brand.pdf", 4096)]
+    assert late["attachmentBytes"] == 4096
+    assert "key" not in late["attachments"][0]
+    assert late["payment"]["status"] == "paid" and late["payment"]["amountMinor"] == 9900
+    assert late["payment"]["currency"] == "USD" and late["payment"]["providerPaymentId"] == "pay_LATE1"
+    assert late["overdue"] is True and late["dueAt"] is not None
+    ontime = by_email["ontime@example.com"]
+    assert ontime["payment"]["currency"] == "INR" and ontime["overdue"] is False and ontime["status"] == "in_progress"
+    assert by_email["stale@example.com"]["abandoned"] is True
+    assert by_email["fresh@example.com"]["abandoned"] is False
+    assert by_email["fresh@example.com"]["payment"]["status"] == "pending"
+    assert by_email["fresh@example.com"]["dueAt"] is None
+
+
+def test_admin_launchcut_orders_filters_and_search(client, db, razorpay_provider, storage, admin_headers):
+    seeded = _seed_workspace(client, db, storage)
+
+    def emails(**params):
+        data = client.get(f"{API}/admin/launchcut/orders", params=params, headers=admin_headers).json()
+        return sorted(row["email"] for row in data["items"])
+
+    assert emails(payment="paid") == ["late@example.com", "ontime@example.com"]
+    assert emails(payment="pending") == ["fresh@example.com", "stale@example.com"]
+    assert emails(status="in_progress") == ["ontime@example.com"]
+    assert emails(attention="overdue") == ["late@example.com"]
+    assert emails(attention="not_started") == ["late@example.com"]
+    assert emails(search="brand.pdf") == ["late@example.com"]  # attachment filename
+    assert emails(search="dashboard first") == ["late@example.com"]  # notes
+    assert emails(search="pay_ONTIME1") == ["ontime@example.com"]  # Razorpay payment id
+    ref = "LC-" + seeded["fresh"]["paymentId"].replace("-", "")[:8].upper()
+    assert emails(search=ref) == ["fresh@example.com"]  # order reference
+    assert emails(search="nobody-here") == []
+    paged = client.get(f"{API}/admin/launchcut/orders", params={"pageSize": 2, "page": 2}, headers=admin_headers).json()
+    assert paged["total"] == 4 and paged["totalPages"] == 2 and len(paged["items"]) == 2
+
+
+def test_admin_launchcut_failed_payments_are_separate(client, db, razorpay_provider, storage, admin_headers):
+    order = _start_order(client, email="failed@example.com")
+    db["billing_payments"].update_one({"id": order["paymentId"]}, {"$set": {"status": "failed"}})
+    emails = lambda payment: [  # noqa: E731
+        r["email"] for r in client.get(f"{API}/admin/launchcut/orders", params={"payment": payment}, headers=admin_headers).json()["items"]
+    ]
+    assert emails("failed") == ["failed@example.com"]
+    assert emails("pending") == []
+    assert client.get(f"{API}/admin/launchcut/overview", headers=admin_headers).json()["failedPayments"] == 1
+
+
+def test_admin_launchcut_endpoints_require_platform_admin(client, db, razorpay_provider):
+    assert client.get(f"{API}/admin/launchcut/overview").status_code in (401, 403)
+    assert client.get(f"{API}/admin/launchcut/orders").status_code in (401, 403)

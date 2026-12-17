@@ -28,6 +28,7 @@ from app.admin.schemas import (
 from app.auth.deps import require_platform_admin
 from app.core.database import get_db
 from app.marketing import launchcut as marketing_launchcut
+from app.marketing import launchcut_admin as marketing_launchcut_admin
 from app.marketing import service as marketing_service
 from app.marketing.launchcut_pricing import admin_pricing_payload, reset_launchcut_pricing, upsert_launchcut_pricing
 from app.marketing.schemas import (
@@ -39,6 +40,10 @@ from app.marketing.schemas import (
     ContactType,
     LaunchCutAdminPricingOut,
     LaunchCutAdminPricingUpdate,
+    LaunchCutAttentionFilter,
+    LaunchCutOrderListOut,
+    LaunchCutOverviewOut,
+    LaunchCutPaymentFilter,
     MarketingAnalyticsOut,
 )
 from app.plans import service as plans_service
@@ -103,6 +108,32 @@ def download_admin_contact_attachment(
         **marketing_launchcut.attachment_download(
             db, contact_id=str(contact_id), attachment_id=attachment_id
         )
+    )
+
+
+@router.get("/launchcut/overview", response_model=LaunchCutOverviewOut)
+def get_launchcut_overview(db: Database = Depends(get_db)) -> LaunchCutOverviewOut:
+    return marketing_launchcut_admin.launchcut_overview(db)
+
+
+@router.get("/launchcut/orders", response_model=LaunchCutOrderListOut)
+def list_launchcut_orders(
+    search: str | None = Query(default=None, max_length=200),
+    payment: LaunchCutPaymentFilter = Query(default="all"),
+    status: ContactStatus | None = Query(default=None),
+    attention: LaunchCutAttentionFilter | None = Query(default=None),
+    page: int = Query(default=1, ge=1, le=1_000_000),
+    pageSize: int = Query(default=20, ge=1, le=100),  # noqa: N803 — mirrors FE query param casing
+    db: Database = Depends(get_db),
+) -> LaunchCutOrderListOut:
+    return marketing_launchcut_admin.list_launchcut_orders(
+        db,
+        search=search,
+        payment=payment,
+        status_filter=status,
+        attention=attention,
+        page=page,
+        page_size=pageSize,
     )
 
 

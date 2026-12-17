@@ -13,6 +13,9 @@ import type {
   ContactSubmission,
   CreateAdminUserPayload,
   MarketingAnalytics,
+  LaunchCutOrderList,
+  LaunchCutOrderQuery,
+  LaunchCutOverview,
   LaunchCutPricing,
   PricingPlan,
   UpdateLaunchCutPricingPayload,
@@ -52,6 +55,16 @@ export const adminApi = {
     const { data } = await apiClient.get<ContactAttachmentDownload>(
       `${base}/contacts/${encodeURIComponent(contactId)}/attachments/${encodeURIComponent(attachmentId)}`,
     );
+    return data;
+  },
+
+  async getLaunchCutOverview(signal?: AbortSignal): Promise<LaunchCutOverview> {
+    const { data } = await apiClient.get<LaunchCutOverview>(`${base}/launchcut/overview`, { signal });
+    return data;
+  },
+
+  async listLaunchCutOrders(params: LaunchCutOrderQuery = {}, signal?: AbortSignal): Promise<LaunchCutOrderList> {
+    const { data } = await apiClient.get<LaunchCutOrderList>(`${base}/launchcut/orders`, { params, signal });
     return data;
   },
 

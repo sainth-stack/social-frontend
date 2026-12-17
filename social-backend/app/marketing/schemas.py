@@ -222,3 +222,112 @@ class MarketingAnalyticsOut(CamelOut):
         default_factory=MarketingStatusCountsOut, alias="launchcutStatus"
     )
     daily: list[MarketingDailyOut]
+
+# ── Admin: LaunchCut workspace (overview + orders) ─────────────────────────────
+
+LaunchCutPaymentFilter = Literal["all", "paid", "pending", "failed"]
+LaunchCutAttentionFilter = Literal["overdue", "due_soon", "not_started"]
+
+
+class LaunchCutMoneyOut(CamelOut):
+    currency: str
+    paid_minor: int
+    orders: int
+    average_minor: int
+
+
+class LaunchCutPipelineOut(CamelOut):
+    new: int = 0
+    in_progress: int = 0
+    resolved: int = 0
+
+
+class LaunchCutAttentionOut(CamelOut):
+    overdue: int = 0
+    due_soon: int = 0
+    not_started: int = 0
+
+
+class LaunchCutFilesOut(CamelOut):
+    orders_with_files: int = 0
+    orders_with_notes: int = 0
+    total_files: int = 0
+    total_bytes: int = 0
+
+
+class LaunchCutFunnelOut(CamelOut):
+    page_views: int = 0
+    checkout_clicks: int = 0
+    checkouts_started: int = 0
+    paid: int = 0
+
+
+class LaunchCutDailyOut(CamelOut):
+    date: date
+    page_views: int = 0
+    checkouts: int = 0
+    paid: int = 0
+    revenue_usd_minor: int = 0
+    revenue_inr_minor: int = 0
+
+
+class LaunchCutOverviewOut(CamelOut):
+    generated_at: datetime
+    revenue_all_time: list[LaunchCutMoneyOut]
+    revenue_30d: list[LaunchCutMoneyOut] = Field(alias="revenue30d")
+    paid_all_time: int
+    paid_30d: int = Field(alias="paid30d")
+    checkouts_all_time: int
+    checkouts_30d: int = Field(alias="checkouts30d")
+    pending_checkouts: int
+    abandoned_checkouts: int
+    failed_payments: int
+    conversion_30d: float = Field(alias="conversion30d")
+    conversion_all_time: float
+    pipeline: LaunchCutPipelineOut
+    attention: LaunchCutAttentionOut
+    files: LaunchCutFilesOut
+    funnel_30d: LaunchCutFunnelOut = Field(alias="funnel30d")
+    daily: list[LaunchCutDailyOut]
+
+
+class LaunchCutPaymentOut(CamelOut):
+    id: str
+    status: str
+    amount_minor: int
+    list_price_minor: int
+    discount_minor: int = 0
+    currency: str
+    coupon_code: str | None = None
+    provider_order_id: str | None = None
+    provider_payment_id: str | None = None
+    created_at: datetime | None = None
+    paid_at: datetime | None = None
+
+
+class LaunchCutOrderOut(CamelOut):
+    id: str
+    order_ref: str
+    name: str
+    email: str
+    product_url: str | None = None
+    notes: str | None = None
+    attachments: list[LaunchCutAttachmentOut] = Field(default_factory=list)
+    attachment_bytes: int = 0
+    status: ContactStatus
+    payment_status: str
+    payment: LaunchCutPaymentOut | None = None
+    due_at: datetime | None = None
+    overdue: bool = False
+    due_soon: bool = False
+    abandoned: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class LaunchCutOrderListOut(CamelOut):
+    items: list[LaunchCutOrderOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

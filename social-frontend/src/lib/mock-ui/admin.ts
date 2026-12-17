@@ -7,6 +7,8 @@ import type {
   AdminUser,
   AdminWorkspace,
   ContactSubmission,
+  LaunchCutOrder,
+  LaunchCutOverview,
   LaunchCutPricing,
   MarketingAnalytics,
   PlanLimits,
@@ -401,6 +403,96 @@ function marketingAnalytics(): MarketingAnalytics {
   };
 }
 
+function launchCutOrders(): LaunchCutOrder[] {
+  return contacts.filter((row) => row.type === "launchcut").map((row, index) => {
+    const paid = row.paymentStatus === "paid";
+    const inr = index % 2 === 1;
+    const amountMinor = inr ? launchCutPricing.priceInrPaise : launchCutPricing.priceUsdCents;
+    const paidAt = paid ? row.updatedAt : null;
+    return {
+      id: row.id,
+      orderRef: `LC-${String(row.id.replace(/\D/g, "")).padStart(8, "0").slice(0, 8)}`,
+      name: row.name,
+      email: row.email,
+      productUrl: row.productUrl,
+      notes: row.notes,
+      attachments: row.attachments ?? [],
+      attachmentBytes: (row.attachments ?? []).reduce((sum, item) => sum + item.sizeBytes, 0),
+      status: row.status,
+      paymentStatus: row.paymentStatus ?? "pending",
+      payment: {
+        id: row.paymentId ?? `mock-demo-lc-pay-${index}`,
+        status: paid ? "paid" : "pending",
+        amountMinor,
+        listPriceMinor: amountMinor,
+        discountMinor: 0,
+        currency: inr ? "INR" : "USD",
+        providerOrderId: `order_mockDemo${index}`,
+        providerPaymentId: paid ? `pay_mockDemo${index}` : null,
+        createdAt: row.createdAt,
+        paidAt,
+      },
+      dueAt: paidAt ? new Date(Date.parse(paidAt) + 48 * 3600000).toISOString() : null,
+      overdue: false,
+      dueSoon: false,
+      abandoned: !paid && index > 1,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
+}
+
+function launchCutOverview(): LaunchCutOverview {
+  const orders = launchCutOrders();
+  const paid = orders.filter((row) => row.paymentStatus === "paid");
+  const money = (currency: string) => {
+    const rows = paid.filter((row) => row.payment?.currency === currency);
+    const total = rows.reduce((sum, row) => sum + (row.payment?.amountMinor ?? 0), 0);
+    return { currency, paidMinor: total, orders: rows.length, averageMinor: rows.length ? Math.round(total / rows.length) : 0 };
+  };
+  const revenue = ["USD", "INR"].map(money).filter((row) => row.orders > 0);
+  return {
+    generatedAt: timestamp,
+    revenueAllTime: revenue,
+    revenue30d: revenue,
+    paidAllTime: paid.length,
+    paid30d: paid.length,
+    checkoutsAllTime: orders.length,
+    checkouts30d: orders.length,
+    pendingCheckouts: orders.length - paid.length,
+    abandonedCheckouts: orders.filter((row) => row.abandoned).length,
+    failedPayments: 0,
+    conversion30d: orders.length ? paid.length / orders.length : 0,
+    conversionAllTime: orders.length ? paid.length / orders.length : 0,
+    pipeline: {
+      new: paid.filter((row) => row.status === "new").length,
+      inProgress: paid.filter((row) => row.status === "in_progress").length,
+      resolved: paid.filter((row) => row.status === "resolved").length,
+    },
+    attention: { overdue: 0, dueSoon: 0, notStarted: paid.filter((row) => row.status === "new").length },
+    files: {
+      ordersWithFiles: paid.filter((row) => row.attachments.length).length,
+      ordersWithNotes: paid.filter((row) => row.notes).length,
+      totalFiles: paid.reduce((sum, row) => sum + row.attachments.length, 0),
+      totalBytes: paid.reduce((sum, row) => sum + row.attachmentBytes, 0),
+    },
+    funnel30d: { pageViews: 480, checkoutClicks: 64, checkoutsStarted: orders.length, paid: paid.length },
+    daily: Array.from({ length: 30 }, (_, i) => {
+      const date = dateAt(i - 29);
+      const day = paid.filter((row) => row.payment?.paidAt?.startsWith(date));
+      return {
+        date,
+        pageViews: 10 + ((i * 7) % 23),
+        checkouts: orders.filter((row) => row.createdAt.startsWith(date)).length,
+        paid: day.length,
+        revenueUsdMinor: day.filter((row) => row.payment?.currency === "USD").reduce((sum, row) => sum + (row.payment?.amountMinor ?? 0), 0),
+        revenueInrMinor: day.filter((row) => row.payment?.currency === "INR").reduce((sum, row) => sum + (row.payment?.amountMinor ?? 0), 0),
+      };
+    }),
+  };
+}
+
+
 export function handleAdminMock(path: string, method: string, params: Record<string, string>, body: Record<string, unknown>): unknown | undefined {
   const verb = method.toUpperCase();
   const route = path.replace(/\/+$/, "");
@@ -414,6 +506,13 @@ export function handleAdminMock(path: string, method: string, params: Record<str
     if (action === "plans") return clone(billingPlans());
     if (action === "payments") return clone(payments.filter((row) => row.workspaceId === workspaceId));
     return previewCoupon(body);
+  }
+  if (verb === "GET" && route === "/api/v1/admin/launchcut/overview") return clone(launchCutOverview());
+  if (verb === "GET" && route === "/api/v1/admin/launchcut/orders") {
+    return paginate(launchCutOrders().filter((row) => matches(params.search, row.name, row.email, row.productUrl || "", row.notes || "", row.orderRef, row.attachments.map((a) => a.filename).join(" "))
+      && (!params.payment || params.payment === "all" || (params.payment === "paid" ? row.paymentStatus === "paid" : params.payment === "pending" ? row.paymentStatus !== "paid" : false))
+      && (!params.status || row.status === params.status)
+      && (!params.attention || (params.attention === "not_started" && row.paymentStatus === "paid" && row.status === "new"))), params);
   }
   if (verb === "GET" && /^\/api\/v1\/admin\/contacts\/[^/]+\/attachments\/[^/]+$/.test(route)) {
     throw new Error("Mock UI: attachment downloads are disabled.");

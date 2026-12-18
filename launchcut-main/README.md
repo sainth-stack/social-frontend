@@ -38,7 +38,7 @@ Static files only: upload the `site/` directory, point nginx at it, terminate TL
 
 1. **Before upload**, edit `site/index.html`:
    - Production default: `https://earnedvoiceai.com/api/v1` (nginx must proxy `/api/` to FastAPI — see `social-backend/deploy/nginx/earnedvoiceai.com`).
-   - Remove `<meta name="robots" content="noindex">` when you are ready to be indexed.
+   - Homepage is indexable; checkout and order-complete stay `noindex`. Share previews use `og.jpg` (1200×630) via Open Graph / Twitter Card tags.
 2. **EC2**: Ubuntu 22.04/24.04 or Amazon Linux 2023, `t3.small` or larger if you serve the sample MP4 to traffic. Security group: **22** (your IP), **80**, **443** from `0.0.0.0/0`. Attach an **Elastic IP** so DNS does not break on reboot.
 3. **On the instance**:
    ```bash

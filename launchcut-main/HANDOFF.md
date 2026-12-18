@@ -59,8 +59,7 @@ Check the current list in the Razorpay dashboard during activation. Build each p
 
 - Host the `site/` folder as a static site (Vercel, Netlify or Cloudflare Pages). There's no build command; the output directory is `site`.
 - Connect the owner's domain over HTTPS.
-- **At launch, with the owner's OK:** remove `<meta name="robots" content="noindex">` from `site/index.html`. It's there on purpose while the page is a preview.
-- Add an Open Graph image (1200x630) and `og:` / `twitter:` meta tags. `samples/launchcut-poster.jpg` is a reasonable start.
+- Homepage is indexable and ships Open Graph / Twitter Card tags with `site/og.jpg` (1200×630). Keep `noindex` on `checkout.html` and `order-complete.html`.
 - The brand name "LaunchCut" is provisional. Confirm it with the owner before buying a domain.
 
 ## Inputs needed from the owner
@@ -72,7 +71,7 @@ Check the current list in the Razorpay dashboard during activation. Build each p
 | Support email for the footer | Owner |
 | Business name, address and phone for the policy pages | Owner |
 | Final brand name and domain | Owner |
-| OK to remove noindex and go public | Owner |
+| Homepage public + OG image (`og.jpg`) | Done |
 | Music licence confirmed for commercial use (see README) | Owner |
 
 ## Done means

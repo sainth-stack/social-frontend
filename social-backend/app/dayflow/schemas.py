@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.dayflow.models import MAX_SYNC_BATCH
 
@@ -25,11 +25,32 @@ def _date_key(value: Optional[str]) -> Optional[str]:
 
 
 class _Record(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_schedule(self):
+        for field in ("start_date", "scheduled_date", "review_date"):
+            if hasattr(self, field) and not getattr(self, field):
+                raise ValueError(f"{field} is required")
+        start = getattr(self, "start_time", None)
+        end = getattr(self, "end_time", None)
+        if start and end and end <= start:
+            raise ValueError("end_time must be later than start_time; overnight tasks are not supported")
+        days = getattr(self, "repeat_days", [])
+        if any(day < 0 or day > 6 for day in days):
+            raise ValueError("repeat_days must be weekday numbers 0 to 6")
+        if hasattr(self, "repeat_days"):
+            self.repeat_days = sorted(set(days))
+        if getattr(self, "repeat_type", None) == "custom" and not days:
+            raise ValueError("custom recurrence needs at least one weekday")
+        until = getattr(self, "until_date", None)
+        if until and until < getattr(self, "start_date", until):
+            raise ValueError("until_date must not precede start_date")
+        return self
 
 
 class CategoryIn(_Record):
@@ -139,6 +160,12 @@ class SettingsIn(BaseModel):
     display_name: str = Field(default="", max_length=80)
     updated_at: Optional[str] = None
 
+    @model_validator(mode="after")
+    def validate_day(self):
+        if self.end_of_day <= self.start_of_day:
+            raise ValueError("end_of_day must be later than start_of_day")
+        return self
+
 
 class ProfileIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -198,10 +225,20 @@ class BusySlotIn(BaseModel):
     @field_validator("date")
     @classmethod
     def _date_fields(cls, value: Optional[str]) -> Optional[str]:
-        return _date_key(value)
+        result = _date_key(value)
+        if not result:
+            raise ValueError("date is required")
+        return result
+
+    @model_validator(mode="after")
+    def validate_times(self):
+        if self.end_time and self.end_time <= self.start_time:
+            raise ValueError("end_time must be later than start_time")
+        return self
 
 
 class AiPlanIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     prompt: str = Field(min_length=3, max_length=2000)
     start_date: str
     horizon_days: int = Field(default=14, ge=1, le=90)
@@ -214,7 +251,16 @@ class AiPlanIn(BaseModel):
     @field_validator("start_date")
     @classmethod
     def _date_fields(cls, value: Optional[str]) -> Optional[str]:
-        return _date_key(value)
+        result = _date_key(value)
+        if not result:
+            raise ValueError("start_date is required")
+        return result
+
+    @model_validator(mode="after")
+    def validate_hours(self):
+        if self.day_end <= self.day_start:
+            raise ValueError("day_end must be later than day_start")
+        return self
 
 
 class AiGoalOut(BaseModel):
@@ -242,3 +288,4 @@ class AiPlanOut(BaseModel):
     goal: AiGoalOut
     tasks: list[AiTaskOut]
     model_id: str
+    warnings: list[str] = Field(default_factory=list)

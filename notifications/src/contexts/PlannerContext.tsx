@@ -168,7 +168,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const next = await getTaskById(id);
     setTasks((current) => current.map((task) => task.id === id && next ? next : task)
       .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.startTime.localeCompare(b.startTime) || a.id - b.id));
-    if (next?.goalId) setGoals(await listGoals());
+    setGoals(await listGoals());
   }, []);
   const updateReminders = useCallback(async (action: () => Promise<void>) => {
     try { await action(); setReminderError(null); }

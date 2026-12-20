@@ -6,6 +6,7 @@ from typing import Any, Optional
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError
 
 from app.core.mongo_utils import new_id, public_doc
 from app.dayflow.models import (
@@ -116,7 +117,16 @@ def upsert_record(
         "server_updated_at": now,
         "deleted_at": None,
     }
-    collection.replace_one({"user_id": user_id, "id": rid}, doc, upsert=True)
+    identity = {"user_id": user_id, "id": rid}
+    if existing:
+        result = collection.replace_one({**identity, "updated_at": existing.get("updated_at"), "deleted_at": existing.get("deleted_at")}, doc)
+        if not result.matched_count:
+            return to_out(collection.find_one(identity)), False
+    else:
+        try:
+            collection.insert_one(doc)
+        except DuplicateKeyError:
+            return to_out(collection.find_one(identity)), False
     return to_out(doc), True
 
 
@@ -140,14 +150,17 @@ def delete_record(
         if not force:
             return False
         when = existing["updated_at"]
-    collection.update_one(
-        {"user_id": user_id, "id": record_id},
-        {
-            "$set": {"deleted_at": when, "updated_at": when, "server_updated_at": now},
-            "$setOnInsert": {"user_id": user_id, "id": record_id, "created_at": when},
-        },
-        upsert=True,
-    )
+    identity = {"user_id": user_id, "id": record_id}
+    fields = {"deleted_at": when, "updated_at": when, "server_updated_at": now}
+    if existing:
+        result = collection.update_one({**identity, "updated_at": existing.get("updated_at"), "deleted_at": existing.get("deleted_at")}, {"$set": fields})
+        if not result.matched_count:
+            return False
+    else:
+        try:
+            collection.insert_one({**identity, **fields, "created_at": when})
+        except DuplicateKeyError:
+            return False
     if resource == "goals":
         _unlink_goal(db, user_id, record_id, now)
     return True
@@ -230,7 +243,16 @@ def put_settings(
         "updated_at": incoming,
         "server_updated_at": now,
     }
-    db[SETTINGS_COLLECTION].replace_one({"user_id": user_id}, doc, upsert=True)
+    collection = db[SETTINGS_COLLECTION]
+    if existing:
+        result = collection.replace_one({"user_id": user_id, "updated_at": existing.get("updated_at")}, doc)
+        if not result.matched_count:
+            return to_out(collection.find_one({"user_id": user_id})), False
+    else:
+        try:
+            collection.insert_one(doc)
+        except DuplicateKeyError:
+            return to_out(collection.find_one({"user_id": user_id})), False
     return to_out(doc), True
 
 
@@ -288,6 +310,8 @@ def push_changes(db: Database, user_id: str, payload: SyncPushIn) -> dict[str, A
     if payload.settings is not None:
         _, ok = put_settings(db, user_id, payload.settings, server_time=server_time)
         applied += int(ok)
+        if not ok:
+            stale.append({"resource": "settings", "id": "1"})
     for deletion in payload.deletions:
         if delete_record(
             db, user_id, deletion.resource, deletion.id, deleted_at=deletion.deleted_at, server_time=server_time
@@ -310,4 +334,7 @@ def wipe_user_data(db: Database, user_id: str) -> None:
             query,
             {"$set": {"deleted_at": now, "updated_at": now, "server_updated_at": now}},
         )
-    db[SETTINGS_COLLECTION].delete_many({"user_id": user_id})
+    db[SETTINGS_COLLECTION].replace_one({"user_id": user_id}, {
+        **SettingsIn().model_dump(exclude={"updated_at"}),
+        "user_id": user_id, "updated_at": now, "server_updated_at": now,
+    }, upsert=True)

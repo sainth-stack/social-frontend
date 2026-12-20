@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 
 import { Sparkles } from '@/components/icons';
@@ -70,8 +71,10 @@ export function AiPlanScreen() {
   const [reminder, setReminder] = useState<number | null>(settings.defaultReminderMinutes > 0 ? 15 : 0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [draftId, setDraftId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [goalTitle, setGoalTitle] = useState('');
   const [goalDescription, setGoalDescription] = useState('');
   const [goalTarget, setGoalTarget] = useState<string | null>(null);
@@ -103,6 +106,8 @@ export function AiPlanScreen() {
           .map((task) => ({ date: task.scheduledDate, startTime: task.startTime, endTime: task.endTime })),
       });
       setSummary(plan.summary);
+      setDraftId(Crypto.randomUUID());
+      setWarnings(plan.warnings);
       setGoalTitle(plan.goal.title);
       setGoalDescription(plan.goal.description ?? '');
       setGoalTarget(plan.goal.targetDate);
@@ -133,6 +138,7 @@ export function AiPlanScreen() {
   };
 
   const save = async () => {
+    if (saving) return;
     if (!goalTitle.trim()) {
       setError('Give the goal a title.');
       return;
@@ -149,6 +155,7 @@ export function AiPlanScreen() {
     setError(null);
     try {
       const goal = await savePlan({
+        draftId: draftId ?? undefined,
         goal: { title: goalTitle.trim(), description: goalDescription.trim() || null, categoryId: goalCategoryId, targetDate: goalTarget },
         tasks: included.map((task) => ({
           ...task,
@@ -176,6 +183,7 @@ export function AiPlanScreen() {
         right={<Button title="Close" variant="secondary" onPress={() => router.back()} />}
       />
       {error ? <Feedback message={error} error /> : null}
+      {drafts && warnings.length > 0 ? <Feedback message={`Some suggested tasks were left out to protect your schedule:\n${warnings.join('\n')}`} /> : null}
 
       {!drafts ? (
         <View className="gap-4">

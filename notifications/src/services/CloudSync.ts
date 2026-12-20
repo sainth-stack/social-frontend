@@ -5,6 +5,7 @@ import { ApiError, apiRequest } from '@/lib/api';
 import { createAsyncQueue } from '@/utils/asyncQueue';
 import { nowIso } from '@/utils/date';
 import { parseRepeatDays, serializeRepeatDays } from '@/utils/recurrence';
+import { remoteWinsDeletion } from '@/utils/syncPolicy';
 
 const enqueueSync = createAsyncQueue();
 
@@ -111,7 +112,7 @@ interface PullResponse {
 interface PushResponse {
   server_time: string;
   applied: number;
-  stale: { resource: Resource; id: string }[];
+  stale: { resource: Resource | 'settings'; id: string }[];
 }
 
 // ── Local shapes ─────────────────────────────────────────────────────────────
@@ -441,13 +442,13 @@ async function collectChanges(db: SQLiteDatabase): Promise<Change[]> {
   return changes;
 }
 
-async function push(db: SQLiteDatabase, userId: string): Promise<{ resource: Resource; id: string }[]> {
+async function push(db: SQLiteDatabase, userId: string): Promise<{ resource: Resource | 'settings'; id: string }[]> {
   await ensureRemoteIds(db);
   const changes = await collectChanges(db);
   const deletions = await db.getAllAsync<{ table_name: Resource; remote_id: string; deleted_at: string | null }>(
     'SELECT * FROM cloud_deletions',
   );
-  const stale: { resource: Resource; id: string }[] = [];
+  const stale: { resource: Resource | 'settings'; id: string }[] = [];
 
   for (let index = 0; index < changes.length; index += PUSH_BATCH_SIZE) {
     const batch = changes.slice(index, index + PUSH_BATCH_SIZE);
@@ -458,8 +459,10 @@ async function push(db: SQLiteDatabase, userId: string): Promise<{ resource: Res
     }
     await assertSameUser(userId);
     const result = await apiRequest<PushResponse>('/dayflow/sync', { method: 'POST', body, timeoutMs: 60_000 });
+    await assertSameUser(userId);
     stale.push(...result.stale);
-    for (const { mark } of batch) {
+    for (const { mark, resource, item } of batch) {
+      if (result.stale.some((record) => record.resource === resource && (resource === 'settings' || record.id === item.id))) continue;
       await db.runAsync(
         `UPDATE ${mark.table} SET synced_at = ? WHERE ${mark.keyColumn} = ? AND updated_at = ?`,
         mark.updatedAt,
@@ -480,8 +483,12 @@ async function push(db: SQLiteDatabase, userId: string): Promise<{ resource: Res
       },
       timeoutMs: 60_000,
     });
+    await assertSameUser(userId);
     stale.push(...result.stale);
-    for (const row of batch) await dropQueuedDeletion(db, row.table_name, row.remote_id);
+    for (const row of batch) {
+      if (result.stale.some((record) => record.resource === row.table_name && record.id === row.remote_id)) continue;
+      await db.runAsync('DELETE FROM cloud_deletions WHERE table_name = ? AND remote_id = ? AND deleted_at IS ?', row.table_name, row.remote_id, row.deleted_at);
+    }
   }
   return stale;
 }
@@ -772,12 +779,20 @@ async function applySettings(db: SQLiteDatabase, remote: RemoteSettings | null):
 
 async function applyPulled(db: SQLiteDatabase, data: Omit<PullResponse, 'server_time'>): Promise<number> {
   let changed = 0;
-  for (const item of data.categories ?? []) if (await applyCategory(db, item)) changed += 1;
+  const accept = async (resource: Resource, item: RemoteBase) => {
+    const deletion = await db.getFirstAsync<{ deleted_at: string | null }>('SELECT deleted_at FROM cloud_deletions WHERE table_name = ? AND remote_id = ?', resource, item.id);
+    if (!deletion) return true;
+    const remoteTime = item.deleted_at ?? item.updated_at;
+    if (!remoteWinsDeletion(remoteTime, deletion.deleted_at)) return false;
+    await dropQueuedDeletion(db, resource, item.id);
+    return true;
+  };
+  for (const item of data.categories ?? []) if (await accept('categories', item) && await applyCategory(db, item)) changed += 1;
   const { toLocal } = await categoryMaps(db);
-  for (const item of data.goals ?? []) if (await applyGoal(db, item, toLocal)) changed += 1;
-  for (const item of data.series ?? []) if (await applySeries(db, item, toLocal)) changed += 1;
-  for (const item of data.tasks ?? []) if (await applyTask(db, item, toLocal)) changed += 1;
-  for (const item of data.reviews ?? []) if (await applyReview(db, item)) changed += 1;
+  for (const item of data.goals ?? []) if (await accept('goals', item) && await applyGoal(db, item, toLocal)) changed += 1;
+  for (const item of data.series ?? []) if (await accept('series', item) && await applySeries(db, item, toLocal)) changed += 1;
+  for (const item of data.tasks ?? []) if (await accept('tasks', item) && await applyTask(db, item, toLocal)) changed += 1;
+  for (const item of data.reviews ?? []) if (await accept('reviews', item) && await applyReview(db, item)) changed += 1;
   if (await applySettings(db, data.settings ?? null)) changed += 1;
   return changed;
 }
@@ -800,10 +815,15 @@ async function pull(db: SQLiteDatabase, userId: string): Promise<number> {
   return changed;
 }
 
-async function refetchStale(db: SQLiteDatabase, userId: string, stale: { resource: Resource; id: string }[]): Promise<number> {
+async function refetchStale(db: SQLiteDatabase, userId: string, stale: { resource: Resource | 'settings'; id: string }[]): Promise<number> {
   const data: Omit<PullResponse, 'server_time'> = { categories: [], goals: [], series: [], tasks: [], reviews: [], settings: null };
-  for (const { resource, id } of stale.slice(0, 200)) {
+  for (const { resource, id } of stale) {
+    await assertSameUser(userId);
     try {
+      if (resource === 'settings') {
+        data.settings = await apiRequest<RemoteSettings>('/dayflow/settings');
+        continue;
+      }
       const record = await apiRequest<RemoteBase>(`/dayflow/${resource}/${encodeURIComponent(id)}`);
       (data[resource] as RemoteBase[]).push(record);
     } catch (error) {

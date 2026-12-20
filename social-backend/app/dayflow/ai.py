@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -137,7 +138,20 @@ def validate_plan(raw: dict[str, Any], payload: AiPlanIn) -> dict[str, Any]:
     }
 
     tasks: list[dict[str, Any]] = []
-    for item in raw.get("tasks") or []:
+    warnings: list[str] = []
+    reservations: dict[str, list[tuple[int, int]]] = {}
+    minutes = lambda value: int(value[:2]) * 60 + int(value[3:])
+    for slot in payload.busy_slots:
+        slot_start = minutes(slot.start_time)
+        reservations.setdefault(slot.date, []).append((slot_start, minutes(slot.end_time) if slot.end_time else min(slot_start + 30, 1440)))
+    try:
+        local_now = datetime.now(ZoneInfo(payload.timezone)) if payload.timezone else datetime.now(timezone.utc)
+    except (ZoneInfoNotFoundError, ValueError):
+        local_now = datetime.now(timezone.utc)
+    raw_tasks = raw.get("tasks")
+    if not isinstance(raw_tasks, list):
+        return {"summary": "The draft did not contain a valid task list.", "goal": goal, "tasks": [], "warnings": ["Try generating the plan again."]}
+    for item in raw_tasks:
         if not isinstance(item, dict) or len(tasks) >= MAX_TASKS:
             continue
         title = _clean_text(item.get("title"), 120)
@@ -148,9 +162,11 @@ def validate_plan(raw: dict[str, Any], payload: AiPlanIn) -> dict[str, Any]:
         end_time = _clean_time(item.get("end_time"))
         if end_time and end_time <= start_time:
             end_time = None
-        repeat_type = item.get("repeat_type") if item.get("repeat_type") in _REPEAT_TYPES else "none"
+        repeat_value = item.get("repeat_type")
+        repeat_type = repeat_value if isinstance(repeat_value, str) and repeat_value in _REPEAT_TYPES else "none"
+        raw_days = item.get("repeat_days")
         repeat_days = sorted(
-            {day for day in item.get("repeat_days") or [] if isinstance(day, int) and 0 <= day <= 6}
+            {day for day in (raw_days if isinstance(raw_days, list) else []) if type(day) is int and 0 <= day <= 6}
         )
         if repeat_type in ("weekly", "custom") and not repeat_days:
             weekday = (date.fromisoformat(task_date).weekday() + 1) % 7
@@ -162,6 +178,40 @@ def validate_plan(raw: dict[str, Any], payload: AiPlanIn) -> dict[str, Any]:
             until_date = _clean_date(item.get("until_date"), start, end) or end.isoformat()
             if until_date < task_date:
                 until_date = end.isoformat()
+        first = date.fromisoformat(task_date)
+        last = date.fromisoformat(until_date) if until_date else first
+        occurrence_dates = []
+        cursor = first
+        while cursor <= last:
+            weekday = (cursor.weekday() + 1) % 7
+            occurs = (repeat_type in ("none", "daily")
+                or repeat_type == "weekdays" and weekday in range(1, 6)
+                or repeat_type == "weekends" and weekday in (0, 6)
+                or repeat_type in ("weekly", "custom") and weekday in repeat_days)
+            if occurs:
+                occurrence_dates.append(cursor)
+            cursor += timedelta(days=1)
+        start_minute = minutes(start_time)
+        end_minute = minutes(end_time) if end_time else start_minute + 30
+        reason = None
+        if not occurrence_dates:
+            reason = "has no occurrences inside its repeat window"
+        elif start_minute < minutes(payload.day_start) or end_minute > minutes(payload.day_end):
+            reason = "falls outside your day hours"
+        else:
+            for occurrence in occurrence_dates:
+                if occurrence < local_now.date() or occurrence == local_now.date() and start_minute <= local_now.hour * 60 + local_now.minute:
+                    reason = "includes a time that has already passed"
+                    break
+                if any(start_minute < busy_end and busy_start < end_minute for busy_start, busy_end in reservations.get(occurrence.isoformat(), [])):
+                    reason = f"overlaps another task on {occurrence.isoformat()}"
+                    break
+        if reason:
+            warnings.append(f"{title}: {reason}. Adjust the request or choose another time.")
+            continue
+        for occurrence in occurrence_dates:
+            reservations.setdefault(occurrence.isoformat(), []).append((start_minute, end_minute))
+        priority_value = item.get("priority")
         tasks.append(
             {
                 "title": title,
@@ -169,7 +219,7 @@ def validate_plan(raw: dict[str, Any], payload: AiPlanIn) -> dict[str, Any]:
                 "date": task_date,
                 "start_time": start_time,
                 "end_time": end_time,
-                "priority": item.get("priority") if item.get("priority") in _PRIORITIES else "medium",
+                "priority": priority_value if isinstance(priority_value, str) and priority_value in _PRIORITIES else "medium",
                 "repeat_type": repeat_type,
                 "repeat_days": repeat_days,
                 "until_date": until_date,
@@ -178,7 +228,7 @@ def validate_plan(raw: dict[str, Any], payload: AiPlanIn) -> dict[str, Any]:
         )
     tasks.sort(key=lambda task: (task["date"], task["start_time"]))
     summary = _clean_text(raw.get("summary"), 500) or f"{len(tasks)} tasks toward “{goal_title}”."
-    return {"summary": summary, "goal": goal, "tasks": tasks}
+    return {"summary": summary, "goal": goal, "tasks": tasks, "warnings": warnings[:MAX_TASKS]}
 
 
 def _workspace_for_metering(db: Database, user_id: str) -> str:

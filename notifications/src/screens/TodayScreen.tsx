@@ -60,7 +60,7 @@ export function TodayScreen() {
         setRefreshing(true);
         void run(refresh).finally(() => setRefreshing(false));
       }}>
-        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Make room for what matters. One task at a time." />
+        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Make room for what matters. One task at a time." right={<Button title="Settings" variant="secondary" onPress={() => router.push('/settings')} />} />
         {actionError ? <Feedback message={actionError} error /> : null}
         {reminderError ? <Feedback message={reminderError} error /> : null}
         {nextTask ? (

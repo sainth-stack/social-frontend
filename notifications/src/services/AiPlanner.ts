@@ -28,9 +28,11 @@ export interface AiPlan {
   summary: string;
   goal: { title: string; description: string | null; targetDate: string | null; category: string | null };
   tasks: AiPlanTask[];
+  warnings: string[];
 }
 
 interface AiPlanResponse {
+  warnings?: string[];
   summary: string;
   goal: { title: string; description: string | null; target_date: string | null; category: string | null };
   tasks: {
@@ -74,6 +76,7 @@ export async function requestAiPlan(request: AiPlanRequest): Promise<AiPlan> {
   });
   return {
     summary: response.summary,
+    warnings: response.warnings ?? [],
     goal: {
       title: response.goal.title,
       description: response.goal.description,

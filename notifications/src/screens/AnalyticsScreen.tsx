@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
+import { router } from 'expo-router';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { AnalyticsChart } from '@/components/AnalyticsChart';
@@ -7,7 +8,7 @@ import { ProgressBar } from '@/components/GoalCard';
 import { Flame, Sparkles, TrendingDown, TrendingUp, Trophy } from '@/components/icons';
 import { RangeSelector } from '@/components/RangeSelector';
 import { ScreenTimeSummaryCard } from '@/components/ScreenTimeSummaryCard';
-import { Card, Chip, Header, Section } from '@/components/ui/Controls';
+import { Button, Card, Chip, Header, Section } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { palette } from '@/theme/tokens';
@@ -49,7 +50,7 @@ export function AnalyticsScreen() {
 
   return (
     <Screen>
-      <Header eyebrow="Build your momentum" title="Your progress" subtitle="Pick any period to see what's working and where time slips." />
+      <Header eyebrow="Build your momentum" title="Your progress" subtitle="Pick any period to see what's working and where time slips." right={<Button title="Settings" variant="secondary" onPress={() => router.push('/settings')} />} />
       <View className="mt-5">
         <RangeSelector range={range} presets={['day', 'week', 'month', 'year', 'custom']} weekStartsOn={settings.weekStartsOn} onChange={setRange} />
       </View>
@@ -142,6 +143,7 @@ export function AnalyticsScreen() {
       ) : null}
 
       <Section title="Find your balance">
+        <Button title="Explore screen time" variant="secondary" onPress={() => router.push('/screentime')} />
         <ScreenTimeSummaryCard />
       </Section>
     </Screen>

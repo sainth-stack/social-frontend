@@ -12,6 +12,7 @@ import { usePlanner } from '@/contexts/PlannerContext';
 import { useDayTasks } from '@/hooks/useDayTasks';
 import type { TaskWithCategory } from '@/types';
 import { addMonths, formatLongDate, toDateKey } from '@/utils/date';
+import { Button, Header, Feedback } from '@/components/ui/Controls';
 
 export function CalendarScreen() {
   const { settings, tasks, setStatus, removeTask, moveTask } = usePlanner();
@@ -19,14 +20,22 @@ export function CalendarScreen() {
   const [selectedDate, setSelectedDate] = useState(toDateKey(new Date()));
   const [rescheduleTask, setRescheduleTask] = useState<TaskWithCategory | null>(null);
   const { tasks: dayTasks } = useDayTasks(selectedDate);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const run = async (action: () => Promise<void>) => {
+    setActionError(null);
+    try { await action(); } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not update your task.'); }
+  };
+  const confirmDelete = (task: TaskWithCategory) => Alert.alert('Delete task?', `Remove “${task.title}” from this day?`, [
+    { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => void run(() => removeTask(task.id, 'occurrence')) },
+  ]);
 
   const monthTasks = useMemo(() => tasks, [tasks]);
 
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
       <Screen>
-        <Text className="mt-2 text-3xl font-semibold tracking-tight text-ink dark:text-white">Calendar</Text>
-        <Text className="mt-1 text-sm text-ink-muted">Plan ahead and review any day.</Text>
+        <Header eyebrow="Make time for your priorities" title="Calendar" subtitle="A clear view of your days. Tap a date to plan ahead." right={<Button title="Today" variant="secondary" onPress={() => { setMonth(new Date()); setSelectedDate(toDateKey(new Date())); }} />} />
+        {actionError ? <Feedback message={actionError} error /> : null}
         <View className="mt-5">
           <CalendarView
             month={month}
@@ -39,22 +48,22 @@ export function CalendarScreen() {
         </View>
         <View className="mt-5 flex-row items-center justify-between">
           <Text className="text-base font-semibold text-ink dark:text-white">{formatLongDate(selectedDate)}</Text>
-          <Pressable onPress={() => router.push({ pathname: '/task/new', params: { date: selectedDate } })}>
+          <Pressable accessibilityRole="button" className="min-h-11 justify-center px-3" onPress={() => router.push({ pathname: '/task/new', params: { date: selectedDate } })}>
             <Text className="text-sm font-medium text-accent">Add task</Text>
           </Pressable>
         </View>
         <View className="mt-4">
           {dayTasks.length === 0 ? (
-            <EmptyState title="No tasks" message="Create a task for this date to keep the day organized." />
+            <EmptyState title="Your day is open" message="Give your priorities a place in your day." actionLabel="Add a task" onAction={() => router.push({ pathname: '/task/new', params: { date: selectedDate } })} />
           ) : (
             dayTasks.map((task) => (
               <TaskCard
                 key={task.id}
                 task={task}
-                onToggleComplete={() => void setStatus(task.id, task.status === 'completed' ? 'pending' : 'completed')}
+                onToggleComplete={() => void run(() => setStatus(task.id, task.status === 'completed' ? 'pending' : 'completed'))}
                 onEdit={() => router.push(`/task/${task.id}`)}
-                onDelete={() => void removeTask(task.id, 'occurrence')}
-                onSkip={() => void setStatus(task.id, 'skipped')}
+                onDelete={() => confirmDelete(task)}
+                onSkip={() => void run(() => setStatus(task.id, 'skipped'))}
                 onReschedule={() => setRescheduleTask(task)}
               />
             ))

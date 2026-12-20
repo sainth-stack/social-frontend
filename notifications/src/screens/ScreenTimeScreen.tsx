@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight } from '@/components/icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,6 +12,8 @@ import { useScreenTime } from '@/contexts/ScreenTimeContext';
 import type { ScreenTimeOverview, ScreenTimePeriod } from '@/types';
 import { toDateKey } from '@/utils/date';
 import { formatDuration, shiftScreenTimeAnchor } from '@/utils/screenTime';
+import { Header } from '@/components/ui/Controls';
+import { Screen } from '@/components/ui/Screen';
 
 const PERIODS: { value: ScreenTimePeriod; label: string }[] = [
   { value: 'today', label: 'Today' },
@@ -51,6 +53,7 @@ export function ScreenTimeScreen() {
   const [anchor, setAnchor] = useState(toDateKey(new Date()));
   const [overview, setOverview] = useState<ScreenTimeOverview | null>(null);
   const [trend, setTrend] = useState<ScreenTimeOverview['trend']>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     const today = toDateKey(new Date());
@@ -71,9 +74,10 @@ export function ScreenTimeScreen() {
     let cancelled = false;
     void reload().then((result) => {
       if (cancelled) return;
+      setLoadError(null);
       setOverview(result.overview);
       setTrend(result.trend);
-    });
+    }).catch(() => { if (!cancelled) setLoadError('Could not load usage history. Pull down to refresh and try again.'); });
     return () => {
       cancelled = true;
     };
@@ -118,19 +122,8 @@ export function ScreenTimeScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-canvas dark:bg-canvas-dark" edges={['top']}>
-      <ScrollView
-        className="flex-1 px-5"
-        contentContainerClassName="pb-28"
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={syncing} onRefresh={() => void refreshUsage()} />
-        }>
-        <Text className="mt-2 text-3xl font-semibold tracking-tight text-ink dark:text-white">Screen Time</Text>
-        <Text className="mt-1 text-sm text-ink-muted">
-          On-device usage from Android. Nothing is uploaded.
-          {lastSyncedAt ? ` Last refresh ${new Date(lastSyncedAt).toLocaleTimeString()}.` : ''}
-        </Text>
+    <Screen refreshing={syncing} onRefresh={() => void refreshUsage()}>
+        <Header eyebrow="Find a healthier balance" title="Screen time" subtitle={`Understand your habits without giving up your privacy. Usage stays on this device.${lastSyncedAt ? ` Updated ${new Date(lastSyncedAt).toLocaleTimeString()}.` : ''}`} />
 
         <View className="mt-5 flex-row rounded-full bg-card p-1 dark:bg-card-dark">
           {SECTIONS.map((item) => (
@@ -145,7 +138,7 @@ export function ScreenTimeScreen() {
           ))}
         </View>
 
-        {error ? <Text className="mt-4 text-sm text-danger">{error}</Text> : null}
+        {error || loadError ? <Text accessibilityLiveRegion="polite" className="mt-4 text-sm text-danger">{error || loadError}</Text> : null}
 
         {section !== 'dashboard' ? (
           <HistoryControls
@@ -190,8 +183,7 @@ export function ScreenTimeScreen() {
             </Text>
           </Pressable>
         ) : null}
-      </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 

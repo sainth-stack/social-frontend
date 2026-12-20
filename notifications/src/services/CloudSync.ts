@@ -3,6 +3,9 @@ import * as Crypto from 'expo-crypto';
 import { getDatabase } from '@/database/client';
 import { supabase } from '@/lib/supabase';
 import { nowIso } from '@/utils/date';
+import { createAsyncQueue } from '@/utils/asyncQueue';
+
+const enqueueSync = createAsyncQueue();
 
 interface CategoryLocal {
   id: number;
@@ -72,8 +75,7 @@ async function requireUserId(): Promise<string | null> {
   return data.session?.user.id ?? null;
 }
 
-async function ensureRemoteIds(): Promise<void> {
-  const db = await getDatabase();
+async function ensureRemoteIds(db: Awaited<ReturnType<typeof getDatabase>>): Promise<void> {
   const categories = await db.getAllAsync<CategoryLocal>('SELECT * FROM categories');
   for (const category of categories) {
     if (!category.remote_id) {
@@ -104,11 +106,16 @@ async function ensureRemoteIds(): Promise<void> {
 }
 
 export async function pushPlannerToCloud(): Promise<void> {
+  return enqueueSync(pushPlannerSnapshot);
+}
+
+async function pushPlannerSnapshot(): Promise<void> {
   const userId = await requireUserId();
   if (!userId) return;
 
-  await ensureRemoteIds();
   const db = await getDatabase();
+  if (await requireUserId() !== userId) throw new Error('Your account changed. Sync will resume for your current account.');
+  await ensureRemoteIds(db);
   const categories = await db.getAllAsync<CategoryLocal>('SELECT * FROM categories');
   const series = await db.getAllAsync<SeriesLocal>('SELECT * FROM task_series');
   const tasks = await db.getAllAsync<TaskLocal>('SELECT * FROM tasks');
@@ -236,30 +243,44 @@ export async function pushPlannerToCloud(): Promise<void> {
     if (error) throw error;
   }
 
-  await supabase.from('dayflow_profiles').upsert({
+  const { error: profileError } = await supabase.from('dayflow_profiles').upsert({
     id: userId,
     display_name: settings?.display_name ?? '',
     updated_at: nowIso(),
   });
+  if (profileError) throw profileError;
 
-  await pruneMissing('dayflow_tasks', userId, tasks.map((task) => task.remote_id).filter(Boolean) as string[]);
-  await pruneMissing('dayflow_task_series', userId, series.map((item) => item.remote_id ?? item.id));
-  await pruneMissing('dayflow_reviews', userId, reviews.map((review) => review.remote_id).filter(Boolean) as string[]);
-  await pruneMissing('dayflow_categories', userId, categories.map((category) => category.remote_id).filter(Boolean) as string[]);
+  await flushCloudDeletions(userId);
 }
 
-async function pruneMissing(table: string, userId: string, keepIds: string[]): Promise<void> {
-  const { data, error } = await supabase.from(table).select('id').eq('user_id', userId);
-  if (error) throw error;
-  const extras = (data ?? []).map((row) => row.id as string).filter((id) => !keepIds.includes(id));
-  if (extras.length === 0) return;
-  const deletion = await supabase.from(table).delete().in('id', extras);
-  if (deletion.error) throw deletion.error;
+async function flushCloudDeletions(userId: string): Promise<void> {
+  const db = await getDatabase();
+  if (await requireUserId() !== userId) throw new Error('Your account changed. Deletions will resume for your current account.');
+  const deletions = await db.getAllAsync<{ table_name: string; remote_id: string }>('SELECT * FROM cloud_deletions');
+  for (const deletion of deletions) {
+    if (!['dayflow_tasks', 'dayflow_task_series', 'dayflow_reviews', 'dayflow_categories'].includes(deletion.table_name)) throw new Error('Invalid cloud deletion record.');
+    const { error } = await supabase.from(deletion.table_name).delete().eq('user_id', userId).eq('id', deletion.remote_id);
+    if (error) throw error;
+    await db.runAsync('DELETE FROM cloud_deletions WHERE table_name = ? AND remote_id = ?', deletion.table_name, deletion.remote_id);
+  }
 }
 
 export async function pullPlannerFromCloud(): Promise<boolean> {
   const userId = await requireUserId();
   if (!userId) return false;
+  const db = await getDatabase();
+  if (await requireUserId() !== userId) throw new Error('Your account changed. Please try syncing again.');
+  const hasLocalData = async () => {
+    const row = await db.getFirstAsync<{ total: number }>(`SELECT
+      (SELECT COUNT(*) FROM tasks) + (SELECT COUNT(*) FROM task_series) +
+      (SELECT COUNT(*) FROM daily_reviews) + (SELECT COUNT(*) FROM categories WHERE is_default = 0) +
+      (SELECT COUNT(*) FROM cloud_deletions) + (SELECT COUNT(*) FROM notification_settings
+        WHERE display_name != '' OR notifications_enabled != 1 OR notify_before != 1 OR notify_at_time != 1
+          OR default_reminder_minutes != 15 OR start_of_day != '06:00' OR end_of_day != '22:00'
+          OR week_starts_on != 1 OR theme != 'system') AS total`);
+    return (row?.total ?? 0) > 0;
+  };
+  if (await hasLocalData()) return false;
 
   const [categoriesResult, seriesResult, tasksResult, reviewsResult, settingsResult] = await Promise.all([
     supabase.from('dayflow_categories').select('*').eq('user_id', userId),
@@ -279,11 +300,12 @@ export async function pullPlannerFromCloud(): Promise<boolean> {
   const series = seriesResult.data ?? [];
   const tasks = tasksResult.data ?? [];
   const reviews = reviewsResult.data ?? [];
-  const hasCloudData = categories.length > 0 || tasks.length > 0 || series.length > 0;
+  const hasCloudData = categories.length > 0 || tasks.length > 0 || series.length > 0 || reviews.length > 0 || Boolean(settingsResult.data);
   if (!hasCloudData) return false;
 
-  const db = await getDatabase();
+  let imported = false;
   await db.withTransactionAsync(async () => {
+    if (await hasLocalData()) return;
     await db.runAsync('DELETE FROM task_notifications');
     await db.runAsync('DELETE FROM series_exceptions');
     await db.runAsync('DELETE FROM tasks');
@@ -393,12 +415,17 @@ export async function pullPlannerFromCloud(): Promise<boolean> {
         settings.display_name,
       );
     }
+    imported = true;
   });
 
-  return true;
+  return imported;
 }
 
 export async function clearCloudPlanner(): Promise<void> {
+  return enqueueSync(clearCloudSnapshot);
+}
+
+async function clearCloudSnapshot(): Promise<void> {
   const userId = await requireUserId();
   if (!userId) return;
   const tables = ['dayflow_tasks', 'dayflow_task_series', 'dayflow_reviews', 'dayflow_categories'] as const;
@@ -406,11 +433,13 @@ export async function clearCloudPlanner(): Promise<void> {
     const { error } = await supabase.from(table).delete().eq('user_id', userId);
     if (error) throw error;
   }
+  const db = await getDatabase();
+  if (await requireUserId() === userId) await db.runAsync('DELETE FROM cloud_deletions');
 }
 
 export async function syncPlannerWithCloud(): Promise<void> {
-  const pulled = await pullPlannerFromCloud();
-  if (!pulled) {
-    await pushPlannerToCloud();
-  }
+  return enqueueSync(async () => {
+    const pulled = await pullPlannerFromCloud();
+    if (!pulled) await pushPlannerSnapshot();
+  });
 }

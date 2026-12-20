@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Alert, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Linking, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { router } from 'expo-router';
 
@@ -10,6 +10,8 @@ import { usePlanner } from '@/contexts/PlannerContext';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
 import type { ThemePreference } from '@/types';
 import { combineDateAndTime, toTimeKey } from '@/utils/date';
+import { Button, Feedback, Header, Section } from '@/components/ui/Controls';
+import { sendTestNotification } from '@/services/NotificationManager';
 
 const THEMES: { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -19,20 +21,26 @@ const THEMES: { value: ThemePreference; label: string }[] = [
 
 export function SettingsScreen() {
   const { user, signOut } = useAuth();
-  const { settings, saveSettings, permission, enableNotifications, wipeData } = usePlanner();
+  const { settings, saveSettings, permission, enableNotifications, wipeData, syncStatus, syncError, retrySync, reminderError } = usePlanner();
   const { granted, supported, openSettings, clearHistory, lastSyncedAt } = useScreenTime();
   const [name, setName] = useState(settings.displayName);
   const [picker, setPicker] = useState<'start' | 'end' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try { await action(); } catch (error) { setError(error instanceof Error ? error.message : 'Could not save this change. Please try again.'); }
+  };
 
   const onPick = (_event: DateTimePickerEvent, date?: Date) => {
-    if (date && picker === 'start') void saveSettings({ startOfDay: toTimeKey(date) });
-    if (date && picker === 'end') void saveSettings({ endOfDay: toTimeKey(date) });
+    if (date && picker === 'start') void run(() => saveSettings({ startOfDay: toTimeKey(date) }));
+    if (date && picker === 'end') void run(() => saveSettings({ endOfDay: toTimeKey(date) }));
     setPicker(null);
   };
 
   return (
     <Screen>
-      <Text className="mt-2 text-3xl font-semibold tracking-tight text-ink dark:text-white">Settings</Text>
+      <Header eyebrow="Your day, your way" title="Settings" subtitle="Personalize your planner, reminders, and privacy preferences." />
+      {error ? <Feedback error message={error} /> : null}
 
       <Section title="Account">
         <View className="rounded-2xl bg-card px-4 py-4 dark:bg-card-dark">
@@ -45,7 +53,7 @@ export function SettingsScreen() {
           onPress={() =>
             Alert.alert('Sign out', 'Sign out of Dayflow on this device?', [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+              { text: 'Sign out', style: 'destructive', onPress: () => void run(signOut) },
             ])
           }
           className="mt-3 rounded-2xl border border-line px-4 py-4 dark:border-line-dark">
@@ -57,11 +65,19 @@ export function SettingsScreen() {
         <TextInput
           value={name}
           onChangeText={setName}
-          onEndEditing={() => void saveSettings({ displayName: name })}
+          accessibilityLabel="Your display name"
+          onEndEditing={() => void run(() => saveSettings({ displayName: name.trim() }))}
           placeholder="Your name"
           placeholderTextColor="#9A9EA6"
           className="rounded-2xl border border-line bg-card px-4 py-3 text-ink dark:border-line-dark dark:bg-card-dark dark:text-white"
         />
+      </Section>
+      <Section title="Cloud backup">
+        <View className="rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
+          <Text className="font-semibold text-ink dark:text-white">{syncStatus === 'syncing' ? 'Saving your cloud copy…' : syncStatus === 'pending' ? 'Changes waiting to sync' : syncStatus === 'error' ? 'Cloud sync needs attention' : 'Cloud copy saved'}</Text>
+          <Text className="mb-3 mt-2 text-sm leading-5 text-ink-muted">{syncError ?? 'Your planner saves on this device first. Cloud backup runs in the background.'}</Text>
+          <Button title="Sync now" loading={syncStatus === 'syncing'} variant="secondary" onPress={() => void run(retrySync)} />
+        </View>
       </Section>
 
       <Section title="Appearance">
@@ -69,7 +85,9 @@ export function SettingsScreen() {
           {THEMES.map((item) => (
             <Pressable
               key={item.value}
-              onPress={() => void saveSettings({ theme: item.value })}
+              accessibilityRole="button"
+              accessibilityState={{ selected: settings.theme === item.value }}
+              onPress={() => void run(() => saveSettings({ theme: item.value }))}
               className={`rounded-full px-4 py-2 ${settings.theme === item.value ? 'bg-accent' : 'bg-card dark:bg-card-dark'}`}>
               <Text className={settings.theme === item.value ? 'text-white' : 'text-ink dark:text-white'}>{item.label}</Text>
             </Pressable>
@@ -78,33 +96,33 @@ export function SettingsScreen() {
       </Section>
 
       <Section title="Notifications">
+        {reminderError ? <Feedback error message={reminderError} /> : null}
         <Row
           label="Enable reminders"
           value={settings.notificationsEnabled}
-          onValueChange={(value) => void saveSettings({ notificationsEnabled: value })}
+          onValueChange={(value) => void run(() => saveSettings({ notificationsEnabled: value }))}
         />
         <Row
           label="Notify before start"
           value={settings.notifyBefore}
-          onValueChange={(value) => void saveSettings({ notifyBefore: value })}
+          onValueChange={(value) => void run(() => saveSettings({ notifyBefore: value }))}
         />
         <Row
           label="Notify at scheduled time"
           value={settings.notifyAtTime}
-          onValueChange={(value) => void saveSettings({ notifyAtTime: value })}
+          onValueChange={(value) => void run(() => saveSettings({ notifyAtTime: value }))}
         />
         <Text className="mt-3 text-sm text-ink-muted">Permission: {permission}</Text>
+        {permission === 'granted' ? <View className="mt-3"><Button title="Send a test reminder" variant="secondary" onPress={() => void run(sendTestNotification)} /></View> : null}
         {permission !== 'granted' ? (
-          <Pressable onPress={() => void enableNotifications()} className="mt-3 self-start rounded-full bg-accent px-4 py-2">
-            <Text className="text-sm font-semibold text-white">Request permission</Text>
-          </Pressable>
+          <View className="mt-3"><Button title={permission === 'denied' ? 'Open notification settings' : 'Enable notifications'} onPress={() => void run(permission === 'denied' ? () => Linking.openSettings() : enableNotifications)} /></View>
         ) : null}
         <Text className="mb-2 mt-4 text-sm text-ink-muted">Default reminder</Text>
         <View className="flex-row flex-wrap gap-2">
           {REMINDER_OPTIONS.map((item) => (
             <Pressable
               key={String(item.value)}
-              onPress={() => void saveSettings({ defaultReminderMinutes: item.value ?? 0 })}
+              onPress={() => void run(() => saveSettings({ defaultReminderMinutes: item.value ?? 0 }))}
               className={`rounded-full px-3 py-2 ${
                 settings.defaultReminderMinutes === item.value ? 'bg-accent' : 'bg-card dark:bg-card-dark'
               }`}>
@@ -135,12 +153,12 @@ export function SettingsScreen() {
         <Text className="mb-2 mt-4 text-sm text-ink-muted">Week starts on</Text>
         <View className="flex-row gap-2">
           <Pressable
-            onPress={() => void saveSettings({ weekStartsOn: 1 })}
+            onPress={() => void run(() => saveSettings({ weekStartsOn: 1 }))}
             className={`rounded-full px-4 py-2 ${settings.weekStartsOn === 1 ? 'bg-accent' : 'bg-card dark:bg-card-dark'}`}>
             <Text className={settings.weekStartsOn === 1 ? 'text-white' : 'text-ink dark:text-white'}>Monday</Text>
           </Pressable>
           <Pressable
-            onPress={() => void saveSettings({ weekStartsOn: 0 })}
+            onPress={() => void run(() => saveSettings({ weekStartsOn: 0 }))}
             className={`rounded-full px-4 py-2 ${settings.weekStartsOn === 0 ? 'bg-accent' : 'bg-card dark:bg-card-dark'}`}>
             <Text className={settings.weekStartsOn === 0 ? 'text-white' : 'text-ink dark:text-white'}>Sunday</Text>
           </Pressable>
@@ -170,7 +188,7 @@ export function SettingsScreen() {
           onPress={() =>
             Alert.alert('Delete usage history', 'This removes stored screen-time records from this device.', [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete', style: 'destructive', onPress: () => void clearHistory() },
+              { text: 'Delete', style: 'destructive', onPress: () => void run(clearHistory) },
             ])
           }
           className="mt-3 rounded-2xl border border-danger px-4 py-4">
@@ -187,9 +205,9 @@ export function SettingsScreen() {
       <Section title="Data">
         <Pressable
           onPress={() =>
-            Alert.alert('Clear application data', 'This removes tasks, reviews, usage history, and custom categories from this device.', [
+            Alert.alert('Clear application data', 'This removes tasks, reviews, usage history, and custom categories from this device and deletes your cloud planner copy. This cannot be undone.', [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Clear', style: 'destructive', onPress: () => void wipeData() },
+              { text: 'Clear', style: 'destructive', onPress: () => void run(wipeData) },
             ])
           }
           className="rounded-2xl border border-danger px-4 py-4">
@@ -217,15 +235,6 @@ export function SettingsScreen() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="mt-6">
-      <Text className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">{title}</Text>
-      {children}
-    </View>
-  );
-}
-
 function Row({
   label,
   value,
@@ -237,8 +246,8 @@ function Row({
 }) {
   return (
     <View className="mb-2 flex-row items-center justify-between rounded-2xl bg-card px-4 py-3 dark:bg-card-dark">
-      <Text className="text-base text-ink dark:text-white">{label}</Text>
-      <Switch value={value} onValueChange={onValueChange} />
+      <Text className="mr-3 flex-1 text-base text-ink dark:text-white">{label}</Text>
+      <Switch accessibilityLabel={label} value={value} onValueChange={onValueChange} />
     </View>
   );
 }

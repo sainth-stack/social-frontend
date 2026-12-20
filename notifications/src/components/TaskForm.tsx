@@ -5,6 +5,8 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import { PRIORITIES, REMINDER_OPTIONS, REPEAT_OPTIONS, WEEKDAYS } from '@/constants/planner';
 import type { Category, RepeatType, TaskInput, TaskPriority, TaskWithCategory } from '@/types';
 import { combineDateAndTime, toDateKey, toTimeKey } from '@/utils/date';
+import { Button, Chip } from '@/components/ui/Controls';
+import { useTheme } from '@/theme/tokens';
 
 interface TaskFormProps {
   categories: Category[];
@@ -27,6 +29,7 @@ export function TaskForm({
   onSubmit,
   onDelete,
 }: TaskFormProps) {
+  const theme = useTheme();
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [scheduledDate, setScheduledDate] = useState(task?.scheduledDate ?? initialDate ?? toDateKey(new Date()));
@@ -66,6 +69,7 @@ export function TaskForm({
   };
 
   const handleSubmit = async () => {
+    if (saving) return;
     if (!title.trim()) {
       setError('Task title is required.');
       return;
@@ -74,12 +78,16 @@ export function TaskForm({
       setError('Choose at least one custom day.');
       return;
     }
+    if (endTime && endTime <= startTime) {
+      setError('End time must be later than start time.');
+      return;
+    }
 
     setSaving(true);
     setError(null);
     try {
       await onSubmit({
-        title,
+        title: title.trim(),
         description,
         scheduledDate,
         startTime,
@@ -102,20 +110,22 @@ export function TaskForm({
     <View className="gap-4 pb-10">
       <Field label="Title">
         <TextInput
+          accessibilityLabel="Task title"
           value={title}
           onChangeText={setTitle}
           placeholder="What needs to get done?"
-          placeholderTextColor="#9A9EA6"
+          placeholderTextColor={theme.muted}
           className="rounded-2xl border border-line bg-card px-4 py-3 text-base text-ink dark:border-line-dark dark:bg-card-dark dark:text-white"
         />
       </Field>
 
       <Field label="Description">
         <TextInput
+          accessibilityLabel="Task description"
           value={description}
           onChangeText={setDescription}
           placeholder="Optional details"
-          placeholderTextColor="#9A9EA6"
+          placeholderTextColor={theme.muted}
           multiline
           className="min-h-[88px] rounded-2xl border border-line bg-card px-4 py-3 text-base text-ink dark:border-line-dark dark:bg-card-dark dark:text-white"
         />
@@ -126,6 +136,14 @@ export function TaskForm({
         <PickerButton label="Start" value={startTime} onPress={() => setPicker('start')} />
         <PickerButton label="End" value={endTime || 'Optional'} onPress={() => setPicker('end')} />
       </View>
+      {endTime ? <Button title="Remove end time" variant="secondary" onPress={() => setEndTime('')} /> : null}
+      {!task ? <View className="flex-row flex-wrap gap-2">
+        <Chip label="Today" selected={scheduledDate === toDateKey(new Date())} onPress={() => setScheduledDate(toDateKey(new Date()))} />
+        <Chip label="In 15 minutes" selected={false} onPress={() => {
+          const next = new Date(Date.now() + 15 * 60_000);
+          setScheduledDate(toDateKey(next)); setStartTime(toTimeKey(next)); setEndTime('');
+        }} />
+      </View> : null}
 
       <Field label="Category">
         <View className="flex-row flex-wrap gap-2">
@@ -185,11 +203,11 @@ export function TaskForm({
       )}
 
       <View className="flex-row items-center justify-between rounded-2xl border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
-        <View>
+        <View className="mr-3 flex-1">
           <Text className="text-base font-medium text-ink dark:text-white">Reminder</Text>
           <Text className="text-sm text-ink-muted">Notify before or at the scheduled time</Text>
         </View>
-        <Switch value={reminderEnabled} onValueChange={setReminderEnabled} />
+        <Switch accessibilityLabel="Task reminder" value={reminderEnabled} onValueChange={setReminderEnabled} />
       </View>
 
       {reminderEnabled ? (
@@ -207,14 +225,8 @@ export function TaskForm({
         </Field>
       ) : null}
 
-      {error ? <Text className="text-sm text-danger">{error}</Text> : null}
-
-      <Pressable
-        onPress={() => void handleSubmit()}
-        disabled={saving}
-        className="items-center rounded-2xl bg-accent py-4">
-        <Text className="text-base font-semibold text-white">{saving ? 'Saving…' : submitLabel}</Text>
-      </Pressable>
+      {error ? <Text accessibilityLiveRegion="polite" className="text-sm text-danger">{error}</Text> : null}
+      <Button title={submitLabel} loading={saving} onPress={() => void handleSubmit()} />
 
       {onDelete ? (
         <Pressable onPress={onDelete} className="items-center rounded-2xl border border-danger py-4">
@@ -242,21 +254,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      className={`rounded-full px-3 py-2 ${selected ? 'bg-accent' : 'bg-card dark:bg-card-dark'} border ${
-        selected ? 'border-accent' : 'border-line dark:border-line-dark'
-      }`}>
-      <Text className={`text-sm ${selected ? 'text-white' : 'text-ink dark:text-white'}`}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function PickerButton({ label, value, onPress }: { label: string; value: string; onPress: () => void }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}`}
       onPress={onPress}
       className="flex-1 rounded-2xl border border-line bg-card px-3 py-3 dark:border-line-dark dark:bg-card-dark">
       <Text className="text-xs text-ink-muted">{label}</Text>

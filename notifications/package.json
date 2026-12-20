@@ -46,6 +46,7 @@
     "victory-native": "^45.0.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "~19.3.0",
     "babel-preset-expo": "^58.0.31",
     "eslint": "^9.0.0",
@@ -63,7 +64,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/utils/planner.test.ts"
+    "test": "tsx src/utils/planner.test.ts && tsx src/utils/reliability.test.ts"
   },
   "private": true
 }

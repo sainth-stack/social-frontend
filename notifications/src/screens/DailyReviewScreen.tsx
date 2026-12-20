@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 
@@ -6,6 +6,7 @@ import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useDayTasks } from '@/hooks/useDayTasks';
 import { toDateKey } from '@/utils/date';
+import { Button, Feedback, Header, Section } from '@/components/ui/Controls';
 
 export function DailyReviewScreen() {
   const today = toDateKey(new Date());
@@ -15,14 +16,18 @@ export function DailyReviewScreen() {
   const [couldImprove, setCouldImprove] = useState('');
   const [tomorrowPriority, setTomorrowPriority] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     void loadReview(today).then((review) => {
+      if (!active) return;
       if (!review) return;
       setWentWell(review.wentWell ?? '');
       setCouldImprove(review.couldImprove ?? '');
       setTomorrowPriority(review.tomorrowPriority ?? '');
-    });
+    }).catch(() => { if (active) setError('Could not load your reflection. Please reopen this screen to try again.'); });
+    return () => { active = false; };
   }, [loadReview, today]);
 
   const completed = tasks.filter((task) => task.status === 'completed');
@@ -30,8 +35,8 @@ export function DailyReviewScreen() {
 
   return (
     <Screen>
-      <Text className="mt-2 text-3xl font-semibold tracking-tight text-ink dark:text-white">Daily review</Text>
-      <Text className="mt-1 text-sm text-ink-muted">A short close to the day, saved on this device.</Text>
+      <Header eyebrow="Pause. Reflect. Reset." title="Close your day" subtitle="A few honest words today can make tomorrow a little better." right={<Button title="Close" variant="secondary" onPress={() => router.back()} />} />
+      {error ? <Feedback message={error} error /> : null}
 
       <View className="mt-5 rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
         <Text className="text-sm text-ink-muted">Overall productivity</Text>
@@ -104,9 +109,12 @@ export function DailyReviewScreen() {
             wentWell,
             couldImprove,
             tomorrowPriority,
+          }).then(() => {
+            router.back();
+          }).catch((error) => {
+            setError(error instanceof Error ? error.message : 'Your reflection was not saved. Please try again.');
           }).finally(() => {
             setSaving(false);
-            router.back();
           });
         }}
         className="mt-6 items-center rounded-2xl bg-accent py-4">
@@ -116,11 +124,3 @@ export function DailyReviewScreen() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="mt-6">
-      <Text className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">{title}</Text>
-      {children}
-    </View>
-  );
-}

@@ -2,6 +2,7 @@ import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { cancelAllTaskNotifications } from '@/services/NotificationManager';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -86,6 +87,7 @@ export async function signUpWithEmail(email: string, password: string): Promise<
 }
 
 export async function signOut(): Promise<void> {
+  await cancelAllTaskNotifications();
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
 }

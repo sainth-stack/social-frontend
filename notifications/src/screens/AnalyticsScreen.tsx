@@ -4,16 +4,15 @@ import { ProductivityOverview } from '@/components/ProductivityOverview';
 import { ScreenTimeSummaryCard } from '@/components/ScreenTimeSummaryCard';
 import { Screen } from '@/components/ui/Screen';
 import { useProductivityPeriod } from '@/hooks/useProductivityPeriod';
+import { Header, Section } from '@/components/ui/Controls';
 
 export function AnalyticsScreen() {
   const { period, overview, changePeriod, shift } = useProductivityPeriod('week');
 
   return (
     <Screen>
-      <Text className="mt-2 text-3xl font-semibold tracking-tight text-ink dark:text-white">Analytics</Text>
-      <Text className="mt-1 text-sm text-ink-muted">
-        Scores use the same SQLite records and eligible-task formula as the dashboard.
-      </Text>
+      <Header eyebrow="Build your momentum" title="Your progress" subtitle="See what's working, celebrate your wins, and plan a better tomorrow." />
+      {overview.total === 0 ? <Text className="text-sm leading-6 text-ink-muted">Complete your first task to start building your progress story. Switch periods to explore other dates.</Text> : null}
       <View className="mt-5">
         <ProductivityOverview
           period={period}
@@ -22,10 +21,9 @@ export function AnalyticsScreen() {
           onShift={shift}
         />
       </View>
-      <View className="mt-5">
-        <Text className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">Screen time</Text>
+      <Section title="Find your balance">
         <ScreenTimeSummaryCard />
-      </View>
+      </Section>
     </Screen>
   );
 }

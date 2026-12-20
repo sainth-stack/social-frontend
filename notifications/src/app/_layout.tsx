@@ -1,11 +1,12 @@
 import '@/global.css';
 import '@/services/usageBackgroundTask';
 
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Platform, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ErrorState, LoadingState } from '@/components/ui/Screen';
@@ -13,12 +14,31 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { PlannerProvider, usePlanner } from '@/contexts/PlannerContext';
 import { ScreenTimeProvider } from '@/contexts/ScreenTimeContext';
 import { LoginScreen } from '@/screens/LoginScreen';
+import { notificationTaskId } from '@/utils/reminders';
 
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { ready, error } = usePlanner();
   const scheme = useColorScheme();
+  const handled = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!ready || error || Platform.OS === 'web') return;
+    let active = true;
+    const redirect = (response: Notifications.NotificationResponse | null) => {
+      if (!active || !response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      const identifier = response.notification.request.identifier;
+      const id = notificationTaskId(response.notification.request.content.data?.taskId);
+      if (id === null || handled.current.has(identifier)) return;
+      handled.current.add(identifier);
+      router.push(`/task/${id}`);
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+    };
+    const subscription = Notifications.addNotificationResponseReceivedListener(redirect);
+    void Notifications.getLastNotificationResponseAsync().then(redirect).catch(() => undefined);
+    return () => { active = false; subscription.remove(); };
+  }, [ready, error]);
 
   useEffect(() => {
     if (ready) {
@@ -57,7 +77,7 @@ function AuthenticatedApp() {
   if (!session) return <LoginScreen />;
 
   return (
-    <PlannerProvider>
+    <PlannerProvider key={session.user.id}>
       <ScreenTimeProvider>
         <RootNavigator />
       </ScreenTimeProvider>

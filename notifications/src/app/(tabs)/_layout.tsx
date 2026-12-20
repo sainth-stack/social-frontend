@@ -1,22 +1,23 @@
 import { Tabs } from 'expo-router';
 import { BarChart3, CalendarDays, Hourglass, Settings, SunMedium } from '@/components/icons';
-import { useColorScheme } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '@/theme/tokens';
 
 export default function TabLayout() {
-  const scheme = useColorScheme();
-  const dark = scheme === 'dark';
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: dark ? '#8B9CFF' : '#3D5AFE',
-        tabBarInactiveTintColor: dark ? '#8B8F98' : '#8A8F98',
+        tabBarActiveTintColor: theme.accent,
+        tabBarInactiveTintColor: theme.muted,
         tabBarStyle: {
-          backgroundColor: dark ? '#17191E' : '#FFFFFF',
-          borderTopColor: dark ? '#2A2D34' : '#E7E5E0',
-          height: 64,
-          paddingBottom: 8,
+          backgroundColor: theme.card,
+          borderTopColor: theme.line,
+          height: 60 + Math.max(insets.bottom, 8),
+          paddingBottom: Math.max(insets.bottom, 8),
           paddingTop: 8,
         },
         tabBarLabelStyle: {

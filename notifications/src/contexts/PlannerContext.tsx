@@ -16,20 +16,19 @@ import {
   deleteTask,
   getTaskById,
   listTasks,
+  listTasksByDate,
   reconcileMissedTasks,
   rescheduleTask,
   updateTask,
   updateTaskStatus,
 } from '@/database/tasks';
 import { bootstrapApp, reconcileAppState } from '@/services/AppBootstrap';
-import { clearCloudPlanner, pushPlannerToCloud } from '@/services/CloudSync';
+import { clearCloudPlanner, pushPlannerToCloud, syncPlannerWithCloud } from '@/services/CloudSync';
 import {
   cancelAllTaskNotifications,
-  cancelTaskNotifications,
   getNotificationPermission,
   requestNotificationPermission,
   rescheduleAllNotifications,
-  scheduleTaskNotifications,
   type PermissionState,
 } from '@/services/NotificationManager';
 import type {
@@ -51,6 +50,10 @@ interface PlannerContextValue {
   categories: Category[];
   settings: AppSettings;
   permission: PermissionState;
+  syncStatus: 'idle' | 'pending' | 'syncing' | 'error';
+  syncError: string | null;
+  reminderError: string | null;
+  retrySync: () => Promise<void>;
   refresh: () => Promise<void>;
   saveTask: (input: TaskInput, id?: number) => Promise<void>;
   removeTask: (id: number, scope?: 'occurrence' | 'series') => Promise<void>;
@@ -98,6 +101,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [permission, setPermission] = useState<PermissionState>('undetermined');
+  const [syncStatus, setSyncStatus] = useState<PlannerContextValue['syncStatus']>('idle');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [reminderError, setReminderError] = useState<string | null>(null);
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
   const reconcileTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -114,16 +122,40 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     applyTheme(nextSettings.theme);
   }, []);
 
-  const syncCloud = useCallback(async () => {
+  const retrySync = useCallback(async () => {
+    if (syncTimer.current) { clearTimeout(syncTimer.current); syncTimer.current = null; }
+    setSyncStatus('syncing');
+    setSyncError(null);
     try {
       await pushPlannerToCloud();
-    } catch {
-      // Local SQLite remains the offline source of truth if the cloud write fails.
+      if (mounted.current) setSyncStatus('idle');
+    } catch (error) {
+      if (mounted.current) {
+        setSyncStatus('error');
+        setSyncError(error instanceof Error ? error.message : 'Your changes are saved on this device. Cloud sync could not finish.');
+      }
     }
+  }, []);
+
+  const syncCloud = useCallback(async () => {
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    setSyncStatus('pending');
+    syncTimer.current = setTimeout(() => { void retrySync(); }, 2000);
+  }, [retrySync]);
+
+  const patchTask = useCallback(async (id: number) => {
+    const next = await getTaskById(id);
+    setTasks((current) => current.map((task) => task.id === id && next ? next : task)
+      .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.startTime.localeCompare(b.startTime) || a.id - b.id));
+  }, []);
+  const updateReminders = useCallback(async (action: () => Promise<void>) => {
+    try { await action(); setReminderError(null); }
+    catch { setReminderError('Your planner is saved, but reminders could not update. Check notification settings and reopen the app to retry.'); }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    mounted.current = true;
 
     (async () => {
       try {
@@ -131,6 +163,16 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         await refresh();
         setReady(true);
+        setSyncStatus('syncing');
+        try {
+          await syncPlannerWithCloud();
+          if (cancelled) return;
+          await reconcileAppState();
+          await refresh();
+          setSyncStatus('idle');
+        } catch (error) {
+          if (!cancelled) { setSyncStatus('error'); setSyncError(error instanceof Error ? error.message : 'Cloud sync is unavailable. Your local planner is ready.'); }
+        }
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Failed to initialize the app.');
@@ -140,17 +182,21 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      mounted.current = false;
+      if (syncTimer.current) clearTimeout(syncTimer.current);
     };
   }, [refresh]);
 
   useEffect(() => {
+    if (!ready || error) return;
     const onChange = async (status: AppStateStatus) => {
       if (status !== 'active') return;
       try {
         await reconcileAppState();
         await refresh();
-      } catch {
-        // Keep the last known local state if reconciliation fails.
+        await syncCloud();
+      } catch (error) {
+        setSyncError(error instanceof Error ? error.message : 'Could not refresh your planner.');
       }
     };
 
@@ -158,71 +204,62 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     reconcileTimer.current = setInterval(() => {
       if (AppState.currentState !== 'active') return;
       void (async () => {
-        await reconcileMissedTasks();
-        await refresh();
-      })();
+        const changed = await reconcileMissedTasks();
+        if (changed > 0) { await refresh(); await syncCloud(); }
+      })().catch((error) => {
+        setSyncError(error instanceof Error ? error.message : 'Could not refresh your planner.');
+      });
     }, 60_000);
 
     return () => {
       sub.remove();
       if (reconcileTimer.current) clearInterval(reconcileTimer.current);
     };
-  }, [refresh]);
+  }, [ready, error, refresh, syncCloud]);
 
   const saveTask = useCallback(
     async (input: TaskInput, id?: number) => {
       if (id) {
-        const previous = await getTaskById(id);
         await updateTask(id, input);
-        if (previous) await cancelTaskNotifications(id);
-        const next = await getTaskById(id);
-        if (next) await scheduleTaskNotifications(next);
+        await patchTask(id);
       } else {
-        const created = await createTask(input);
-        await rescheduleAllNotifications();
-        await scheduleTaskNotifications(created);
+        await createTask(input);
+        setTasks(await listTasks());
       }
-      await refresh();
       await syncCloud();
+      await updateReminders(rescheduleAllNotifications);
     },
-    [refresh, syncCloud],
+    [patchTask, syncCloud, updateReminders],
   );
 
   const removeTask = useCallback(
     async (id: number, scope: 'occurrence' | 'series' = 'occurrence') => {
-      await cancelTaskNotifications(id);
       await deleteTask(id, scope);
-      await rescheduleAllNotifications();
-      await refresh();
+      setTasks(await listTasks());
       await syncCloud();
+      await updateReminders(rescheduleAllNotifications);
     },
-    [refresh, syncCloud],
+    [syncCloud, updateReminders],
   );
 
   const setStatus = useCallback(
     async (id: number, status: TaskStatus) => {
       await updateTaskStatus(id, status);
-      if (status === 'pending') {
-        const task = await getTaskById(id);
-        if (task) await scheduleTaskNotifications(task);
-      } else {
-        await cancelTaskNotifications(id);
-      }
-      await refresh();
+      await patchTask(id);
       await syncCloud();
+      await updateReminders(rescheduleAllNotifications);
     },
-    [refresh, syncCloud],
+    [patchTask, syncCloud, updateReminders],
   );
 
   const moveTask = useCallback(
     async (id: number, date: string, startTime: string, endTime?: string | null) => {
       await rescheduleTask(id, date, startTime, endTime);
-      const task = await getTaskById(id);
-      if (task) await scheduleTaskNotifications(task);
-      await refresh();
+      await patchTask(id);
       await syncCloud();
+      await updateReminders(rescheduleAllNotifications);
     },
-    [refresh, syncCloud],
+    [patchTask, syncCloud, updateReminders],
   );
 
   const saveSettingsHandler = useCallback(
@@ -230,11 +267,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       const next = await updateSettings(patch);
       setSettings(next);
       applyTheme(next.theme);
-      await rescheduleAllNotifications();
-      await refresh();
       await syncCloud();
+      if (['notificationsEnabled', 'notifyBefore', 'notifyAtTime', 'defaultReminderMinutes'].some((key) => key in patch)) await updateReminders(rescheduleAllNotifications);
     },
-    [refresh, syncCloud],
+    [syncCloud, updateReminders],
   );
 
   const enableNotifications = useCallback(async () => {
@@ -254,6 +290,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       categories,
       settings,
       permission,
+      syncStatus,
+      syncError,
+      reminderError,
+      retrySync,
       refresh,
       saveTask,
       removeTask,
@@ -281,20 +321,23 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       saveReview: async (input) => {
         const stats = summarizeDay(
           input.reviewDate,
-          tasks.filter((task) => task.scheduledDate === input.reviewDate),
+          await listTasksByDate(input.reviewDate),
         );
         await upsertReview(input, stats);
         await syncCloud();
       },
       wipeData: async () => {
+        if (syncTimer.current) { clearTimeout(syncTimer.current); syncTimer.current = null; }
         await cancelAllTaskNotifications();
         await clearAllAppData();
+        await refresh();
         try {
           await clearCloudPlanner();
-        } catch {
-          // Local wipe still succeeds if the cloud delete fails.
+        } catch (error) {
+          setSyncStatus('error');
+          setSyncError('Local data cleared, but cloud deletion failed. Reconnect and clear application data again.');
+          throw error;
         }
-        await refresh();
         await syncCloud();
       },
     }),
@@ -305,6 +348,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       categories,
       settings,
       permission,
+      syncStatus,
+      syncError,
+      reminderError,
+      retrySync,
       refresh,
       saveTask,
       removeTask,

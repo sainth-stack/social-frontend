@@ -7,13 +7,15 @@ import { Screen } from '@/components/ui/Screen';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
 import type { AppUsageCategory } from '@/types';
 import { APP_USAGE_CATEGORIES } from '@/utils/screenTime';
+import { Header, Feedback } from '@/components/ui/Controls';
 
 export function AppCategoriesScreen() {
   const { listAppsForCategorization, updateCategory } = useScreenTime();
   const [apps, setApps] = useState<{ packageName: string; appName: string; category: AppUsageCategory }[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void listAppsForCategorization().then(setApps);
+    void listAppsForCategorization().then(setApps).catch(() => setError('Could not load app categories. Please try again.'));
   }, [listAppsForCategorization]);
 
   return (
@@ -21,10 +23,8 @@ export function AppCategoriesScreen() {
       <Pressable onPress={() => router.back()} className="mt-2 self-start">
         <Text className="text-sm font-semibold text-accent">Back</Text>
       </Pressable>
-      <Text className="mt-3 text-3xl font-semibold tracking-tight text-ink dark:text-white">App categories</Text>
-      <Text className="mt-2 text-sm leading-5 text-ink-muted">
-        Categories stay on this device and are used for social, entertainment, and distraction insights.
-      </Text>
+      <Header title="App categories" subtitle="See which apps support your focus. All categories and usage stay on this device." />
+      {error ? <Feedback error message={error} /> : null}
 
       <View className="mt-6">
         {apps.length === 0 ? (
@@ -43,7 +43,7 @@ export function AppCategoriesScreen() {
                     onPress={() => {
                       void updateCategory(app.packageName, app.appName, item.value).then(() =>
                         listAppsForCategorization().then(setApps),
-                      );
+                      ).catch(() => setError('Could not save this app category. Please try again.'));
                     }}
                     className={`rounded-full px-3 py-2 ${
                       app.category === item.value ? 'bg-accent' : 'bg-canvas dark:bg-canvas-dark'

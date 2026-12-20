@@ -1,31 +1,39 @@
 import { type ReactNode } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { tokens, useTheme } from '@/theme/tokens';
+import { Button } from './Controls';
 
 interface ScreenProps {
   children: ReactNode;
   scroll?: boolean;
   padded?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }
 
-export function Screen({ children, scroll = true, padded = true }: ScreenProps) {
+export function Screen({ children, scroll = true, padded = true, refreshing = false, onRefresh }: ScreenProps) {
+  const theme = useTheme();
   const content = (
-    <View className={`flex-1 ${padded ? 'px-5' : ''}`}>{children}</View>
+    <View style={{ width: '100%', maxWidth: tokens.contentWidth, alignSelf: 'center' }} className={`${scroll ? '' : 'flex-1'} ${padded ? 'px-5' : ''}`}>{children}</View>
   );
 
   return (
     <SafeAreaView className="flex-1 bg-canvas dark:bg-canvas-dark" edges={['top']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {scroll ? (
         <ScrollView
           className="flex-1"
           contentContainerClassName="pb-28"
           showsVerticalScrollIndicator={false}
+          refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} colors={[theme.accent]} /> : undefined}
           keyboardShouldPersistTaps="handled">
           {content}
         </ScrollView>
       ) : (
         content
       )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -39,10 +47,11 @@ export function LoadingState({ label = 'Loading' }: { label?: string }) {
   );
 }
 
-export function ErrorState({ message }: { message: string }) {
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <View className="flex-1 items-center justify-center bg-canvas px-8 dark:bg-canvas-dark">
       <Text className="text-center text-base text-danger">{message}</Text>
+      {onRetry ? <View className="mt-4"><Button title="Try again" onPress={onRetry} /></View> : null}
     </View>
   );
 }

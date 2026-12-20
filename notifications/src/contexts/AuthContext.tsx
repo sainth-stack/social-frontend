@@ -28,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(data.session);
         setReady(true);
       }
-    });
+    }).catch(() => { if (!cancelled) setReady(true); });
 
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);

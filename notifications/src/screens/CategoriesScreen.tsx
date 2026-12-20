@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
-
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
-import { Button, Feedback, Header } from '@/components/ui/Controls';
+import { BackButton, Button, Feedback, Header } from '@/components/ui/Controls';
 
 const COLORS = ['#3D5AFE', '#7C5CFC', '#1F8A4C', '#C47B17', '#0F8B8D', '#C2413B', '#6B7280'];
 
@@ -24,15 +22,17 @@ export function CategoriesScreen() {
 
   return (
     <Screen>
-      <Header title="Organize your priorities" subtitle="Create a little structure for work, wellbeing, and everything in between." right={<Button title="Back" variant="secondary" onPress={() => router.back()} />} />
+      <BackButton label="Settings" />
+      <Header title="Categories" subtitle="Create a little structure for work, wellbeing, and everything in between." />
       {error ? <Feedback message={error} error /> : null}
-      <View className="mt-5 rounded-3xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
+      <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
         <TextInput
           value={name}
           onChangeText={setName}
+          accessibilityLabel="New category name"
           placeholder="New category"
           placeholderTextColor="#9A9EA6"
-          className="rounded-2xl border border-line px-4 py-3 text-ink dark:border-line-dark dark:text-white"
+          className="min-h-12 rounded-2xl border border-line px-4 py-3 text-base text-ink dark:border-line-dark dark:text-white"
         />
         <View className="mt-3 flex-row flex-wrap gap-2">
           {COLORS.map((item) => (
@@ -47,21 +47,16 @@ export function CategoriesScreen() {
             />
           ))}
         </View>
-        <Pressable
-          onPress={() => {
-            if (!name.trim()) return;
-            void run(async () => { await addCategory(name.trim(), color); setName(''); });
-          }}
-          className="mt-4 items-center rounded-2xl bg-accent py-3">
-          <Text className="font-semibold text-white">Add category</Text>
-        </Pressable>
+        <View className="mt-4">
+          <Button title="Add category" loading={busy} disabled={!name.trim()} onPress={() => void run(async () => { await addCategory(name.trim(), color); setName(''); })} />
+        </View>
       </View>
 
       <View className="mt-5">
         {categories.map((category) => (
           <View
             key={category.id}
-            className="mb-3 rounded-2xl border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
+            className="mb-3 rounded-3xl border border-line bg-card px-4 py-2 dark:border-line-dark dark:bg-card-dark">
             <View className="flex-row items-center">
               <View className="mr-3 h-3 w-3 rounded-full" style={{ backgroundColor: category.color }} />
               {editingId === category.id ? (

@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -34,6 +34,18 @@ def test_ai_checks_hours_conflicts_and_recurrence():
         task("Valid", "12:00"), task("Draft conflict", "12:15"), task("Adjacent", "12:30")]}, payload)
     assert [item["title"] for item in result["tasks"]] == ["Valid", "Adjacent"]
     assert len(result["warnings"]) == 3
+
+
+def test_ai_repeating_task_starts_at_next_occurrence_when_first_has_passed():
+    yesterday = datetime.now(timezone.utc).date() - timedelta(days=1)
+    payload = AiPlanIn(prompt="Habit", start_date=yesterday.isoformat(), horizon_days=10, timezone="UTC", day_start="00:00", day_end="23:59")
+    result = validate_plan({"tasks": [
+        {"title": "Walk", "date": yesterday.isoformat(), "start_time": "12:00", "repeat_type": "daily"},
+        {"title": "One-off", "date": yesterday.isoformat(), "start_time": "12:00"},
+    ]}, payload)
+    assert [item["title"] for item in result["tasks"]] == ["Walk"]
+    assert result["tasks"][0]["date"] > yesterday.isoformat()
+    assert len(result["warnings"]) == 1
 
 
 @pytest.mark.parametrize("tasks", [42, {}, "bad", None])

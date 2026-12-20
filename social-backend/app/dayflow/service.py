@@ -13,6 +13,7 @@ from app.dayflow.models import (
     MAX_LIST_LIMIT,
     PROFILES_COLLECTION,
     RESOURCE_COLLECTIONS,
+    SERVER_ONLY_COLLECTIONS,
     SETTINGS_COLLECTION,
 )
 from app.dayflow.schemas import RESOURCE_SCHEMAS, SettingsIn, SyncPushIn
@@ -338,3 +339,5 @@ def wipe_user_data(db: Database, user_id: str) -> None:
         **SettingsIn().model_dump(exclude={"updated_at"}),
         "user_id": user_id, "updated_at": now, "server_updated_at": now,
     }, upsert=True)
+    for collection in SERVER_ONLY_COLLECTIONS:
+        db[collection].delete_many({"user_id": user_id})

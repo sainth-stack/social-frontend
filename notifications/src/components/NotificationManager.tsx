@@ -3,7 +3,7 @@ import { Linking, Platform, Text, View } from 'react-native';
 import { Bell } from '@/components/icons';
 
 import { usePlanner } from '@/contexts/PlannerContext';
-import { Button, Feedback } from '@/components/ui/Controls';
+import { Button } from '@/components/ui/Controls';
 import { useTheme } from '@/theme/tokens';
 
 export function NotificationManager() {
@@ -17,19 +17,20 @@ export function NotificationManager() {
   }
 
   return (
-    <View className="mb-4 rounded-3xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
-      <View className="flex-row items-center">
-        <Bell size={18} color={theme.accent} />
-        <Text className="ml-2 flex-1 text-sm text-ink dark:text-white">
-          Notifications are {permission === 'denied' ? 'blocked' : 'off'}. Enable them to receive task reminders.
-        </Text>
+    <View className="mb-4 rounded-3xl border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
+      <View className="flex-row items-center gap-3">
+        <View className="h-9 w-9 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark"><Bell size={16} color={theme.accent} /></View>
+        <View className="flex-1">
+          <Text className="text-sm font-semibold text-ink dark:text-white">Reminders are {permission === 'denied' ? 'blocked' : 'off'}</Text>
+          <Text className="text-xs text-ink-muted">Allow notifications to get task reminders.</Text>
+        </View>
+        <Button size="sm" variant="secondary" title={permission === 'denied' ? 'Open settings' : 'Turn on'} loading={busy} onPress={() => {
+          setBusy(true); setError(null);
+          const action = permission === 'denied' ? Linking.openSettings() : enableNotifications();
+          void action.catch(() => setError('Could not open notification settings. Please try again.')).finally(() => setBusy(false));
+        }} />
       </View>
-      {error ? <Feedback message={error} error /> : null}
-      <View className="mt-3"><Button title={permission === 'denied' ? 'Open settings' : 'Enable reminders'} loading={busy} onPress={() => {
-        setBusy(true); setError(null);
-        const action = permission === 'denied' ? Linking.openSettings() : enableNotifications();
-        void action.catch(() => setError('Could not open notification settings. Please try again.')).finally(() => setBusy(false));
-      }} /></View>
+      {error ? <Text accessibilityLiveRegion="polite" className="mt-2 text-sm text-danger">{error}</Text> : null}
     </View>
   );
 }

@@ -6,15 +6,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppUsageRow } from '@/components/AppUsageRow';
 import { EmptyState } from '@/components/EmptyState';
 import { ProgressBar } from '@/components/GoalCard';
-import { Sparkles } from '@/components/icons';
+import { ChevronRight, Sparkles } from '@/components/icons';
 import { RangeSelector } from '@/components/RangeSelector';
 import { ScreenTimeChart } from '@/components/ScreenTimeChart';
 import { CATEGORY_COLORS, Change, MiniCard } from '@/components/UsageWidgets';
-import { Card, Chip, Header, Section } from '@/components/ui/Controls';
+import { BackButton, Button, Card, Chip, Header, Section } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
-import { palette } from '@/theme/tokens';
+import { palette, useTheme } from '@/theme/tokens';
 import { formatLongDate, formatShortDate, toDateKey } from '@/utils/date';
 import { buildRange, previousRange, type DateRange } from '@/utils/ranges';
 import { formatDuration, type ScreenTimeReport } from '@/utils/screenTime';
@@ -35,6 +35,7 @@ const PREVIOUS_LABEL: Record<DateRange['preset'], string> = {
 };
 
 export function ScreenTimeScreen() {
+  const theme = useTheme();
   const { settings } = usePlanner();
   const {
     supported,
@@ -125,6 +126,7 @@ export function ScreenTimeScreen() {
 
   return (
     <Screen refreshing={syncing} onRefresh={() => void refreshUsage()}>
+      <BackButton />
       <Header
         eyebrow="Find a healthier balance"
         title="Screen time"
@@ -135,7 +137,7 @@ export function ScreenTimeScreen() {
         <RangeSelector range={range} presets={['day', 'week', 'month', 'custom']} weekStartsOn={settings.weekStartsOn} onChange={setRange} allowFuture={false} />
       </View>
 
-      <View className="mt-3 flex-row rounded-full bg-card p-1 dark:bg-card-dark">
+      <View className="mt-3 flex-row rounded-full border border-line bg-card p-1 dark:border-line-dark dark:bg-card-dark">
         {TABS.map((item) => (
           <Pressable
             key={item.value}
@@ -182,13 +184,17 @@ export function ScreenTimeScreen() {
         <Insights report={report} range={range} multiDay={multiDay} />
       )}
 
-      <Pressable accessibilityRole="button" onPress={() => router.push('/screentime/categories')} className="mt-4 rounded-2xl bg-card px-4 py-4 dark:bg-card-dark">
-        <Text className="text-base text-ink dark:text-white">Categorize applications</Text>
-        <Text className="mt-1 text-xs text-ink-muted">Correct categories make the social and entertainment numbers accurate.</Text>
+      <Pressable accessibilityRole="button" onPress={() => router.push('/screentime/categories')}
+        className="mt-6 flex-row items-center gap-3 rounded-3xl border border-line bg-card p-4 active:opacity-80 dark:border-line-dark dark:bg-card-dark">
+        <View className="flex-1">
+          <Text className="text-base font-semibold text-ink dark:text-white">Categorize applications</Text>
+          <Text className="mt-1 text-xs leading-4 text-ink-muted">Correct categories make the social and entertainment numbers accurate.</Text>
+        </View>
+        <ChevronRight size={18} color={theme.muted} />
       </Pressable>
 
       {!batteryUnrestricted ? (
-        <Pressable accessibilityRole="button" onPress={() => void openBatterySettings()} className="mt-3 rounded-2xl border border-line px-4 py-4 dark:border-line-dark">
+        <Pressable accessibilityRole="button" onPress={() => void openBatterySettings()} className="mt-3 rounded-3xl border border-line p-4 active:opacity-80 dark:border-line-dark">
           <Text className="text-sm leading-5 text-ink-muted">
             Android battery optimization can delay background refreshes. Opening Dayflow always refreshes usage. You can review battery settings if you want more frequent background updates.
           </Text>
@@ -333,15 +339,14 @@ function PermissionExplainer({
 }) {
   return (
     <SafeAreaView className="flex-1 bg-canvas px-5 dark:bg-canvas-dark" edges={['top']}>
-      <Text className="mt-8 text-3xl font-semibold tracking-tight text-ink dark:text-white">{title}</Text>
+      <BackButton />
+      <Text className="mt-4 text-3xl font-semibold tracking-tight text-ink dark:text-white">{title}</Text>
       <Text className="mt-4 text-base leading-6 text-ink-muted">{message}</Text>
-      <Pressable onPress={() => void onPrimary()} className="mt-8 items-center rounded-full bg-accent py-4">
-        <Text className="text-base font-semibold text-white">{primaryLabel}</Text>
-      </Pressable>
-      <Pressable onPress={onSecondary} className="mt-3 items-center rounded-full py-4">
-        <Text className="text-base font-semibold text-ink dark:text-white">{secondaryLabel}</Text>
-      </Pressable>
-      <View className="mt-6 rounded-3xl bg-card p-5 dark:bg-card-dark">
+      <View className="mt-8 gap-2">
+        <Button title={primaryLabel} onPress={() => void onPrimary()} />
+        <Button title={secondaryLabel} variant="ghost" onPress={onSecondary} />
+      </View>
+      <View className="mt-6 rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
         <Text className="text-sm font-semibold text-ink dark:text-white">
           Android says &quot;App was denied access&quot;?
         </Text>
@@ -350,11 +355,7 @@ function PermissionExplainer({
           open Dayflow&apos;s App info, tap the ⋮ menu at the top right, choose &quot;Allow restricted settings&quot;,
           confirm, then turn on Usage access again.
         </Text>
-        <Pressable
-          onPress={() => void Linking.openSettings()}
-          className="mt-4 self-start rounded-full border border-line px-4 py-2 dark:border-line-dark">
-          <Text className="text-sm font-semibold text-ink dark:text-white">Open Dayflow app info</Text>
-        </Pressable>
+        <View className="mt-4 self-start"><Button size="sm" variant="secondary" title="Open Dayflow app info" onPress={() => void Linking.openSettings()} /></View>
       </View>
     </SafeAreaView>
   );

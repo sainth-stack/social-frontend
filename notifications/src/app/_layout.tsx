@@ -62,6 +62,10 @@ function RootNavigator() {
         <Stack.Screen name="categories" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="screentime/categories" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="screentime/app/[pkg]" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="assistant" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="money/upload" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="money/transactions" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="money/accounts" options={{ animation: 'slide_from_right' }} />
       </Stack>
     </>
   );

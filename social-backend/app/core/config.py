@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     )
     dayflow_bedrock_region: Optional[str] = Field(default=None, validation_alias="DAYFLOW_BEDROCK_REGION")
     dayflow_ai_plans_per_hour: int = Field(default=20, ge=1, validation_alias="DAYFLOW_AI_PLANS_PER_HOUR")
+    dayflow_statement_uploads_per_hour: int = Field(default=30, ge=1, validation_alias="DAYFLOW_STATEMENT_UPLOADS_PER_HOUR")
+    dayflow_money_ai_per_hour: int = Field(default=30, ge=1, validation_alias="DAYFLOW_MONEY_AI_PER_HOUR")
+    dayflow_assistant_messages_per_hour: int = Field(default=60, ge=1, validation_alias="DAYFLOW_ASSISTANT_MESSAGES_PER_HOUR")
 
     @field_validator("image_provider", mode="before")
     @classmethod

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { AddTaskButton } from '@/components/AddTaskButton';
+import { Settings as SettingsIcon, Smartphone, Sparkles } from '@/components/icons';
 import { DailySummary } from '@/components/DailySummary';
 import { EmptyState } from '@/components/EmptyState';
 import { NotificationManager } from '@/components/NotificationManager';
@@ -13,12 +14,14 @@ import { Screen } from '@/components/ui/Screen';
 import { TIME_OF_DAY_LABELS, TIME_OF_DAY_ORDER } from '@/constants/planner';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useDayTasks } from '@/hooks/useDayTasks';
-import { Button, Card, Feedback, Header } from '@/components/ui/Controls';
+import { Button, Card, Feedback, Header, IconButton } from '@/components/ui/Controls';
+import { useTheme } from '@/theme/tokens';
 import type { DailyReview, TaskWithCategory } from '@/types';
 import { formatLongDate, greetingForHour, minutesFromTime, toDateKey, toTimeKey } from '@/utils/date';
 
 export function TodayScreen() {
   const today = toDateKey(new Date());
+  const theme = useTheme();
   const { settings, tasks: allTasks, goals, setStatus, removeTask, moveTask, loadReview, refresh, reminderError } = usePlanner();
   const { grouped, stats, tasks } = useDayTasks(today);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,7 +63,9 @@ export function TodayScreen() {
         setRefreshing(true);
         void run(refresh).finally(() => setRefreshing(false));
       }}>
-        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Make room for what matters. One task at a time." right={<Button title="Settings" variant="secondary" onPress={() => router.push('/settings')} />} />
+        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Make room for what matters. One task at a time."
+          right={<IconButton label="Settings" onPress={() => router.push('/settings')}><SettingsIcon size={20} color={theme.text} /></IconButton>} />
+        <NotificationManager />
         {actionError ? <Feedback message={actionError} error /> : null}
         {reminderError ? <Feedback message={reminderError} error /> : null}
         {nextTask ? (
@@ -74,7 +79,7 @@ export function TodayScreen() {
             </View>
           </Card>
         ) : null}
-        <DashboardSummary tasks={allTasks} goals={goals} weekStartsOn={settings.weekStartsOn} />
+        <DashboardSummary tasks={allTasks} goals={goals} weekStartsOn={settings.weekStartsOn} startOfDay={settings.startOfDay} />
 
         {afterEndOfDay || stats.total > 0 ? (
           <View className="mt-4">
@@ -84,7 +89,9 @@ export function TodayScreen() {
 
         <View className="mt-6">
           {tasks.length === 0 ? (
-            <EmptyState title="A little space to start fresh" message="Plan your first task. We'll help you stay on track with a gentle reminder." actionLabel="Plan a task" onAction={() => router.push('/task/new')} />
+            <View className="mb-5">
+              <EmptyState title="A little space to start fresh" message="Plan your first task. We'll help you stay on track with a gentle reminder." actionLabel="Plan a task" onAction={() => router.push('/task/new')} />
+            </View>
           ) : (
             TIME_OF_DAY_ORDER.map((slot) =>
               grouped[slot].length === 0 ? null : (
@@ -111,14 +118,9 @@ export function TodayScreen() {
           )}
         </View>
         <View className="mb-4 flex-row gap-3">
-          <Pressable accessibilityRole="button" onPress={() => router.push('/analytics')} className="min-h-16 flex-1 rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
-            <Text className="font-semibold text-ink dark:text-white">Your progress ↗</Text><Text className="mt-1 text-xs text-ink-muted">Trends & insights</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/ai/plan')} className="min-h-16 flex-1 rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
-            <Text className="font-semibold text-ink dark:text-white">Plan with AI ↗</Text><Text className="mt-1 text-xs text-ink-muted">Turn a goal into a schedule</Text>
-          </Pressable>
+          <QuickLink title="Plan with AI" subtitle="Turn a goal into a schedule" icon={<Sparkles size={18} color={theme.accent} />} onPress={() => router.push('/ai/plan')} />
+          <QuickLink title="Screen time" subtitle="See where your day goes" icon={<Smartphone size={18} color={theme.accent} />} onPress={() => router.push('/screentime')} />
         </View>
-        <NotificationManager />
       </Screen>
       <AddTaskButton date={today} />
       <RescheduleSheet
@@ -136,5 +138,16 @@ export function TodayScreen() {
         }}
       />
     </View>
+  );
+}
+
+function QuickLink({ title, subtitle, icon, onPress }: { title: string; subtitle: string; icon: ReactNode; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
+      className="min-h-16 flex-1 rounded-3xl border border-line bg-card p-4 active:opacity-80 dark:border-line-dark dark:bg-card-dark">
+      <View className="h-9 w-9 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark">{icon}</View>
+      <Text className="mt-3 font-semibold text-ink dark:text-white">{title}</Text>
+      <Text className="mt-0.5 text-xs text-ink-muted">{subtitle}</Text>
+    </Pressable>
   );
 }

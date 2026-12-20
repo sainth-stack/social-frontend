@@ -1,18 +1,44 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { ChevronLeft } from '@/components/icons';
 import { palette, useTheme } from '@/theme/tokens';
 
-export function Button({ title, onPress, variant = 'primary', loading = false, disabled = false }: {
-  title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'danger'; loading?: boolean; disabled?: boolean;
+// Radius scale: surfaces (cards, sheets, banners) rounded-3xl; controls and rows inside surfaces rounded-2xl; chips and pills rounded-full.
+
+export function Button({ title, onPress, variant = 'primary', size = 'md', icon, loading = false, disabled = false }: {
+  title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; size?: 'md' | 'sm'; icon?: ReactNode; loading?: boolean; disabled?: boolean;
 }) {
   const theme = useTheme();
+  const surface = variant === 'primary' ? 'bg-accent' : variant === 'ghost' ? '' : 'border border-line bg-card dark:border-line-dark dark:bg-card-dark';
+  const text = variant === 'primary' ? 'text-white' : variant === 'danger' ? 'text-danger' : variant === 'ghost' ? 'text-accent dark:text-accent-dark' : 'text-ink dark:text-white';
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading} onPress={onPress}
-      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-2xl px-5 py-3 ${variant === 'primary' ? 'bg-accent' : 'border border-line bg-card dark:border-line-dark dark:bg-card-dark'} ${disabled || loading ? 'opacity-50' : 'active:opacity-80'}`}>
-      {loading ? <ActivityIndicator color={variant === 'primary' ? palette.white : theme.accent} /> : null}
-      <Text className={`text-base font-semibold ${variant === 'primary' ? 'text-white' : variant === 'danger' ? 'text-danger' : 'text-ink dark:text-white'}`}>{title}</Text>
+      className={`flex-row items-center justify-center gap-2 rounded-2xl ${size === 'sm' ? 'min-h-10 px-4 py-2' : 'min-h-12 px-5 py-3'} ${surface} ${disabled || loading ? 'opacity-50' : 'active:opacity-80'}`}>
+      {loading ? <ActivityIndicator color={variant === 'primary' ? palette.white : theme.accent} /> : icon}
+      <Text className={`${size === 'sm' ? 'text-sm' : 'text-base'} font-semibold ${text}`}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export function IconButton({ label, onPress, children, tone = 'card' }: { label: string; onPress: () => void; children: ReactNode; tone?: 'card' | 'accent' }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6}
+      className={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${tone === 'accent' ? 'bg-accent' : 'border border-line bg-card dark:border-line-dark dark:bg-card-dark'}`}>
+      {children}
+    </Pressable>
+  );
+}
+
+export function BackButton({ label = 'Back' }: { label?: string }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} hitSlop={8}
+      className="mt-3 h-11 flex-row items-center gap-1 self-start rounded-full pr-3 active:opacity-70">
+      <ChevronLeft size={22} color={theme.accent} />
+      <Text className="text-base font-medium text-accent dark:text-accent-dark">{label}</Text>
     </Pressable>
   );
 }
@@ -30,20 +56,25 @@ export function Header({ title, subtitle, eyebrow, right }: { title: string; sub
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <View className={`rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark ${className}`}>{children}</View>;
+export function Card({ children, className = '', onPress, label }: { children: ReactNode; className?: string; onPress?: () => void; label?: string }) {
+  const style = `rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark ${className}`;
+  if (onPress) {
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} className={`${style} active:opacity-80`}>{children}</Pressable>;
+  }
+  return <View className={style}>{children}</View>;
 }
 
 export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return <View className="mt-6"><View className="mb-3 flex-row items-center justify-between gap-3">
+  return <View className="mt-6"><View className="mb-3 min-h-6 flex-row items-center justify-between gap-3">
     <Text accessibilityRole="header" className="flex-1 text-base font-semibold text-ink dark:text-white">{title}</Text>{action}
   </View>{children}</View>;
 }
 
-export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+export function Chip({ label, selected, onPress, small = false, dot }: { label: string; selected: boolean; onPress: () => void; small?: boolean; dot?: string }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress}
-    className={`min-h-11 items-center justify-center rounded-full border px-4 py-3 ${selected ? 'border-accent bg-accent' : 'border-line bg-card dark:border-line-dark dark:bg-card-dark'}`}>
-    <Text className={`text-sm font-medium ${selected ? 'text-white' : 'text-ink dark:text-white'}`}>{label}</Text>
+    className={`flex-row items-center justify-center gap-1.5 rounded-full border ${small ? 'min-h-9 px-3.5 py-1.5' : 'min-h-11 px-4 py-3'} ${selected ? 'border-accent bg-accent' : 'border-line bg-card dark:border-line-dark dark:bg-card-dark'}`}>
+    {dot ? <View className="h-2 w-2 rounded-full" style={{ backgroundColor: selected ? palette.white : dot }} /> : null}
+    <Text className={`${small ? 'text-[13px]' : 'text-sm'} font-medium ${selected ? 'text-white' : 'text-ink dark:text-white'}`}>{label}</Text>
   </Pressable>;
 }
 
@@ -57,21 +88,26 @@ export function TextField({ label, error, ...props }: TextInputProps & { label: 
 }
 
 export function Feedback({ message, error = false }: { message: string; error?: boolean }) {
-  return <View className="my-3 rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
+  return <View className={`my-3 rounded-3xl border p-4 ${error ? 'border-danger/30 bg-danger/5' : 'border-line bg-card dark:border-line-dark dark:bg-card-dark'}`}>
     <Text accessibilityLiveRegion="polite" className={`text-sm leading-5 ${error ? 'text-danger' : 'text-ink dark:text-white'}`}>{message}</Text>
   </View>;
 }
 
-export function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ visible, title, onClose, children, showCancel = true }: { visible: boolean; title: string; onClose: () => void; children: ReactNode; showCancel?: boolean }) {
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     <View className="flex-1 justify-end bg-black/50">
       <Pressable accessibilityRole="button" accessibilityLabel="Close sheet" onPress={onClose} className="flex-1" />
       <SafeAreaView edges={['bottom']} className="max-h-[85%] rounded-t-3xl bg-card dark:bg-card-dark" accessibilityViewIsModal>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="p-6">
+        <View className="items-center pt-3"><View className="h-1 w-10 rounded-full bg-line dark:bg-line-dark" /></View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-6 pb-6 pt-4">
           <Text accessibilityRole="header" className="mb-5 text-xl font-semibold text-ink dark:text-white">{title}</Text>
-          <View className="gap-3">{children}<Button title="Cancel" variant="secondary" onPress={onClose} /></View>
+          <View className="gap-3">{children}{showCancel ? <Button title="Cancel" variant="secondary" onPress={onClose} /> : null}</View>
         </ScrollView>
       </SafeAreaView>
     </View>
   </Modal>;
+}
+
+export function Divider() {
+  return <View className="h-px bg-line dark:bg-line-dark" />;
 }

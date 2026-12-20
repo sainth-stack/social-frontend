@@ -1,5 +1,6 @@
 import { buildRangeInsights, computeStreaks, rangeTotals, type InsightTask } from './insights';
 import { buildAppUsageReport, buildScreenTimeReport } from './screenTime';
+import { detectPlanDays, planLengthLabel, scheduleLabel } from './planPrompt';
 import type { DailyUsageRecord } from '../types';
 import { buildRange, customRange, enumerateDates, previousRange, rangeLength, shiftRange } from './ranges';
 
@@ -124,5 +125,15 @@ assert(appReport.sharePercent === 45, 'app share of screen time');
 assert(appReport.averageSessionMs === Math.round((90 * 60_000) / 40), 'average session length');
 assert(appReport.daysUsed === 2 && appReport.busiestDay?.date === '2026-12-14', 'app busiest day');
 assert(appReport.changePercent === -10, 'app change against previous period');
+
+assert(detectPlanDays('Run a 10K in 8 weeks') === 56, 'detects weeks');
+assert(detectPlanDays('read every night for a month') === 30, 'detects "a month"');
+assert(detectPlanDays('finish in three weeks') === 21, 'detects word numbers');
+assert(detectPlanDays('practice for 3 days') === 7, 'short plans are at least a week');
+assert(detectPlanDays('get fit in 6 months') === 90, 'long plans are capped');
+assert(detectPlanDays('learn guitar') === null, 'no timeframe means default');
+assert(planLengthLabel(28) === '4 weeks' && planLengthLabel(7) === '1 week' && planLengthLabel(30) === '30 days', 'plan length labels');
+assert(scheduleLabel({ date: '2026-12-21', repeatType: 'custom', repeatDays: [5, 1, 3] }) === 'Every Mon, Wed, Fri', 'repeat days are sorted');
+assert(scheduleLabel({ date: '2026-12-21', repeatType: 'weekdays', repeatDays: [] }) === 'Weekdays', 'weekday label');
 
 console.log('Insight tests passed');

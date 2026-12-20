@@ -4,19 +4,21 @@ import { router } from 'expo-router';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { ProgressBar } from '@/components/GoalCard';
-import { Trophy } from '@/components/icons';
+import { Flame, Lightbulb, Trophy } from '@/components/icons';
 import { RangeSelector } from '@/components/RangeSelector';
 import { progressFromCounts } from '@/database/goals';
 import type { GoalWithProgress, TaskWithCategory } from '@/types';
 import { completionPercent } from '@/utils/analytics';
 import { formatShortDate, toDateKey } from '@/utils/date';
-import { buildRange, type DateRange } from '@/utils/ranges';
-import { palette } from '@/theme/tokens';
+import { buildRangeInsights, computeStreaks } from '@/utils/insights';
+import { buildRange, previousRange, type DateRange } from '@/utils/ranges';
+import { palette, useTheme } from '@/theme/tokens';
 
 interface DashboardSummaryProps {
   tasks: TaskWithCategory[];
   goals: GoalWithProgress[];
   weekStartsOn: 0 | 1;
+  startOfDay: string;
 }
 
 export function summarizeRange(tasks: TaskWithCategory[], goals: GoalWithProgress[], range: DateRange) {
@@ -60,9 +62,17 @@ export function summarizeRange(tasks: TaskWithCategory[], goals: GoalWithProgres
   };
 }
 
-export function DashboardSummary({ tasks, goals, weekStartsOn }: DashboardSummaryProps) {
-  const [range, setRange] = useState(() => buildRange('day', toDateKey(new Date()), weekStartsOn));
+export function DashboardSummary({ tasks, goals, weekStartsOn, startOfDay }: DashboardSummaryProps) {
+  const theme = useTheme();
+  const today = toDateKey(new Date());
+  const [range, setRange] = useState(() => buildRange('day', today, weekStartsOn));
   const summary = useMemo(() => summarizeRange(tasks, goals, range), [tasks, goals, range]);
+  const streaks = useMemo(() => computeStreaks(tasks, today), [tasks, today]);
+  const insights = useMemo(
+    () => buildRangeInsights(range, previousRange(range, weekStartsOn), tasks, goals, startOfDay, (goal) => (goal.completedAt ? toDateKey(new Date(goal.completedAt)) : null)),
+    [tasks, goals, range, weekStartsOn, startOfDay],
+  );
+  const delta = insights.percentDelta;
 
   return (
     <Animated.View entering={FadeInDown.duration(280)} className="gap-3">
@@ -74,7 +84,12 @@ export function DashboardSummary({ tasks, goals, weekStartsOn }: DashboardSummar
             <Text className="text-sm text-ink-muted">Tasks completed</Text>
             <Text className="mt-1 text-4xl font-semibold tracking-tight text-ink dark:text-white">{summary.percent}%</Text>
           </View>
-          <Text className="text-xs text-ink-faint">{summary.completed} of {summary.total - summary.skipped} tasks</Text>
+          <View className="items-end">
+            <Text className="text-xs text-ink-faint">{summary.completed} of {summary.total - summary.skipped} tasks</Text>
+            {delta !== null && delta !== 0 ? (
+              <Text className={`mt-1 text-xs font-semibold ${delta > 0 ? 'text-success' : 'text-danger'}`}>{delta > 0 ? '+' : ''}{delta} pts vs previous</Text>
+            ) : null}
+          </View>
         </View>
         <View className="mt-4"><ProgressBar percent={summary.percent} /></View>
         <View className="mt-4 flex-row justify-between">
@@ -83,7 +98,33 @@ export function DashboardSummary({ tasks, goals, weekStartsOn }: DashboardSummar
           <Stat label="Missed" value={summary.missed} className="text-danger" />
           <Stat label="Skipped" value={summary.skipped} className="text-skip" />
         </View>
+        {streaks.longest > 0 ? (
+          <View className="mt-4 flex-row items-center gap-2 rounded-2xl bg-canvas px-3 py-2.5 dark:bg-canvas-dark">
+            <Flame size={16} color={streaks.current > 0 ? palette.warning : theme.muted} />
+            <Text className="flex-1 text-sm text-ink dark:text-white">
+              {streaks.current > 0 ? `${streaks.current}-day streak` : 'No active streak'}
+              <Text className="text-ink-muted"> · best {streaks.longest} day{streaks.longest === 1 ? '' : 's'}</Text>
+            </Text>
+          </View>
+        ) : null}
       </View>
+
+      {range.preset !== 'day' && insights.tips.length > 0 ? (
+        <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
+          <View className="mb-2 flex-row items-center gap-2">
+            <Lightbulb size={16} color={theme.accent} />
+            <Text className="text-sm font-semibold text-ink dark:text-white">What stands out</Text>
+          </View>
+          <View className="gap-2">
+            {insights.tips.slice(0, 3).map((tip) => (
+              <View key={tip} className="flex-row gap-2">
+                <View className="mt-2 h-1.5 w-1.5 rounded-full bg-accent" />
+                <Text className="flex-1 text-sm leading-5 text-ink-muted">{tip}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
 
       <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
         <View className="flex-row items-start justify-between">

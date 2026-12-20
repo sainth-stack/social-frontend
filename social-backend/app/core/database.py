@@ -217,6 +217,23 @@ def _index_specs() -> dict[str, list[IndexModel]]:
         ],
         "dayflow_settings": [idx(("user_id", ASCENDING), unique=True)],
         "dayflow_profiles": [idx(("user_id", ASCENDING), unique=True)],
+        "dayflow_money_accounts": [idx(("user_id", ASCENDING), ("id", ASCENDING), unique=True)],
+        "dayflow_money_statements": [
+            idx(("user_id", ASCENDING), ("id", ASCENDING), unique=True),
+            idx(("user_id", ASCENDING), ("account_id", ASCENDING), ("created_at", DESCENDING)),
+        ],
+        "dayflow_money_transactions": [
+            idx(("user_id", ASCENDING), ("id", ASCENDING), unique=True),
+            idx(("user_id", ASCENDING), ("account_id", ASCENDING), ("fingerprint", ASCENDING), unique=True),
+            idx(("user_id", ASCENDING), ("date", DESCENDING)),
+            idx(("user_id", ASCENDING), ("statement_id", ASCENDING)),
+        ],
+        "dayflow_money_rules": [idx(("user_id", ASCENDING), ("merchant_key", ASCENDING), unique=True)],
+        "dayflow_money_insights": [idx(("user_id", ASCENDING), ("account_id", ASCENDING), ("from", ASCENDING), ("to", ASCENDING))],
+        "dayflow_assistant_messages": [
+            idx(("user_id", ASCENDING), ("conversation_id", ASCENDING), ("created_at", ASCENDING)),
+            idx(("user_id", ASCENDING), ("id", ASCENDING), unique=True),
+        ],
     }
 
 

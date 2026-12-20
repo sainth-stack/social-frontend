@@ -192,6 +192,12 @@ def validate_plan(raw: dict[str, Any], payload: AiPlanIn) -> dict[str, Any]:
                 occurrence_dates.append(cursor)
             cursor += timedelta(days=1)
         start_minute = minutes(start_time)
+        if repeat_type != "none":
+            now_minute = local_now.hour * 60 + local_now.minute
+            upcoming = [day for day in occurrence_dates if day > local_now.date() or day == local_now.date() and start_minute > now_minute]
+            if upcoming and len(upcoming) < len(occurrence_dates):
+                occurrence_dates = upcoming
+                task_date = upcoming[0].isoformat()
         end_minute = minutes(end_time) if end_time else start_minute + 30
         reason = None
         if not occurrence_dates:
@@ -242,20 +248,20 @@ def _llm_client() -> BedrockChatClient:
     return BedrockChatClient(runtime, settings.dayflow_bedrock_model_id)
 
 
-def _complete(client: Any, messages: list[dict[str, str]]) -> Any:
+def _complete(client: Any, messages: list[dict[str, str]], *, max_tokens: int = 6000, temperature: float = 0.4) -> Any:
     """Bedrock occasionally drops long-running connections; one retry hides most of those blips."""
     for attempt in range(2):
         try:
             return client.chat.completions.create(
                 messages=messages,
-                max_tokens=6000,
-                temperature=0.4,
+                max_tokens=max_tokens,
+                temperature=temperature,
                 response_format={"type": "json_object"},
             )
         except RuntimeError as exc:
             if attempt == 1:
                 raise
-            logger.info("Retrying Dayflow AI plan after transient Bedrock failure: %s", exc)
+            logger.info("Retrying Dayflow AI call after transient Bedrock failure: %s", exc)
     raise RuntimeError("unreachable")
 
 

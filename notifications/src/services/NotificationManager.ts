@@ -36,7 +36,6 @@ async function ensureAndroidChannel(): Promise<void> {
     importance: AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: '#3D5AFE',
-    sound: 'default',
   });
 }
 

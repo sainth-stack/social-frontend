@@ -1,40 +1,31 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Sparkles } from '@/components/icons';
-import { Button, Card, Chip, Feedback, Header, TextField } from '@/components/ui/Controls';
+import { ChevronRight, Sparkles, X } from '@/components/icons';
+import { Button, Chip, Feedback, Sheet, TextField } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
-import { PRIORITIES, WEEKDAYS } from '@/constants/planner';
+import { PRIORITIES } from '@/constants/planner';
 import { usePlanner } from '@/contexts/PlannerContext';
 import type { PlanTaskDraft } from '@/database/goals';
 import { requestAiPlan } from '@/services/AiPlanner';
-import type { TaskPriority } from '@/types';
-import { addDays, combineDateAndTime, formatShortDate, toDateKey, toTimeKey, weekdayOf } from '@/utils/date';
 import { useTheme } from '@/theme/tokens';
+import { addDays, combineDateAndTime, formatShortDate, toDateKey, toTimeKey, weekdayOf } from '@/utils/date';
+import { DEFAULT_PLAN_DAYS, detectPlanDays, planLengthLabel, scheduleLabel, timeLabel } from '@/utils/planPrompt';
 
-const EXAMPLES = [
-  'Get ready for a 10K run in 6 weeks, 3 runs a week before work',
-  'Learn basic Spanish: 30 minutes every weekday evening',
-  'Finish my portfolio website in 2 weeks',
-  'Build a morning routine: meditate, stretch and plan my day',
+const IDEAS = [
+  { label: 'Run a 10K', prompt: 'Run a 10K in 8 weeks, 3 runs a week before work' },
+  { label: 'Learn Spanish', prompt: 'Learn basic Spanish, 30 minutes every weekday evening for 4 weeks' },
+  { label: 'Morning routine', prompt: 'Build a morning routine for 2 weeks: meditate, stretch and plan my day' },
+  { label: 'Ship a project', prompt: 'Finish my portfolio website in 3 weeks' },
+  { label: 'Read more', prompt: 'Read 20 pages every night for a month' },
 ];
-
-const HORIZONS = [
-  { days: 7, label: '1 week' },
-  { days: 14, label: '2 weeks' },
-  { days: 28, label: '4 weeks' },
-  { days: 56, label: '8 weeks' },
-  { days: 84, label: '12 weeks' },
-];
-
-const REMINDERS: { value: number | null; label: string }[] = [
-  { value: null, label: 'No reminders' },
-  { value: 0, label: 'At start time' },
-  { value: 15, label: '15 min before' },
-];
+const LENGTHS = [7, 14, 28, 56, 84];
+const LOADING_STEPS = ['Reading your goal…', 'Finding free time in your week…', 'Building your schedule…'];
+const PRIORITY_DOT: Record<string, string> = { high: '#D14343', medium: '#3D5AFE', low: '#9AA0A6' };
 
 interface DraftTask extends PlanTaskDraft {
   key: string;
@@ -46,71 +37,69 @@ function nextMonday(from: string): string {
   return addDays(from, weekday === 1 ? 7 : (8 - weekday) % 7 || 7);
 }
 
-function repeatLabel(task: DraftTask): string {
-  const until = task.untilDate ? ` until ${formatShortDate(task.untilDate)}` : '';
-  switch (task.repeatType) {
-    case 'daily': return `Every day${until}`;
-    case 'weekdays': return `Weekdays${until}`;
-    case 'weekends': return `Weekends${until}`;
-    case 'weekly':
-    case 'custom': {
-      const days = task.repeatDays.map((day) => WEEKDAYS[day]?.short).filter(Boolean).join(', ');
-      return `Every ${days || 'week'}${until}`;
-    }
-    default: return 'Once';
-  }
-}
-
 export function AiPlanScreen() {
   const theme = useTheme();
   const { categories, tasks, settings, savePlan } = usePlanner();
   const today = toDateKey(new Date());
+
   const [prompt, setPrompt] = useState('');
   const [startDate, setStartDate] = useState(today);
-  const [horizon, setHorizon] = useState(14);
-  const [reminder, setReminder] = useState<number | null>(settings.defaultReminderMinutes > 0 ? 15 : 0);
+  const [chosenDays, setChosenDays] = useState<number | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [draftId, setDraftId] = useState<string | null>(null);
+  const [loadingStep, setLoadingStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [summary, setSummary] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<string[]>([]);
+
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState(0);
   const [goalTitle, setGoalTitle] = useState('');
-  const [goalDescription, setGoalDescription] = useState('');
+  const [goalDescription, setGoalDescription] = useState<string | null>(null);
   const [goalTarget, setGoalTarget] = useState<string | null>(null);
   const [goalCategoryId, setGoalCategoryId] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<DraftTask[] | null>(null);
-  const [picker, setPicker] = useState<{ key: string; mode: 'date' | 'time' } | null>(null);
+  const [remind, setRemind] = useState(settings.notificationsEnabled);
+  const [saving, setSaving] = useState(false);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [picker, setPicker] = useState<'date' | 'time' | null>(null);
 
+  const planDays = chosenDays ?? detectPlanDays(prompt) ?? DEFAULT_PLAN_DAYS;
   const categoryByName = useMemo(() => new Map(categories.map((category) => [category.name.toLowerCase(), category.id])), [categories]);
-  const included = drafts?.filter((task) => task.include) ?? [];
+  const kept = drafts?.filter((task) => task.include) ?? [];
+  const removed = (drafts?.length ?? 0) - kept.length;
+  const editing = drafts?.find((task) => task.key === editingKey) ?? null;
+  const category = categories.find((item) => item.id === goalCategoryId) ?? null;
+  const startLabel = startDate === today ? 'Today' : startDate === addDays(today, 1) ? 'Tomorrow' : formatShortDate(startDate);
+
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setInterval(() => setLoadingStep((step) => Math.min(step + 1, LOADING_STEPS.length - 1)), 3500);
+    return () => clearInterval(timer);
+  }, [loading]);
 
   const generate = async () => {
-    if (prompt.trim().length < 3) {
-      setError('Describe what you want to plan in a few words.');
-      return;
-    }
+    if (prompt.trim().length < 3 || loading) return;
+    setLoadingStep(0);
     setLoading(true);
     setError(null);
     try {
-      const end = addDays(startDate, horizon - 1);
+      const end = addDays(startDate, planDays - 1);
       const plan = await requestAiPlan({
         prompt: prompt.trim(),
         startDate,
-        horizonDays: horizon,
+        horizonDays: planDays,
         dayStart: settings.startOfDay,
         dayEnd: settings.endOfDay,
-        categories: categories.map((category) => category.name),
+        categories: categories.map((item) => item.name),
         busySlots: tasks
           .filter((task) => task.status === 'pending' && task.scheduledDate >= startDate && task.scheduledDate <= end)
           .map((task) => ({ date: task.scheduledDate, startTime: task.startTime, endTime: task.endTime })),
       });
-      setSummary(plan.summary);
       setDraftId(Crypto.randomUUID());
-      setWarnings(plan.warnings);
+      setSkipped(plan.warnings.length);
       setGoalTitle(plan.goal.title);
-      setGoalDescription(plan.goal.description ?? '');
-      setGoalTarget(plan.goal.targetDate);
+      setGoalDescription(plan.goal.description);
+      setGoalTarget(plan.goal.targetDate ?? end);
       setGoalCategoryId(plan.goal.category ? categoryByName.get(plan.goal.category.toLowerCase()) ?? null : null);
       setDrafts(plan.tasks.map((task, index) => ({
         key: `${index}-${task.date}-${task.startTime}`,
@@ -127,7 +116,7 @@ export function AiPlanScreen() {
         categoryId: task.category ? categoryByName.get(task.category.toLowerCase()) ?? null : null,
       })));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The AI planner could not create a plan. Please try again.');
+      setError(err instanceof Error ? err.message : 'Could not create a plan. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -137,33 +126,30 @@ export function AiPlanScreen() {
     setDrafts((current) => current?.map((task) => (task.key === key ? { ...task, ...patch } : task)) ?? null);
   };
 
+  const startOver = () => {
+    setDrafts(null);
+    setError(null);
+  };
+
   const save = async () => {
     if (saving) return;
-    if (!goalTitle.trim()) {
-      setError('Give the goal a title.');
-      return;
-    }
-    if (included.length === 0) {
-      setError('Keep at least one task in the plan.');
-      return;
-    }
-    if (included.some((task) => !task.title.trim())) {
-      setError('Every task needs a title.');
-      return;
-    }
+    if (!goalTitle.trim()) return setError('Give your goal a name.');
+    if (kept.length === 0) return setError('Keep at least one task.');
+    if (kept.some((task) => !task.title.trim())) return setError('Every task needs a name.');
     setSaving(true);
     setError(null);
     try {
       const goal = await savePlan({
         draftId: draftId ?? undefined,
-        goal: { title: goalTitle.trim(), description: goalDescription.trim() || null, categoryId: goalCategoryId, targetDate: goalTarget },
-        tasks: included.map((task) => ({
+        goal: { title: goalTitle.trim(), description: goalDescription?.trim() || null, categoryId: goalCategoryId, targetDate: goalTarget },
+        tasks: kept.map((task) => ({
           ...task,
           title: task.title.trim(),
+          categoryId: goalCategoryId ?? task.categoryId,
           endTime: task.endTime && task.endTime > task.startTime ? task.endTime : null,
           untilDate: task.untilDate && task.untilDate >= task.date ? task.untilDate : null,
         })),
-        reminderMinutes: reminder,
+        reminderMinutes: remind ? settings.defaultReminderMinutes : null,
       });
       router.replace(`/goals/${goal.id}`);
     } catch (err) {
@@ -172,158 +158,247 @@ export function AiPlanScreen() {
     }
   };
 
-  const pickerTask = picker ? drafts?.find((task) => task.key === picker.key) : null;
+  const closeButton = (
+    <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => router.back()} className="min-h-11 min-w-11 items-center justify-center rounded-full bg-card dark:bg-card-dark">
+      <X size={20} color={theme.text} />
+    </Pressable>
+  );
 
-  return (
-    <Screen>
-      <Header
-        eyebrow="AI planner"
-        title={drafts ? 'Review your plan' : 'What do you want to achieve?'}
-        subtitle={drafts ? 'Edit anything below. Nothing is saved until you confirm.' : 'Describe a goal, habit or project. AI drafts a goal with scheduled tasks around your existing plans.'}
-        right={<Button title="Close" variant="secondary" onPress={() => router.back()} />}
-      />
-      {error ? <Feedback message={error} error /> : null}
-      {drafts && warnings.length > 0 ? <Feedback message={`Some suggested tasks were left out to protect your schedule:\n${warnings.join('\n')}`} /> : null}
+  if (loading) {
+    return (
+      <SafeAreaView className="flex-1 items-center justify-center bg-canvas px-8 dark:bg-canvas-dark">
+        <View className="h-16 w-16 items-center justify-center rounded-full bg-accent-soft dark:bg-card-dark">
+          <Sparkles size={28} color={theme.accent} />
+        </View>
+        <Text className="mt-6 text-center text-xl font-semibold text-ink dark:text-white">{LOADING_STEPS[loadingStep]}</Text>
+        <Text className="mt-2 text-center text-sm text-ink-muted" numberOfLines={2}>“{prompt.trim()}”</Text>
+        <ActivityIndicator style={{ marginTop: 24 }} color={theme.accent} />
+      </SafeAreaView>
+    );
+  }
 
-      {!drafts ? (
-        <View className="gap-4">
+  if (!drafts) {
+    return (
+      <View className="flex-1 bg-canvas dark:bg-canvas-dark">
+        <Screen>
+          <View className="mt-3 flex-row items-center justify-between">
+            <View className="flex-row items-center gap-2">
+              <Sparkles size={18} color={theme.accent} />
+              <Text className="text-sm font-semibold text-accent dark:text-accent-dark">Plan with AI</Text>
+            </View>
+            {closeButton}
+          </View>
+          <Text accessibilityRole="header" className="mt-4 text-3xl font-bold tracking-tight text-ink dark:text-white">What&apos;s your goal?</Text>
+
           <TextInput
-            accessibilityLabel="Describe your plan"
+            accessibilityLabel="Describe your goal"
             value={prompt}
             onChangeText={setPrompt}
-            placeholder="e.g. Prepare for my driving test in 3 weeks, practice 4 evenings a week"
+            placeholder="e.g. Run a 10K in 8 weeks"
             placeholderTextColor={theme.muted}
             multiline
-            maxLength={2000}
-            editable={!loading}
-            className="min-h-[120px] rounded-2xl border border-line bg-card px-4 py-3 text-base text-ink dark:border-line-dark dark:bg-card-dark dark:text-white"
+            autoFocus
+            maxLength={500}
+            textAlignVertical="top"
+            className="mt-5 min-h-[110px] rounded-3xl border border-line bg-card px-4 py-4 text-lg text-ink dark:border-line-dark dark:bg-card-dark dark:text-white"
           />
-          <View className="flex-row flex-wrap gap-2">
-            {EXAMPLES.map((example) => (
-              <Pressable key={example} accessibilityRole="button" onPress={() => setPrompt(example)} className="rounded-2xl border border-line px-3 py-2 dark:border-line-dark">
-                <Text className="text-xs text-ink-muted">{example}</Text>
+          {error ? <Feedback message={error} error /> : null}
+
+          <View className="mt-4 flex-row flex-wrap gap-2">
+            {IDEAS.map((idea) => (
+              <Pressable
+                key={idea.label}
+                accessibilityRole="button"
+                accessibilityLabel={`Use idea: ${idea.prompt}`}
+                onPress={() => setPrompt(idea.prompt)}
+                className="rounded-full border border-line bg-card px-4 py-2 active:opacity-70 dark:border-line-dark dark:bg-card-dark">
+                <Text className="text-sm text-ink dark:text-white">{idea.label}</Text>
               </Pressable>
             ))}
           </View>
-          <Option label="Start">
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Starts ${startLabel}, ${planLengthLabel(planDays)}. Change`}
+            onPress={() => setOptionsOpen(true)}
+            className="mt-6 flex-row items-center justify-between rounded-2xl border border-line px-4 py-3 dark:border-line-dark">
+            <Text className="text-sm text-ink dark:text-white">
+              Starts <Text className="font-semibold">{startLabel}</Text> · <Text className="font-semibold">{planLengthLabel(planDays)}</Text>
+            </Text>
+            <ChevronRight size={18} color={theme.muted} />
+          </Pressable>
+        </Screen>
+
+        <Footer>
+          <Button title="Create my plan" disabled={prompt.trim().length < 3} onPress={() => void generate()} />
+        </Footer>
+
+        <Sheet visible={optionsOpen} title="Plan options" onClose={() => setOptionsOpen(false)}>
+          <Text className="text-sm font-medium text-ink dark:text-white">Start</Text>
+          <View className="flex-row flex-wrap gap-2">
             <Chip label="Today" selected={startDate === today} onPress={() => setStartDate(today)} />
             <Chip label="Tomorrow" selected={startDate === addDays(today, 1)} onPress={() => setStartDate(addDays(today, 1))} />
             <Chip label="Next Monday" selected={startDate === nextMonday(today)} onPress={() => setStartDate(nextMonday(today))} />
-          </Option>
-          <Option label="Plan length">
-            {HORIZONS.map((item) => <Chip key={item.days} label={item.label} selected={horizon === item.days} onPress={() => setHorizon(item.days)} />)}
-          </Option>
-          <Option label="Reminders">
-            {REMINDERS.map((item) => <Chip key={String(item.value)} label={item.label} selected={reminder === item.value} onPress={() => setReminder(item.value)} />)}
-          </Option>
-          {loading ? (
-            <Card>
-              <View className="flex-row items-center gap-3">
-                <ActivityIndicator color={theme.accent} />
-                <Text className="flex-1 text-sm text-ink dark:text-white">Drafting your plan. This usually takes 5–20 seconds.</Text>
-              </View>
-            </Card>
-          ) : (
-            <Pressable accessibilityRole="button" onPress={() => void generate()} className="min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-accent px-5 py-3 active:opacity-80">
-              <Sparkles size={18} color="#FFFFFF" />
-              <Text className="text-base font-semibold text-white">Create plan</Text>
-            </Pressable>
-          )}
-        </View>
-      ) : (
-        <View className="gap-4">
-          {summary ? <Card><Text className="text-sm leading-6 text-ink dark:text-white">{summary}</Text></Card> : null}
-          <Card>
-            <View className="gap-4">
-              <TextField label="Goal" value={goalTitle} onChangeText={setGoalTitle} maxLength={200} />
-              <TextField label="Description" value={goalDescription} onChangeText={setGoalDescription} multiline maxLength={2000} />
-              <Text className="text-sm text-ink-muted">Target date: {goalTarget ? formatShortDate(goalTarget) : 'none'}</Text>
-              <Option label="Category">
-                <Chip label="None" selected={goalCategoryId === null} onPress={() => setGoalCategoryId(null)} />
-                {categories.map((category) => (
-                  <Chip key={category.id} label={category.name} selected={goalCategoryId === category.id} onPress={() => setGoalCategoryId(category.id)} />
-                ))}
-              </Option>
-            </View>
-          </Card>
+          </View>
+          <Text className="mt-2 text-sm font-medium text-ink dark:text-white">Length</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {LENGTHS.map((days) => (
+              <Chip key={days} label={planLengthLabel(days)} selected={planDays === days} onPress={() => setChosenDays(days)} />
+            ))}
+          </View>
+          <Button title="Done" onPress={() => setOptionsOpen(false)} />
+        </Sheet>
+      </View>
+    );
+  }
 
-          <Text className="text-base font-semibold text-ink dark:text-white">Tasks ({included.length} of {drafts.length} kept)</Text>
-          {drafts.map((task) => (
-            <View key={task.key} className={`rounded-3xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark ${task.include ? '' : 'opacity-50'}`}>
-              <View className="flex-row items-center gap-3">
-                <TextInput
-                  accessibilityLabel="Task title"
-                  value={task.title}
-                  onChangeText={(value) => updateDraft(task.key, { title: value })}
-                  maxLength={200}
-                  className="flex-1 text-base font-semibold text-ink dark:text-white"
-                />
-                <Switch accessibilityLabel={`Keep ${task.title}`} value={task.include} onValueChange={(value) => updateDraft(task.key, { include: value })} />
-              </View>
-              {task.description ? <Text className="mt-1 text-xs leading-5 text-ink-muted">{task.description}</Text> : null}
-              <View className="mt-3 flex-row flex-wrap items-center gap-2">
-                <Pill label={formatShortDate(task.date)} onPress={() => setPicker({ key: task.key, mode: 'date' })} />
-                <Pill label={`${task.startTime}${task.endTime ? `–${task.endTime}` : ''}`} onPress={() => setPicker({ key: task.key, mode: 'time' })} />
-                <Pill
-                  label={PRIORITIES.find((item) => item.value === task.priority)?.label ?? 'Medium'}
-                  onPress={() => {
-                    const order: TaskPriority[] = ['low', 'medium', 'high'];
-                    updateDraft(task.key, { priority: order[(order.indexOf(task.priority) + 1) % order.length] });
-                  }}
-                />
-                <Text className="text-xs text-ink-muted">{repeatLabel(task)}</Text>
-              </View>
-            </View>
-          ))}
-
-          <Button title={`Save goal and ${included.length} task${included.length === 1 ? '' : 's'}`} loading={saving} onPress={() => void save()} />
-          <Button title="Change request" variant="secondary" disabled={saving} onPress={() => { setDrafts(null); setSummary(null); }} />
-        </View>
-      )}
-
-      {picker && pickerTask ? (
-        <DateTimePicker
-          value={combineDateAndTime(pickerTask.date, pickerTask.startTime)}
-          mode={picker.mode}
-          minimumDate={picker.mode === 'date' ? new Date() : undefined}
-          onChange={(_event, value) => {
-            const key = picker.key;
-            setPicker(null);
-            if (!value) return;
-            if (picker.mode === 'date') {
-              const date = toDateKey(value);
-              updateDraft(key, {
-                date,
-                repeatDays: pickerTask.repeatType === 'weekly' && pickerTask.repeatDays.length <= 1 ? [weekdayOf(date)] : pickerTask.repeatDays,
-              });
-            } else {
-              const start = toTimeKey(value);
-              const duration = pickerTask.endTime
-                ? combineDateAndTime(pickerTask.date, pickerTask.endTime).getTime() - combineDateAndTime(pickerTask.date, pickerTask.startTime).getTime()
-                : 0;
-              const end = duration > 0 ? toTimeKey(new Date(value.getTime() + duration)) : null;
-              updateDraft(key, { startTime: start, endTime: end && end > start ? end : null });
-            }
-          }}
-        />
-      ) : null}
-    </Screen>
-  );
-}
-
-function Option({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <View>
-      <Text className="mb-2 text-sm font-medium text-ink dark:text-white">{label}</Text>
-      <View className="flex-row flex-wrap gap-2">{children}</View>
+    <View className="flex-1 bg-canvas dark:bg-canvas-dark">
+      <Screen>
+        <View className="mt-3 flex-row items-center justify-between">
+          <Text className="text-sm font-semibold text-accent dark:text-accent-dark">Your plan</Text>
+          {closeButton}
+        </View>
+
+        <TextInput
+          accessibilityLabel="Goal name"
+          value={goalTitle}
+          onChangeText={setGoalTitle}
+          maxLength={200}
+          multiline
+          className="mt-3 p-0 text-3xl font-bold tracking-tight text-ink dark:text-white"
+        />
+        <View className="mt-2 flex-row flex-wrap items-center gap-2">
+          <Text className="text-sm text-ink-muted">
+            {formatShortDate(startDate)}{goalTarget ? ` – ${formatShortDate(goalTarget)}` : ''} · {kept.length} task{kept.length === 1 ? '' : 's'}
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Change category" onPress={() => setCategoryOpen(true)} className="flex-row items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 dark:bg-card-dark">
+            {category ? <View className="h-2 w-2 rounded-full" style={{ backgroundColor: category.color }} /> : null}
+            <Text className="text-xs font-medium text-accent dark:text-accent-dark">{category?.name ?? 'Add category'}</Text>
+          </Pressable>
+        </View>
+
+        {error ? <Feedback message={error} error /> : null}
+
+        <View className="mt-5 overflow-hidden rounded-3xl border border-line bg-card dark:border-line-dark dark:bg-card-dark">
+          {kept.map((task, index) => (
+            <Pressable
+              key={task.key}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${task.title}`}
+              onPress={() => setEditingKey(task.key)}
+              className={`flex-row items-center gap-3 px-4 py-3.5 active:opacity-70 ${index > 0 ? 'border-t border-line dark:border-line-dark' : ''}`}>
+              <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PRIORITY_DOT[task.priority] }} />
+              <View className="flex-1">
+                <Text className="text-base font-medium text-ink dark:text-white" numberOfLines={2}>{task.title || 'Untitled task'}</Text>
+                <Text className="mt-0.5 text-xs text-ink-muted">{scheduleLabel(task)} · {timeLabel(task.startTime, task.endTime)}</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${task.title}`}
+                hitSlop={8}
+                onPress={() => updateDraft(task.key, { include: false })}
+                className="min-h-9 min-w-9 items-center justify-center">
+                <X size={16} color={theme.muted} />
+              </Pressable>
+            </Pressable>
+          ))}
+          {kept.length === 0 ? <Text className="px-4 py-5 text-center text-sm text-ink-muted">All tasks removed.</Text> : null}
+        </View>
+
+        {removed > 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => setDrafts((current) => current?.map((task) => ({ ...task, include: true })) ?? null)} className="mt-2 min-h-11 justify-center self-start">
+            <Text className="text-sm text-accent dark:text-accent-dark">{removed} removed · Restore</Text>
+          </Pressable>
+        ) : null}
+        {skipped > 0 ? <Text className="mt-2 text-xs text-ink-faint">{skipped} suggestion{skipped === 1 ? ' was' : 's were'} skipped to avoid clashes with your schedule.</Text> : null}
+
+        <View className="mt-4 flex-row items-center justify-between rounded-2xl border border-line px-4 py-2 dark:border-line-dark">
+          <Text className="text-sm text-ink dark:text-white">
+            Remind me{remind && settings.defaultReminderMinutes > 0 ? ` ${settings.defaultReminderMinutes} min before` : remind ? ' at start time' : ''}
+          </Text>
+          <Switch accessibilityLabel="Reminders" value={remind} onValueChange={setRemind} />
+        </View>
+      </Screen>
+
+      <Footer>
+        <Button title="Add to my plan" loading={saving} disabled={kept.length === 0} onPress={() => void save()} />
+        <Pressable accessibilityRole="button" disabled={saving} onPress={startOver} className="mt-1 min-h-11 items-center justify-center">
+          <Text className="text-sm font-medium text-ink-muted">Start over</Text>
+        </Pressable>
+      </Footer>
+
+      <Sheet visible={editing !== null} title="Edit task" onClose={() => { setEditingKey(null); setPicker(null); }}>
+        {editing ? (
+          <>
+            <TextField label="Task" value={editing.title} onChangeText={(title) => updateDraft(editing.key, { title })} maxLength={200} />
+            <View className="flex-row gap-2">
+              <SheetField label={editing.repeatType === 'none' ? 'Date' : 'Starts'} value={formatShortDate(editing.date)} onPress={() => setPicker('date')} />
+              <SheetField label="Time" value={timeLabel(editing.startTime, editing.endTime)} onPress={() => setPicker('time')} />
+            </View>
+            {editing.repeatType !== 'none' ? <Text className="text-xs text-ink-muted">Repeats: {scheduleLabel(editing)}{editing.untilDate ? ` until ${formatShortDate(editing.untilDate)}` : ''}</Text> : null}
+            <View className="flex-row gap-2">
+              {PRIORITIES.map((item) => (
+                <Chip key={item.value} label={item.label} selected={editing.priority === item.value} onPress={() => updateDraft(editing.key, { priority: item.value })} />
+              ))}
+            </View>
+            <Button title="Done" onPress={() => { setEditingKey(null); setPicker(null); }} />
+            <Button title="Remove from plan" variant="danger" onPress={() => { updateDraft(editing.key, { include: false }); setEditingKey(null); }} />
+            {picker ? (
+              <DateTimePicker
+                value={combineDateAndTime(editing.date, editing.startTime)}
+                mode={picker}
+                minimumDate={picker === 'date' ? new Date() : undefined}
+                onChange={(_event, value) => {
+                  const mode = picker;
+                  setPicker(null);
+                  if (!value) return;
+                  if (mode === 'date') {
+                    const date = toDateKey(value);
+                    updateDraft(editing.key, {
+                      date,
+                      repeatDays: editing.repeatType === 'weekly' && editing.repeatDays.length <= 1 ? [weekdayOf(date)] : editing.repeatDays,
+                    });
+                    return;
+                  }
+                  const start = toTimeKey(value);
+                  const duration = editing.endTime
+                    ? combineDateAndTime(editing.date, editing.endTime).getTime() - combineDateAndTime(editing.date, editing.startTime).getTime()
+                    : 0;
+                  const end = duration > 0 ? toTimeKey(new Date(value.getTime() + duration)) : null;
+                  updateDraft(editing.key, { startTime: start, endTime: end && end > start ? end : null });
+                }}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={categoryOpen} title="Category" onClose={() => setCategoryOpen(false)}>
+        <View className="flex-row flex-wrap gap-2">
+          <Chip label="None" selected={goalCategoryId === null} onPress={() => { setGoalCategoryId(null); setCategoryOpen(false); }} />
+          {categories.map((item) => (
+            <Chip key={item.id} label={item.name} selected={goalCategoryId === item.id} onPress={() => { setGoalCategoryId(item.id); setCategoryOpen(false); }} />
+          ))}
+        </View>
+      </Sheet>
     </View>
   );
 }
 
-function Pill({ label, onPress }: { label: string; onPress: () => void }) {
+function Footer({ children }: { children: ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} className="min-h-9 justify-center rounded-full bg-accent-soft px-3 dark:bg-canvas-dark">
-      <Text className="text-xs font-medium text-accent dark:text-accent-dark">{label}</Text>
+    <SafeAreaView edges={['bottom']} className="border-t border-line bg-canvas px-5 pt-3 dark:border-line-dark dark:bg-canvas-dark">
+      <View className="pb-2">{children}</View>
+    </SafeAreaView>
+  );
+}
+
+function SheetField({ label, value, onPress }: { label: string; value: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} onPress={onPress} className="flex-1 rounded-2xl border border-line px-4 py-3 dark:border-line-dark">
+      <Text className="text-xs text-ink-muted">{label}</Text>
+      <Text className="mt-1 text-base font-medium text-ink dark:text-white">{value}</Text>
     </Pressable>
   );
 }

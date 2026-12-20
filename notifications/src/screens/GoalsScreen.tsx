@@ -43,7 +43,7 @@ export function GoalsScreen() {
           <Sparkles size={22} color="#FFFFFF" />
           <Text className="flex-1 text-lg font-semibold text-white">Plan with AI</Text>
         </View>
-        <Text className="mt-2 text-sm leading-5 text-white/90">Describe what you want to achieve. Dayflow drafts a goal and a schedule you can edit before saving.</Text>
+        <Text className="mt-2 text-sm leading-5 text-white/90">Describe a goal. Get a schedule you can tweak.</Text>
       </Pressable>
 
       <Card className="mb-4">
@@ -68,12 +68,13 @@ export function GoalsScreen() {
           onAction={() => setCreating(true)}
         />
       ) : (
-        visible.map((goal) => <GoalCard key={goal.id} goal={goal} onPress={() => router.push(`/goals/${goal.id}`)} />)
+        <>
+          {visible.map((goal) => <GoalCard key={goal.id} goal={goal} onPress={() => router.push(`/goals/${goal.id}`)} />)}
+          <View className="mt-2">
+            <Button title="New goal" variant="secondary" onPress={() => setCreating(true)} />
+          </View>
+        </>
       )}
-
-      <View className="mt-2">
-        <Button title="New goal" variant="secondary" onPress={() => setCreating(true)} />
-      </View>
 
       <Sheet visible={creating} title="New goal" onClose={() => setCreating(false)}>
         <GoalForm

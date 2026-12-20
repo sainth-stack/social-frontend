@@ -32,6 +32,11 @@ google-genai>=1.40.0
 # Image processing
 Pillow>=10.0.0
 
+# Dayflow bank statement import (PDF incl. password-protected, XLSX, XLS)
+pdfplumber>=0.11.0
+openpyxl>=3.1.0
+xlrd>=2.0.1
+
 # Email — Resend (same as OpsBrain-Backend)
 resend>=2.0.0
 
@@ -43,3 +48,4 @@ razorpay>=1.4.2
 # Tests
 pytest>=8.0.0
 mongomock>=4.3.0
+pypdf>=5.0.0

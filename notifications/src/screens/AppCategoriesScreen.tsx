@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { router } from 'expo-router';
-
 import { EmptyState } from '@/components/EmptyState';
 import { Screen } from '@/components/ui/Screen';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
 import type { AppUsageCategory } from '@/types';
 import { APP_USAGE_CATEGORIES } from '@/utils/screenTime';
-import { Header, Feedback } from '@/components/ui/Controls';
+import { BackButton, Header, Feedback } from '@/components/ui/Controls';
 
 export function AppCategoriesScreen() {
   const { listAppsForCategorization, updateCategory } = useScreenTime();
@@ -20,9 +18,7 @@ export function AppCategoriesScreen() {
 
   return (
     <Screen>
-      <Pressable onPress={() => router.back()} className="mt-2 self-start">
-        <Text className="text-sm font-semibold text-accent">Back</Text>
-      </Pressable>
+      <BackButton label="Screen time" />
       <Header title="App categories" subtitle="See which apps support your focus. All categories and usage stay on this device." />
       {error ? <Feedback error message={error} /> : null}
 

@@ -4,6 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { tokens, useTheme } from '@/theme/tokens';
 import { Button } from './Controls';
 
+// Android runs edge-to-edge, so the window no longer resizes for the keyboard; pad on both platforms.
+export const keyboardBehavior = Platform.OS === 'web' ? undefined : 'padding';
+
 interface ScreenProps {
   children: ReactNode;
   scroll?: boolean;
@@ -20,11 +23,11 @@ export function Screen({ children, scroll = true, padded = true, refreshing = fa
 
   return (
     <SafeAreaView className="flex-1 bg-canvas dark:bg-canvas-dark" edges={['top']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={keyboardBehavior}>
       {scroll ? (
         <ScrollView
           className="flex-1"
-          contentContainerClassName="pb-28"
+          contentContainerClassName="pb-40"
           showsVerticalScrollIndicator={false}
           refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} colors={[theme.accent]} /> : undefined}
           keyboardShouldPersistTaps="handled">

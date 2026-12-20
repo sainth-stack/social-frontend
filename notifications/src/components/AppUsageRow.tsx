@@ -18,12 +18,12 @@ export function AppUsageRow({ app, iconBase64, onPress }: AppUsageRowProps) {
       accessibilityLabel={`${app.appName}, ${formatDuration(app.totalForegroundDuration)}`}
       disabled={!onPress}
       onPress={onPress}
-      className="mb-3 rounded-2xl bg-card px-4 py-3 dark:bg-card-dark">
+      className="mb-3 rounded-3xl border border-line bg-card px-4 py-3.5 active:opacity-80 dark:border-line-dark dark:bg-card-dark">
       <View className="flex-row items-center">
         {icon ? (
-          <Image source={{ uri: `data:image/png;base64,${icon}` }} className="mr-3 h-10 w-10 rounded-xl" />
+          <Image source={{ uri: `data:image/png;base64,${icon}` }} className="mr-3 h-10 w-10 rounded-2xl" />
         ) : (
-          <View className="mr-3 h-10 w-10 items-center justify-center rounded-xl bg-accent-soft dark:bg-[#23283A]">
+          <View className="mr-3 h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark">
             <Text className="text-sm font-semibold text-accent">{app.appName.slice(0, 1).toUpperCase()}</Text>
           </View>
         )}

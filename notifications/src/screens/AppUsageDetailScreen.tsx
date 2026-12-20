@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Image, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 
 import { RangeSelector } from '@/components/RangeSelector';
 import { ScreenTimeChart } from '@/components/ScreenTimeChart';
 import { CATEGORY_COLORS, Change, MiniCard } from '@/components/UsageWidgets';
-import { Card, Chip, Feedback, Header, Section } from '@/components/ui/Controls';
+import { BackButton, Card, Chip, Feedback, Header, Section } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
@@ -67,10 +67,8 @@ export function AppUsageDetailScreen() {
 
   return (
     <Screen>
-      <Pressable accessibilityRole="button" onPress={() => router.back()} className="mt-2 min-h-11 justify-center self-start">
-        <Text className="text-sm font-semibold text-accent dark:text-accent-dark">Back</Text>
-      </Pressable>
-      <View className="flex-row items-center gap-3">
+      <BackButton label="Screen time" />
+      <View className="mt-3 flex-row items-center gap-3">
         {icon ? (
           <Image source={{ uri: `data:image/png;base64,${icon}` }} className="h-12 w-12 rounded-2xl" />
         ) : (

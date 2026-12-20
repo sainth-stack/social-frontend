@@ -57,8 +57,11 @@ function RootNavigator() {
         <Stack.Screen name="task/new" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="task/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="review" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="goals/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="ai/plan" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="categories" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="screentime/categories" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="screentime/app/[pkg]" options={{ animation: 'slide_from_right' }} />
       </Stack>
     </>
   );

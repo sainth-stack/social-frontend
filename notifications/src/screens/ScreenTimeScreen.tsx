@@ -1,35 +1,38 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { ChevronLeft, ChevronRight } from '@/components/icons';
+import { useEffect, useMemo, useState } from 'react';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppUsageRow } from '@/components/AppUsageRow';
 import { EmptyState } from '@/components/EmptyState';
+import { ProgressBar } from '@/components/GoalCard';
+import { Sparkles } from '@/components/icons';
+import { RangeSelector } from '@/components/RangeSelector';
 import { ScreenTimeChart } from '@/components/ScreenTimeChart';
+import { CATEGORY_COLORS, Change, MiniCard } from '@/components/UsageWidgets';
+import { Card, Chip, Header, Section } from '@/components/ui/Controls';
+import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
-import type { ScreenTimeOverview, ScreenTimePeriod } from '@/types';
-import { toDateKey } from '@/utils/date';
-import { formatDuration, shiftScreenTimeAnchor } from '@/utils/screenTime';
-import { Header } from '@/components/ui/Controls';
-import { Screen } from '@/components/ui/Screen';
+import { palette } from '@/theme/tokens';
+import { formatLongDate, formatShortDate, toDateKey } from '@/utils/date';
+import { buildRange, previousRange, type DateRange } from '@/utils/ranges';
+import { formatDuration, type ScreenTimeReport } from '@/utils/screenTime';
 
-const PERIODS: { value: ScreenTimePeriod; label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: 'yesterday', label: 'Yesterday' },
-  { value: 'week', label: 'Week' },
-  { value: 'month', label: 'Month' },
-  { value: 'year', label: 'Year' },
-];
-
-const SECTIONS = [
-  { value: 'dashboard', label: 'Dashboard' },
-  { value: 'history', label: 'History' },
+const TABS = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'apps', label: 'Apps' },
   { value: 'insights', label: 'Insights' },
 ] as const;
+type Tab = (typeof TABS)[number]['value'];
 
-type Section = (typeof SECTIONS)[number]['value'];
+const PREVIOUS_LABEL: Record<DateRange['preset'], string> = {
+  day: 'the day before',
+  week: 'last week',
+  month: 'last month',
+  year: 'last year',
+  custom: 'the previous period',
+};
 
 export function ScreenTimeScreen() {
   const { settings } = usePlanner();
@@ -46,42 +49,38 @@ export function ScreenTimeScreen() {
     openSettings,
     openBatterySettings,
     refreshUsage,
-    loadOverview,
+    loadReport,
+    earliestDate,
   } = useScreenTime();
-  const [section, setSection] = useState<Section>('dashboard');
-  const [period, setPeriod] = useState<ScreenTimePeriod>('today');
-  const [anchor, setAnchor] = useState(toDateKey(new Date()));
-  const [overview, setOverview] = useState<ScreenTimeOverview | null>(null);
-  const [trend, setTrend] = useState<ScreenTimeOverview['trend']>([]);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [range, setRange] = useState(() => buildRange('day', toDateKey(new Date()), settings.weekStartsOn));
+  const [report, setReport] = useState<ScreenTimeReport | null>(null);
+  const [firstDate, setFirstDate] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'time' | 'opens'>('time');
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    const today = toDateKey(new Date());
-    if (section === 'dashboard') {
-      const [todayOverview, weekOverview] = await Promise.all([
-        loadOverview('today', today, settings.weekStartsOn),
-        loadOverview('week', today, settings.weekStartsOn),
-      ]);
-      return { overview: todayOverview, trend: weekOverview.trend };
-    }
-
-    const next = await loadOverview(period, anchor, settings.weekStartsOn);
-    return { overview: next, trend: next.trend };
-  }, [anchor, loadOverview, period, section, settings.weekStartsOn]);
 
   useEffect(() => {
     if (!granted) return;
     let cancelled = false;
-    void reload().then((result) => {
-      if (cancelled) return;
-      setLoadError(null);
-      setOverview(result.overview);
-      setTrend(result.trend);
-    }).catch(() => { if (!cancelled) setLoadError('Could not load usage history. Pull down to refresh and try again.'); });
+    Promise.all([loadReport(range, previousRange(range, settings.weekStartsOn)), earliestDate()])
+      .then(([next, first]) => {
+        if (cancelled) return;
+        setLoadError(null);
+        setReport(next);
+        setFirstDate(first);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError('Could not load usage history. Pull down to refresh and try again.');
+      });
     return () => {
       cancelled = true;
     };
-  }, [granted, lastSyncedAt, reload]);
+  }, [granted, lastSyncedAt, loadReport, earliestDate, range, settings.weekStartsOn]);
+
+  const sortedApps = useMemo(
+    () => (report ? (sortBy === 'time' ? report.apps : [...report.apps].sort((a, b) => b.launchCount - a.launchCount)) : []),
+    [report, sortBy],
+  );
 
   if (!supported) {
     return (
@@ -121,185 +120,198 @@ export function ScreenTimeScreen() {
     );
   }
 
+  const multiDay = range.dates.length > 1;
+  const beforeTracking = firstDate !== null && range.startDate < firstDate;
+
   return (
     <Screen refreshing={syncing} onRefresh={() => void refreshUsage()}>
-        <Header eyebrow="Find a healthier balance" title="Screen time" subtitle={`Understand your habits without giving up your privacy. Usage stays on this device.${lastSyncedAt ? ` Updated ${new Date(lastSyncedAt).toLocaleTimeString()}.` : ''}`} />
+      <Header
+        eyebrow="Find a healthier balance"
+        title="Screen time"
+        subtitle={`Usage stays on this device.${lastSyncedAt ? ` Updated ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}`}
+      />
 
-        <View className="mt-5 flex-row rounded-full bg-card p-1 dark:bg-card-dark">
-          {SECTIONS.map((item) => (
-            <Pressable
-              key={item.value}
-              onPress={() => setSection(item.value)}
-              className={`flex-1 items-center rounded-full py-2 ${section === item.value ? 'bg-accent' : ''}`}>
-              <Text className={`text-sm font-semibold ${section === item.value ? 'text-white' : 'text-ink dark:text-white'}`}>
-                {item.label}
-              </Text>
-            </Pressable>
+      <View className="mt-5">
+        <RangeSelector range={range} presets={['day', 'week', 'month', 'custom']} weekStartsOn={settings.weekStartsOn} onChange={setRange} allowFuture={false} />
+      </View>
+
+      <View className="mt-3 flex-row rounded-full bg-card p-1 dark:bg-card-dark">
+        {TABS.map((item) => (
+          <Pressable
+            key={item.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected: tab === item.value }}
+            onPress={() => setTab(item.value)}
+            className={`min-h-9 flex-1 items-center justify-center rounded-full ${tab === item.value ? 'bg-accent' : ''}`}>
+            <Text className={`text-sm font-semibold ${tab === item.value ? 'text-white' : 'text-ink dark:text-white'}`}>{item.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {error || loadError ? <Text accessibilityLiveRegion="polite" className="mt-4 text-sm text-danger">{error || loadError}</Text> : null}
+      {beforeTracking && firstDate ? (
+        <Text className="mt-3 text-xs leading-5 text-ink-faint">
+          Usage is recorded from {formatLongDate(firstDate)}. Android only keeps about a week of daily detail, so earlier days can&apos;t be shown. Averages use tracked days only.
+        </Text>
+      ) : null}
+
+      {!report ? (
+        <Text className="mt-6 text-sm text-ink-muted">Loading usage from this device…</Text>
+      ) : report.apps.length === 0 ? (
+        <View className="mt-6">
+          <EmptyState title="No usage recorded" message="Android has not reported foreground app usage for this period. Pick another range, or use other apps and pull to refresh." />
+        </View>
+      ) : tab === 'overview' ? (
+        <Overview report={report} range={range} multiDay={multiDay} />
+      ) : tab === 'apps' ? (
+        <View className="mt-5">
+          <View className="mb-3 flex-row gap-2">
+            <Chip label="Most time" selected={sortBy === 'time'} onPress={() => setSortBy('time')} />
+            <Chip label="Most opened" selected={sortBy === 'opens'} onPress={() => setSortBy('opens')} />
+          </View>
+          {sortedApps.map((app) => (
+            <AppUsageRow
+              key={app.packageName}
+              app={app}
+              iconBase64={icons[app.packageName]}
+              onPress={() => router.push({ pathname: '/screentime/app/[pkg]', params: { pkg: app.packageName, preset: range.preset, start: range.startDate, end: range.endDate } })}
+            />
           ))}
         </View>
+      ) : (
+        <Insights report={report} range={range} multiDay={multiDay} />
+      )}
 
-        {error || loadError ? <Text accessibilityLiveRegion="polite" className="mt-4 text-sm text-danger">{error || loadError}</Text> : null}
+      <Pressable accessibilityRole="button" onPress={() => router.push('/screentime/categories')} className="mt-4 rounded-2xl bg-card px-4 py-4 dark:bg-card-dark">
+        <Text className="text-base text-ink dark:text-white">Categorize applications</Text>
+        <Text className="mt-1 text-xs text-ink-muted">Correct categories make the social and entertainment numbers accurate.</Text>
+      </Pressable>
 
-        {section !== 'dashboard' ? (
-          <HistoryControls
-            period={period}
-            rangeLabel={overview?.rangeLabel ?? ''}
-            onChangePeriod={(next) => {
-              setPeriod(next);
-              setAnchor(toDateKey(new Date()));
-            }}
-            onShift={(direction) => setAnchor((current) => shiftScreenTimeAnchor(period, current, direction))}
-          />
-        ) : null}
-
-        {!overview ? (
-          <Text className="mt-6 text-sm text-ink-muted">Loading usage from this device…</Text>
-        ) : overview.apps.length === 0 ? (
-          <View className="mt-6">
-            <EmptyState
-              title="No usage history"
-              message="Android has not reported foreground app usage for this period yet. Use other apps, then refresh."
-            />
-          </View>
-        ) : section === 'insights' ? (
-          <Insights overview={overview} />
-        ) : (
-          <Dashboard overview={overview} icons={icons} trend={trend} showTrend={section === 'dashboard'} />
-        )}
-
-        <Pressable
-          onPress={() => router.push('/screentime/categories')}
-          className="mt-4 rounded-2xl bg-card px-4 py-4 dark:bg-card-dark">
-          <Text className="text-base text-ink dark:text-white">Categorize applications</Text>
+      {!batteryUnrestricted ? (
+        <Pressable accessibilityRole="button" onPress={() => void openBatterySettings()} className="mt-3 rounded-2xl border border-line px-4 py-4 dark:border-line-dark">
+          <Text className="text-sm leading-5 text-ink-muted">
+            Android battery optimization can delay background refreshes. Opening Dayflow always refreshes usage. You can review battery settings if you want more frequent background updates.
+          </Text>
         </Pressable>
-
-        {!batteryUnrestricted ? (
-          <Pressable
-            onPress={() => void openBatterySettings()}
-            className="mt-3 rounded-2xl border border-line px-4 py-4 dark:border-line-dark">
-            <Text className="text-sm leading-5 text-ink-muted">
-              Android battery optimization can delay background refreshes. Opening Dayflow always refreshes usage. You
-              can review battery settings if you want more frequent background updates.
-            </Text>
-          </Pressable>
-        ) : null}
+      ) : null}
     </Screen>
   );
 }
 
-function Dashboard({
-  overview,
-  icons,
-  trend,
-  showTrend,
-}: {
-  overview: ScreenTimeOverview;
-  icons: Record<string, string | null>;
-  trend: ScreenTimeOverview['trend'];
-  showTrend: boolean;
-}) {
+function Overview({ report, range, multiDay }: { report: ScreenTimeReport; range: DateRange; multiDay: boolean }) {
   return (
-    <View className="mt-5">
-      <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
-        <Text className="text-sm text-ink-muted">Total screen time</Text>
-        <Text className="mt-1 text-5xl font-semibold tracking-tight text-ink dark:text-white">
-          {formatDuration(overview.totalMs)}
-        </Text>
-        <Text className="mt-2 text-sm text-ink-muted">
-          {overview.appsUsed} apps used
-          {overview.mostUsedApp ? ` · Most used ${overview.mostUsedApp.appName}` : ''}
-        </Text>
-      </View>
+    <View className="mt-5 gap-3">
+      <Card>
+        <View className="flex-row items-start justify-between">
+          <View>
+            <Text className="text-sm text-ink-muted">{multiDay ? 'Daily average' : 'Total screen time'}</Text>
+            <Text className="mt-1 text-5xl font-semibold tracking-tight text-ink dark:text-white">{formatDuration(multiDay ? report.dailyAverageMs : report.totalMs)}</Text>
+          </View>
+          <Change value={report.changePercent} against={PREVIOUS_LABEL[range.preset]} />
+        </View>
+        {multiDay ? <Text className="mt-2 text-sm text-ink-muted">{formatDuration(report.totalMs)} total across {report.daysWithData} tracked day{report.daysWithData === 1 ? '' : 's'}</Text> : null}
+        <View className="mt-4 flex-row justify-between">
+          <Stat label="Apps used" value={String(report.appsUsed)} />
+          <Stat label="App opens" value={String(report.opens)} />
+          <Stat label={multiDay ? 'Opens / day' : 'Top app'} value={multiDay ? String(report.daysWithData ? Math.round(report.opens / report.daysWithData) : 0) : formatDuration(report.mostUsedApp?.totalForegroundDuration ?? 0)} />
+        </View>
+      </Card>
 
-      {showTrend ? (
-        <View className="mt-4">
-          <ScreenTimeChart data={trend} title="Daily screen-time trend" />
+      {multiDay ? (
+        <ScreenTimeChart data={report.trend} title={report.trend.length > 62 ? 'Month by month' : 'Day by day'} />
+      ) : (
+        <Card className="gap-3">
+          <Text className="text-sm text-ink-muted">Top apps</Text>
+          {report.apps.slice(0, 5).map((app) => (
+            <View key={app.packageName}>
+              <View className="mb-1 flex-row justify-between">
+                <Text className="flex-1 text-sm text-ink dark:text-white" numberOfLines={1}>{app.appName}</Text>
+                <Text className="text-xs text-ink-muted">{formatDuration(app.totalForegroundDuration)}</Text>
+              </View>
+              <ProgressBar percent={app.percentage} color={CATEGORY_COLORS[app.category]} />
+            </View>
+          ))}
+        </Card>
+      )}
+
+      {report.busiestDay && report.lightestDay ? (
+        <View className="flex-row gap-3">
+          <MiniCard label="Busiest day" value={formatDuration(report.busiestDay.durationMs)} detail={formatShortDate(report.busiestDay.date)} />
+          <MiniCard label="Lightest day" value={formatDuration(report.lightestDay.durationMs)} detail={formatShortDate(report.lightestDay.date)} />
         </View>
       ) : null}
 
-      <Text className="mb-3 mt-6 text-sm font-semibold uppercase tracking-wide text-ink-muted">App usage</Text>
-      {overview.apps.map((app) => (
-        <AppUsageRow key={app.packageName} app={app} iconBase64={icons[app.packageName]} />
-      ))}
+      <Section title="By category">
+        <Card className="gap-3">
+          {report.byCategory.map((item) => (
+            <View key={item.category}>
+              <View className="mb-1 flex-row items-center justify-between">
+                <View className="flex-row items-center gap-2">
+                  <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[item.category] }} />
+                  <Text className="text-sm text-ink dark:text-white">{item.label}</Text>
+                </View>
+                <Text className="text-xs text-ink-muted">{item.percent}% · {formatDuration(item.durationMs)} · {item.apps} app{item.apps === 1 ? '' : 's'}</Text>
+              </View>
+              <ProgressBar percent={item.percent} color={CATEGORY_COLORS[item.category]} />
+            </View>
+          ))}
+        </Card>
+      </Section>
     </View>
   );
 }
 
-function Insights({ overview }: { overview: ScreenTimeOverview }) {
-  const comparison = overview.insights.comparisonPercent;
-  const comparisonLabel =
-    comparison == null
-      ? 'No previous period to compare yet.'
-      : comparison === 0
-        ? 'Same as the previous period.'
-        : `${Math.abs(comparison)}% ${comparison > 0 ? 'higher' : 'lower'} than the previous period.`;
-
+function Insights({ report, range, multiDay }: { report: ScreenTimeReport; range: DateRange; multiDay: boolean }) {
+  const distractingShare = report.totalMs === 0 ? 0 : Math.round((report.distractingMs / report.totalMs) * 100);
   return (
     <View className="mt-5 gap-3">
-      <InsightCard label="Most-used application" value={overview.insights.mostUsedApp?.appName ?? 'None'} />
-      <InsightCard label="Social media" value={formatDuration(overview.insights.socialMediaMs)} />
-      <InsightCard label="Entertainment" value={formatDuration(overview.insights.entertainmentMs)} />
-      <InsightCard label="Daily average" value={formatDuration(overview.insights.dailyAverageMs)} />
-      <InsightCard label="Compared with previous period" value={comparisonLabel} />
-      <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
-        <Text className="text-sm text-ink-muted">Most distracting applications</Text>
-        {overview.insights.distractingApps.length === 0 ? (
-          <Text className="mt-2 text-sm text-ink-muted">Categorize social and entertainment apps to refine this list.</Text>
+      {report.tips.length > 0 ? (
+        <Card className="gap-3">
+          {report.tips.map((tip) => (
+            <View key={tip} className="flex-row gap-2">
+              <Sparkles size={16} color={palette.brand} />
+              <Text className="flex-1 text-sm leading-5 text-ink dark:text-white">{tip}</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+      <View className="flex-row gap-3">
+        <MiniCard label="Social + entertainment" value={formatDuration(report.distractingMs)} detail={`${distractingShare}% of screen time`} />
+        <MiniCard label="Most opened" value={report.mostOpenedApp?.appName ?? '–'} detail={report.mostOpenedApp ? `${report.mostOpenedApp.launchCount} opens` : 'No opens recorded'} />
+      </View>
+      <Card>
+        <Text className="text-sm text-ink-muted">Compared with {PREVIOUS_LABEL[range.preset]}</Text>
+        <View className="mt-3 flex-row justify-between">
+          <Stat label={multiDay ? 'This period / day' : 'This day'} value={formatDuration(multiDay ? report.dailyAverageMs : report.totalMs)} />
+          <Stat label={multiDay ? 'Before / day' : 'Day before'} value={report.previousDailyAverageMs ? formatDuration(multiDay ? report.previousDailyAverageMs : report.previousMs) : '–'} />
+          <Stat label="Change" value={report.changePercent === null ? '–' : `${report.changePercent > 0 ? '+' : ''}${report.changePercent}%`} />
+        </View>
+      </Card>
+      <Card>
+        <Text className="text-sm text-ink-muted">Most distracting apps</Text>
+        {report.distractingApps.length === 0 ? (
+          <Text className="mt-2 text-sm text-ink-muted">No social or entertainment apps in this period. Categorize apps to refine this list.</Text>
         ) : (
-          overview.insights.distractingApps.map((app) => (
-            <Text key={app.packageName} className="mt-2 text-base text-ink dark:text-white">
-              {app.appName} · {formatDuration(app.totalForegroundDuration)} · {app.launchCount} launches
-            </Text>
+          report.distractingApps.map((app) => (
+            <Pressable key={app.packageName} accessibilityRole="button" onPress={() => router.push({ pathname: '/screentime/app/[pkg]', params: { pkg: app.packageName, preset: range.preset, start: range.startDate, end: range.endDate } })} className="mt-3">
+              <View className="mb-1 flex-row justify-between">
+                <Text className="flex-1 text-sm text-ink dark:text-white" numberOfLines={1}>{app.appName}</Text>
+                <Text className="text-xs text-ink-muted">{formatDuration(app.totalForegroundDuration)} · {app.launchCount} opens</Text>
+              </View>
+              <ProgressBar percent={app.percentage} color={CATEGORY_COLORS[app.category]} />
+            </Pressable>
           ))
         )}
-      </View>
+      </Card>
     </View>
   );
 }
 
-function HistoryControls({
-  period,
-  rangeLabel,
-  onChangePeriod,
-  onShift,
-}: {
-  period: ScreenTimePeriod;
-  rangeLabel: string;
-  onChangePeriod: (period: ScreenTimePeriod) => void;
-  onShift: (direction: -1 | 1) => void;
-}) {
-  const canShift = period !== 'today' && period !== 'yesterday';
-
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <View className="mt-5">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
-        {PERIODS.map((item) => (
-          <Pressable
-            key={item.value}
-            onPress={() => onChangePeriod(item.value)}
-            className={`rounded-full px-4 py-2 ${period === item.value ? 'bg-accent' : 'bg-card dark:bg-card-dark'}`}>
-            <Text className={period === item.value ? 'text-white' : 'text-ink dark:text-white'}>{item.label}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-      <View className="mt-3 flex-row items-center justify-between rounded-3xl border border-line bg-card px-3 py-3 dark:border-line-dark dark:bg-card-dark">
-        <Pressable onPress={() => onShift(-1)} className="p-2" disabled={!canShift} accessibilityLabel="Previous period">
-          <ChevronLeft size={20} color={canShift ? '#6B6F76' : '#C5C8CE'} />
-        </Pressable>
-        <Text className="text-base font-semibold text-ink dark:text-white">{rangeLabel}</Text>
-        <Pressable onPress={() => onShift(1)} className="p-2" disabled={!canShift} accessibilityLabel="Next period">
-          <ChevronRight size={20} color={canShift ? '#6B6F76' : '#C5C8CE'} />
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
-function InsightCard({ label, value }: { label: string; value: string }) {
-  return (
-    <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
-      <Text className="text-sm text-ink-muted">{label}</Text>
-      <Text className="mt-1 text-xl font-semibold text-ink dark:text-white">{value}</Text>
+    <View className="flex-1">
+      <Text className="text-lg font-semibold text-ink dark:text-white" numberOfLines={1}>{value}</Text>
+      <Text className="text-xs text-ink-muted">{label}</Text>
     </View>
   );
 }
@@ -329,6 +341,21 @@ function PermissionExplainer({
       <Pressable onPress={onSecondary} className="mt-3 items-center rounded-full py-4">
         <Text className="text-base font-semibold text-ink dark:text-white">{secondaryLabel}</Text>
       </Pressable>
+      <View className="mt-6 rounded-3xl bg-card p-5 dark:bg-card-dark">
+        <Text className="text-sm font-semibold text-ink dark:text-white">
+          Android says &quot;App was denied access&quot;?
+        </Text>
+        <Text className="mt-2 text-sm leading-5 text-ink-muted">
+          Android 13 and newer block this permission for apps installed from an APK file until you allow it once:
+          open Dayflow&apos;s App info, tap the ⋮ menu at the top right, choose &quot;Allow restricted settings&quot;,
+          confirm, then turn on Usage access again.
+        </Text>
+        <Pressable
+          onPress={() => void Linking.openSettings()}
+          className="mt-4 self-start rounded-full border border-line px-4 py-2 dark:border-line-dark">
+          <Text className="text-sm font-semibold text-ink dark:text-white">Open Dayflow app info</Text>
+        </Pressable>
+      </View>
     </SafeAreaView>
   );
 }

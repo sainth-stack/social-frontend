@@ -1,17 +1,25 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
 
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { signInWithEmail, signInWithGoogle, signOut as signOutRequest, signUpWithEmail } from '@/services/AuthService';
+import { isApiConfigured } from '@/lib/api';
+import { loadSession, onSessionChange, type Session, type SessionUser } from '@/lib/session';
+import {
+  refreshProfile,
+  requestPasswordReset,
+  signInWithEmail,
+  signInWithGoogle,
+  signOut as signOutRequest,
+  signUpWithEmail,
+} from '@/services/AuthService';
 
 interface AuthContextValue {
   ready: boolean;
   configured: boolean;
   session: Session | null;
-  user: User | null;
+  user: SessionUser | null;
   signInGoogle: () => Promise<void>;
   signInEmail: (email: string, password: string) => Promise<void>;
-  signUpEmail: (email: string, password: string) => Promise<{ needsConfirmation: boolean }>;
+  signUpEmail: (email: string, password: string, fullName?: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -23,33 +31,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!cancelled) {
-        setSession(data.session);
-        setReady(true);
-      }
-    }).catch(() => { if (!cancelled) setReady(true); });
-
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setReady(true);
+    const unsubscribe = onSessionChange((next) => {
+      if (!cancelled) setSession(next);
     });
-
+    void loadSession().then((stored) => {
+      if (cancelled) return;
+      setSession(stored);
+      setReady(true);
+      // Validates the stored token; a 401 signs the user out, offline keeps the local session.
+      if (stored) void refreshProfile().catch(() => undefined);
+    });
     return () => {
       cancelled = true;
-      data.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       ready,
-      configured: isSupabaseConfigured,
+      configured: isApiConfigured,
       session,
       user: session?.user ?? null,
       signInGoogle: signInWithGoogle,
       signInEmail: signInWithEmail,
       signUpEmail: signUpWithEmail,
+      resetPassword: requestPasswordReset,
       signOut: signOutRequest,
     }),
     [ready, session],

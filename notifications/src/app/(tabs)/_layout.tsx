@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { BarChart3, CalendarDays, Hourglass, Settings, SunMedium } from '@/components/icons';
+import { BarChart3, CalendarDays, Hourglass, Settings, SunMedium, Target } from '@/components/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/tokens';
 
@@ -21,7 +21,7 @@ export default function TabLayout() {
           paddingTop: 8,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: '600',
         },
       }}>
@@ -40,6 +40,13 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="goals"
+        options={{
+          title: 'Goals',
+          tabBarIcon: ({ color, size }) => <Target color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
         name="analytics"
         options={{
           title: 'Analytics',
@@ -49,7 +56,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="screentime"
         options={{
-          title: 'Screen Time',
+          title: 'Screen',
           tabBarIcon: ({ color, size }) => <Hourglass color={color} size={size} />,
         }}
       />

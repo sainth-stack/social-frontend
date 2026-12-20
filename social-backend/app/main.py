@@ -11,6 +11,8 @@ from app.billing.router import admin_coupons_router
 from app.billing.router import router as billing_router
 from app.billing.router import webhooks_router as billing_webhooks_router
 from app.auth.router import router as auth_router
+from app.dayflow.ai import router as dayflow_ai_router
+from app.dayflow.router import router as dayflow_router
 from app.core.bootstrap import seed_platform_admin
 from app.core.config import settings
 from app.core.cors_origins import resolved_cors_origins
@@ -135,6 +137,8 @@ def create_app() -> FastAPI:
     app.include_router(marketing_router, prefix=settings.api_v1_prefix)
     app.include_router(social_router, prefix=settings.api_v1_prefix)
     app.include_router(social_oauth_callback_router)
+    app.include_router(dayflow_router, prefix=settings.api_v1_prefix)
+    app.include_router(dayflow_ai_router, prefix=settings.api_v1_prefix)
 
     return app
 

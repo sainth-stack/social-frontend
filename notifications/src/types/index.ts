@@ -30,8 +30,45 @@ export interface TaskSeries {
   reminderEnabled: boolean;
   startDate: string;
   untilDate: string | null;
+  goalId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type GoalStatus = 'active' | 'completed' | 'archived';
+
+export interface Goal {
+  id: string;
+  title: string;
+  description: string | null;
+  categoryId: number | null;
+  targetDate: string | null;
+  status: GoalStatus;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalProgress {
+  total: number;
+  completed: number;
+  skipped: number;
+  missed: number;
+  pending: number;
+  percent: number;
+}
+
+export interface GoalWithProgress extends Goal {
+  categoryName: string | null;
+  categoryColor: string | null;
+  progress: GoalProgress;
+}
+
+export interface GoalInput {
+  title: string;
+  description?: string | null;
+  categoryId: number | null;
+  targetDate: string | null;
 }
 
 export interface Task {
@@ -49,6 +86,7 @@ export interface Task {
   reminderMinutes: number | null;
   reminderEnabled: boolean;
   seriesId: string | null;
+  goalId: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -57,6 +95,7 @@ export interface Task {
 export interface TaskWithCategory extends Task {
   categoryName: string | null;
   categoryColor: string | null;
+  goalTitle: string | null;
 }
 
 export interface TaskInput {
@@ -71,6 +110,8 @@ export interface TaskInput {
   repeatDays: number[];
   reminderMinutes: number | null;
   reminderEnabled: boolean;
+  goalId?: string | null;
+  untilDate?: string | null;
 }
 
 export interface DailyReview {

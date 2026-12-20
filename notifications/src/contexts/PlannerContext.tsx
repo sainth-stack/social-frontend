@@ -8,6 +8,7 @@ import {
   listCategories,
   renameCategory,
 } from '@/database/categories';
+import { createGoal, deleteGoal, listGoals, savePlan as savePlanRows, setGoalStatus, updateGoal, type PlanDraft } from '@/database/goals';
 import { getReviewByDate, upsertReview } from '@/database/reviews';
 import { getSettings, updateSettings } from '@/database/settings';
 import {
@@ -23,7 +24,7 @@ import {
   updateTaskStatus,
 } from '@/database/tasks';
 import { bootstrapApp, reconcileAppState } from '@/services/AppBootstrap';
-import { clearCloudPlanner, pushPlannerToCloud, syncPlannerWithCloud } from '@/services/CloudSync';
+import { clearCloudPlanner, getLastSyncedAt, syncPlannerWithCloud } from '@/services/CloudSync';
 import {
   cancelAllTaskNotifications,
   getNotificationPermission,
@@ -36,6 +37,10 @@ import type {
   Category,
   DailyReview,
   DailyReviewInput,
+  Goal,
+  GoalInput,
+  GoalStatus,
+  GoalWithProgress,
   TaskInput,
   TaskStatus,
   TaskWithCategory,
@@ -48,10 +53,12 @@ interface PlannerContextValue {
   error: string | null;
   tasks: TaskWithCategory[];
   categories: Category[];
+  goals: GoalWithProgress[];
   settings: AppSettings;
   permission: PermissionState;
   syncStatus: 'idle' | 'pending' | 'syncing' | 'error';
   syncError: string | null;
+  lastSyncedAt: string | null;
   reminderError: string | null;
   retrySync: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -67,6 +74,10 @@ interface PlannerContextValue {
   removeCategory: (id: number) => Promise<void>;
   loadReview: (date: string) => Promise<DailyReview | null>;
   saveReview: (input: DailyReviewInput) => Promise<void>;
+  saveGoal: (input: GoalInput, id?: string) => Promise<Goal | null>;
+  changeGoalStatus: (id: string, status: GoalStatus) => Promise<void>;
+  removeGoal: (id: string, removeOpenTasks: boolean) => Promise<void>;
+  savePlan: (plan: PlanDraft) => Promise<Goal>;
   wipeData: () => Promise<void>;
 }
 
@@ -99,6 +110,8 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<TaskWithCategory[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [goals, setGoals] = useState<GoalWithProgress[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [permission, setPermission] = useState<PermissionState>('undetermined');
   const [syncStatus, setSyncStatus] = useState<PlannerContextValue['syncStatus']>('idle');
@@ -109,14 +122,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const reconcileTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
-    const [nextTasks, nextCategories, nextSettings, nextPermission] = await Promise.all([
+    const [nextTasks, nextCategories, nextGoals, nextSettings, nextPermission, nextSyncedAt] = await Promise.all([
       listTasks(),
       listCategories(),
+      listGoals(),
       getSettings(),
       getNotificationPermission(),
+      getLastSyncedAt(),
     ]);
     setTasks(nextTasks);
     setCategories(nextCategories);
+    setGoals(nextGoals);
+    setLastSyncedAt(nextSyncedAt);
     setSettings(nextSettings);
     setPermission(nextPermission);
     applyTheme(nextSettings.theme);
@@ -127,15 +144,19 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      await pushPlannerToCloud();
-      if (mounted.current) setSyncStatus('idle');
+      const { changed } = await syncPlannerWithCloud();
+      if (changed > 0) await reconcileAppState();
+      if (mounted.current) {
+        await refresh();
+        setSyncStatus('idle');
+      }
     } catch (error) {
       if (mounted.current) {
         setSyncStatus('error');
         setSyncError(error instanceof Error ? error.message : 'Your changes are saved on this device. Cloud sync could not finish.');
       }
     }
-  }, []);
+  }, [refresh]);
 
   const syncCloud = useCallback(async () => {
     if (syncTimer.current) clearTimeout(syncTimer.current);
@@ -147,6 +168,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     const next = await getTaskById(id);
     setTasks((current) => current.map((task) => task.id === id && next ? next : task)
       .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.startTime.localeCompare(b.startTime) || a.id - b.id));
+    if (next?.goalId) setGoals(await listGoals());
   }, []);
   const updateReminders = useCallback(async (action: () => Promise<void>) => {
     try { await action(); setReminderError(null); }
@@ -226,6 +248,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         await createTask(input);
         setTasks(await listTasks());
       }
+      if (input.goalId) setGoals(await listGoals());
       await syncCloud();
       await updateReminders(rescheduleAllNotifications);
     },
@@ -236,6 +259,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     async (id: number, scope: 'occurrence' | 'series' = 'occurrence') => {
       await deleteTask(id, scope);
       setTasks(await listTasks());
+      setGoals(await listGoals());
       await syncCloud();
       await updateReminders(rescheduleAllNotifications);
     },
@@ -288,10 +312,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       error,
       tasks,
       categories,
+      goals,
       settings,
       permission,
       syncStatus,
       syncError,
+      lastSyncedAt,
       reminderError,
       retrySync,
       refresh,
@@ -326,6 +352,32 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         await upsertReview(input, stats);
         await syncCloud();
       },
+      saveGoal: async (input, id) => {
+        let created: Goal | null = null;
+        if (id) await updateGoal(id, input);
+        else created = await createGoal(input);
+        setGoals(await listGoals());
+        await syncCloud();
+        return created;
+      },
+      changeGoalStatus: async (id, status) => {
+        await setGoalStatus(id, status);
+        setGoals(await listGoals());
+        await syncCloud();
+      },
+      removeGoal: async (id, removeOpenTasks) => {
+        await deleteGoal(id, removeOpenTasks);
+        await refresh();
+        await syncCloud();
+        await updateReminders(rescheduleAllNotifications);
+      },
+      savePlan: async (plan) => {
+        const goal = await savePlanRows(plan);
+        await refresh();
+        await syncCloud();
+        await updateReminders(rescheduleAllNotifications);
+        return goal;
+      },
       wipeData: async () => {
         if (syncTimer.current) { clearTimeout(syncTimer.current); syncTimer.current = null; }
         await cancelAllTaskNotifications();
@@ -346,10 +398,12 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       error,
       tasks,
       categories,
+      goals,
       settings,
       permission,
       syncStatus,
       syncError,
+      lastSyncedAt,
       reminderError,
       retrySync,
       refresh,
@@ -360,6 +414,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       saveSettingsHandler,
       enableNotifications,
       syncCloud,
+      updateReminders,
     ],
   );
 

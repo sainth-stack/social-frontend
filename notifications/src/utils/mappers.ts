@@ -2,6 +2,8 @@ import type {
   AppSettings,
   Category,
   DailyReview,
+  Goal,
+  GoalStatus,
   RepeatType,
   Task,
   TaskPriority,
@@ -36,6 +38,7 @@ export interface SeriesRow {
   reminder_enabled: number;
   start_date: string;
   until_date: string | null;
+  goal_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -55,11 +58,25 @@ export interface TaskRow {
   reminder_minutes: number | null;
   reminder_enabled: number;
   series_id: string | null;
+  goal_id?: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
   category_name?: string | null;
   category_color?: string | null;
+  goal_title?: string | null;
+}
+
+export interface GoalRow {
+  id: string;
+  title: string;
+  description: string | null;
+  category_id: number | null;
+  target_date: string | null;
+  status: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ReviewRow {
@@ -113,6 +130,7 @@ export function mapSeries(row: SeriesRow): TaskSeries {
     reminderEnabled: row.reminder_enabled === 1,
     startDate: row.start_date,
     untilDate: row.until_date,
+    goalId: row.goal_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -134,6 +152,7 @@ export function mapTask(row: TaskRow): Task {
     reminderMinutes: row.reminder_minutes,
     reminderEnabled: row.reminder_enabled === 1,
     seriesId: row.series_id,
+    goalId: row.goal_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: row.completed_at,
@@ -145,6 +164,21 @@ export function mapTaskWithCategory(row: TaskRow): TaskWithCategory {
     ...mapTask(row),
     categoryName: row.category_name ?? null,
     categoryColor: row.category_color ?? null,
+    goalTitle: row.goal_title ?? null,
+  };
+}
+
+export function mapGoal(row: GoalRow): Goal {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    categoryId: row.category_id,
+    targetDate: row.target_date,
+    status: (row.status as GoalStatus) ?? 'active',
+    completedAt: row.completed_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 

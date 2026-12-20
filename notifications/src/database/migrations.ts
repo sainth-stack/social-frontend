@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { DEFAULT_CATEGORIES } from '@/constants/planner';
 import { nowIso } from '@/utils/date';
-import { SYNC_MIGRATION } from '@/database/syncMigration';
+import { GOALS_AND_SYNC_MIGRATION, SYNC_MIGRATION } from '@/database/syncMigration';
 
 const MIGRATION_1 = `
 PRAGMA foreign_keys = ON;
@@ -177,6 +177,13 @@ export async function migrateDb(db: SQLiteDatabase): Promise<void> {
       await db.execAsync(SYNC_MIGRATION);
       await db.runAsync('INSERT OR REPLACE INTO schema_migrations (version, applied_at) VALUES (?, ?)', 4, nowIso());
       await db.execAsync('PRAGMA user_version = 4');
+    });
+  }
+  if (version < 5) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(GOALS_AND_SYNC_MIGRATION);
+      await db.runAsync('INSERT OR REPLACE INTO schema_migrations (version, applied_at) VALUES (?, ?)', 5, nowIso());
+      await db.execAsync('PRAGMA user_version = 5');
     });
   }
 }

@@ -11,13 +11,19 @@ from pymongo.database import Database
 
 from app.auth.deps import get_current_user
 from app.auth.google import (
+    MOBILE_CLIENT,
+    MOBILE_REDIRECT,
     build_google_auth_url,
     complete_google_sign_in,
     google_oauth_configured,
+    issue_mobile_code,
+    peek_google_state,
+    redeem_mobile_code,
 )
 from app.auth.schemas import (
     AuthSessionResponse,
     ForgotPasswordRequest,
+    GoogleMobileExchangeRequest,
     ForgotPasswordResponse,
     LoginRequest,
     MeResponse,
@@ -123,8 +129,11 @@ def google_auth_status() -> dict[str, bool]:
 
 
 @router.get("/google/url")
-def google_auth_url() -> dict[str, str]:
-    return {"url": build_google_auth_url()}
+def google_auth_url(
+    client: str = Query(default="web", max_length=20),
+    code_challenge: Optional[str] = Query(default=None, max_length=128),
+) -> dict[str, str]:
+    return {"url": build_google_auth_url(client, code_challenge)}
 
 
 @router.get("/google/callback")
@@ -135,21 +144,38 @@ def google_auth_callback(
     error_description: Optional[str] = Query(default=None),
     db: Database = Depends(get_db),
 ) -> RedirectResponse:
-    frontend = settings.frontend_url.rstrip("/")
+    origin = peek_google_state(state)
+    mobile = origin.get("client") == MOBILE_CLIENT
+    target = MOBILE_REDIRECT if mobile else f"{settings.frontend_url.rstrip('/')}/auth/google/callback"
     if error:
         msg = error_description or error
-        return RedirectResponse(url=f"{frontend}/auth/google/callback?error={quote(msg)}")
+        return RedirectResponse(url=f"{target}?error={quote(msg)}")
     if not code or not state:
-        return RedirectResponse(
-            url=f"{frontend}/auth/google/callback?error={quote('Google sign-in was cancelled')}"
-        )
+        return RedirectResponse(url=f"{target}?error={quote('Google sign-in was cancelled')}")
     try:
-        _, token, created = complete_google_sign_in(db, code, state)
+        user, token, created = complete_google_sign_in(db, code, state)
         suffix = "&new=1" if created else ""
-        return RedirectResponse(url=f"{frontend}/auth/google/callback?token={token}{suffix}")
+        if mobile:
+            one_time = issue_mobile_code(str(user["id"]), str(origin.get("challenge") or ""))
+            return RedirectResponse(url=f"{target}?code={quote(one_time)}{suffix}")
+        return RedirectResponse(url=f"{target}?token={token}{suffix}")
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, str) else "Google sign-in failed"
-        return RedirectResponse(url=f"{frontend}/auth/google/callback?error={quote(detail)}")
+        return RedirectResponse(url=f"{target}?error={quote(detail)}")
+
+
+@router.post("/google/exchange", response_model=AuthSessionResponse)
+def google_mobile_exchange(
+    payload: GoogleMobileExchangeRequest,
+    request: Request,
+    db: Database = Depends(get_db),
+) -> AuthSessionResponse:
+    enforce_rate_limit(request, key_prefix="auth_google_exchange", limit=30, window_seconds=900)
+    user_id = redeem_mobile_code(payload.code, payload.code_verifier)
+    user = db["users"].find_one({"id": user_id}, {"password_hash": 0})
+    if not user or not user.get("is_active"):
+        raise HTTPException(status_code=401, detail="User not found")
+    return AuthSessionResponse(**_session_payload(db, user))
 
 
 @router.get("/me", response_model=MeResponse)

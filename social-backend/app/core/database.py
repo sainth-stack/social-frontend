@@ -202,6 +202,21 @@ def _index_specs() -> dict[str, list[IndexModel]]:
             idx(("coupon_id", ASCENDING), ("created_at", DESCENDING)),
             idx(("workspace_id", ASCENDING), ("created_at", DESCENDING)),
         ],
+        **{
+            collection: [
+                idx(("user_id", ASCENDING), ("id", ASCENDING), unique=True),
+                idx(("user_id", ASCENDING), ("server_updated_at", ASCENDING)),
+            ]
+            for collection in ("dayflow_categories", "dayflow_series", "dayflow_goals", "dayflow_reviews")
+        },
+        "dayflow_tasks": [
+            idx(("user_id", ASCENDING), ("id", ASCENDING), unique=True),
+            idx(("user_id", ASCENDING), ("server_updated_at", ASCENDING)),
+            idx(("user_id", ASCENDING), ("scheduled_date", ASCENDING)),
+            idx(("user_id", ASCENDING), ("goal_id", ASCENDING), sparse=True),
+        ],
+        "dayflow_settings": [idx(("user_id", ASCENDING), unique=True)],
+        "dayflow_profiles": [idx(("user_id", ASCENDING), unique=True)],
     }
 
 

@@ -13,6 +13,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import {
   deleteUsageHistory,
   getAppCategoryMap,
+  getEarliestUsageDate,
   getUsageSettings,
   listKnownApps,
   listUsageInRange,
@@ -32,11 +33,16 @@ import type { AppUsageCategory, ScreenTimeOverview, ScreenTimePeriod } from '@/t
 import { toDateKey } from '@/utils/date';
 import {
   aggregateUsage,
+  buildAppUsageReport,
   buildInsights,
+  buildScreenTimeReport,
   buildTrend,
   getScreenTimeRange,
   inferAppCategory,
   previousScreenTimeRange,
+  type AppUsageReport,
+  type ScreenTimeReport,
+  type UsageRange,
 } from '@/utils/screenTime';
 
 interface ScreenTimeContextValue {
@@ -57,6 +63,9 @@ interface ScreenTimeContextValue {
   refreshUsage: (lookbackDays?: number) => Promise<void>;
   loadOverview: (period: ScreenTimePeriod, anchor: string, weekStartsOn: 0 | 1) => Promise<ScreenTimeOverview>;
   loadTodaySnapshot: () => Promise<ScreenTimeOverview>;
+  loadReport: (range: UsageRange, previous: UsageRange) => Promise<ScreenTimeReport>;
+  loadAppReport: (packageName: string, range: UsageRange, previous: UsageRange) => Promise<AppUsageReport>;
+  earliestDate: () => Promise<string | null>;
   listAppsForCategorization: () => Promise<{ packageName: string; appName: string; category: AppUsageCategory }[]>;
   updateCategory: (packageName: string, appName: string, category: AppUsageCategory) => Promise<void>;
   clearHistory: () => Promise<void>;
@@ -102,7 +111,7 @@ export function ScreenTimeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshUsage = useCallback(
-    async (lookbackDays = 14) => {
+    async (lookbackDays?: number) => {
       if (syncingRef.current) return;
       syncingRef.current = true;
       setSyncing(true);
@@ -166,6 +175,33 @@ export function ScreenTimeProvider({ children }: { children: ReactNode }) {
     [hydrateIcons],
   );
 
+  const loadReport = useCallback(
+    async (range: UsageRange, previous: UsageRange): Promise<ScreenTimeReport> => {
+      const [records, previousRecords, categories] = await Promise.all([
+        listUsageInRange(range.startDate, range.endDate),
+        listUsageInRange(previous.startDate, previous.endDate),
+        getAppCategoryMap(),
+      ]);
+      const report = buildScreenTimeReport(range, previous, records, previousRecords, categories);
+      void hydrateIcons(report.apps.slice(0, 40).map((app) => app.packageName));
+      return report;
+    },
+    [hydrateIcons],
+  );
+
+  const loadAppReport = useCallback(
+    async (packageName: string, range: UsageRange, previous: UsageRange): Promise<AppUsageReport> => {
+      const [records, previousRecords, categories] = await Promise.all([
+        listUsageInRange(range.startDate, range.endDate),
+        listUsageInRange(previous.startDate, previous.endDate),
+        getAppCategoryMap(),
+      ]);
+      void hydrateIcons([packageName]);
+      return buildAppUsageReport(packageName, range, records, previousRecords, categories);
+    },
+    [hydrateIcons],
+  );
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -219,6 +255,9 @@ export function ScreenTimeProvider({ children }: { children: ReactNode }) {
       refreshUsage,
       loadOverview,
       loadTodaySnapshot: () => loadOverview('today', toDateKey(new Date()), 1),
+      loadReport,
+      loadAppReport,
+      earliestDate: getEarliestUsageDate,
       listAppsForCategorization: async () => {
         const [apps, categories] = await Promise.all([listKnownApps(), getAppCategoryMap()]);
         return apps.map((app) => ({
@@ -249,6 +288,8 @@ export function ScreenTimeProvider({ children }: { children: ReactNode }) {
       refreshPermission,
       refreshUsage,
       loadOverview,
+      loadReport,
+      loadAppReport,
     ],
   );
 

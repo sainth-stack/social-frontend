@@ -1,4 +1,5 @@
 import { getDatabase } from '@/database/client';
+import { nowIso } from '@/utils/date';
 import type { AppSettings } from '@/types';
 import { boolToInt, mapSettings, type SettingsRow } from '@/utils/mappers';
 
@@ -35,7 +36,8 @@ export async function updateSettings(patch: Partial<AppSettings>): Promise<AppSe
       end_of_day = ?,
       week_starts_on = ?,
       theme = ?,
-      display_name = ?
+      display_name = ?,
+      updated_at = ?
     WHERE id = 1`,
     boolToInt(next.notificationsEnabled),
     boolToInt(next.notifyBefore),
@@ -46,6 +48,7 @@ export async function updateSettings(patch: Partial<AppSettings>): Promise<AppSe
     next.weekStartsOn,
     next.theme,
     next.displayName,
+    nowIso(),
   );
 
   return next;

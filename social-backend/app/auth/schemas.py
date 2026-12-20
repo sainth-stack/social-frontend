@@ -69,6 +69,11 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
+class GoogleMobileExchangeRequest(BaseModel):
+    code: str = Field(min_length=10, max_length=128)
+    code_verifier: str = Field(min_length=43, max_length=128)
+
+
 class ForgotPasswordResponse(BaseModel):
     detail: str = "If that email exists, a reset link has been sent."
 

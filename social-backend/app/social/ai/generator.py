@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, status
 
+from app.providers.llm.json_utils import extract_json_object
 from app.social.ai.caption_sanitize import sanitize_caption_and_hashtags
 from app.social.ai.prompts import (
     GenerationPolicy,
@@ -66,23 +67,12 @@ def _parse_json_content(raw: str) -> dict[str, Any]:
     text = (raw or "").strip()
     if not text:
         return {}
+    data = extract_json_object(text)
+    if data is not None:
+        return data
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
-    try:
-        data = json.loads(text)
-        if isinstance(data, dict):
-            return data
-    except json.JSONDecodeError:
-        pass
-    match = re.search(r"\{[\s\S]*\}", text)
-    if match:
-        try:
-            data = json.loads(match.group(0))
-            if isinstance(data, dict):
-                return data
-        except json.JSONDecodeError:
-            pass
     return {"caption": text, "hashtags": [], "first_comment": ""}
 
 

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import logging
+import re
 import secrets
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +30,11 @@ logger = logging.getLogger(__name__)
 
 GOOGLE_AUTH_STATE_TTL = 600
 GOOGLE_AUTH_STATE_PREFIX = "google_auth_state:"
+MOBILE_CLIENT = "dayflow"
+MOBILE_REDIRECT = "dayflow://google-auth"
+MOBILE_CODE_PREFIX = "google_mobile_code:"
+MOBILE_CODE_TTL = 120
+_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 
 
@@ -59,15 +69,25 @@ def google_oauth_configured() -> bool:
     return bool(_google_client_id() and _google_client_secret())
 
 
-def build_google_auth_url() -> str:
+def build_google_auth_url(client: str = "web", code_challenge: str | None = None) -> str:
     if not google_oauth_configured():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Google sign-in is not configured on this server",
         )
+    state_value = "1"
+    if client == MOBILE_CLIENT:
+        if not code_challenge or not _CHALLENGE_RE.match(code_challenge):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="code_challenge (base64url SHA-256) is required for the mobile app",
+            )
+        state_value = json.dumps({"client": MOBILE_CLIENT, "challenge": code_challenge})
+    elif client != "web":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown client")
     state = secrets.token_urlsafe(24)
     redis = get_redis_client()
-    redis.setex(f"{GOOGLE_AUTH_STATE_PREFIX}{state}", GOOGLE_AUTH_STATE_TTL, "1")
+    redis.setex(f"{GOOGLE_AUTH_STATE_PREFIX}{state}", GOOGLE_AUTH_STATE_TTL, state_value)
     redirect_uri = _google_redirect_uri()
     params = {
         "client_id": _google_client_id(),
@@ -79,6 +99,53 @@ def build_google_auth_url() -> str:
         "prompt": "select_account",
     }
     return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+
+
+def peek_google_state(state: str | None) -> dict[str, Any]:
+    """Return what started this sign-in (``{"client": "web"}`` or the mobile client + challenge)."""
+    if not state:
+        return {"client": "web"}
+    try:
+        raw = get_redis_client().get(f"{GOOGLE_AUTH_STATE_PREFIX}{state}")
+    except Exception:
+        return {"client": "web"}
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    if not raw or raw == "1":
+        return {"client": "web"}
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return {"client": "web"}
+    return data if isinstance(data, dict) and data.get("client") == MOBILE_CLIENT else {"client": "web"}
+
+
+def issue_mobile_code(user_id: str, challenge: str) -> str:
+    """Return a short-lived one-time code the app redeems (with its verifier) for a session."""
+    code = secrets.token_urlsafe(32)
+    get_redis_client().setex(
+        f"{MOBILE_CODE_PREFIX}{code}", MOBILE_CODE_TTL, json.dumps({"user_id": user_id, "challenge": challenge})
+    )
+    return code
+
+
+def redeem_mobile_code(code: str, code_verifier: str) -> str:
+    redis = get_redis_client()
+    key = f"{MOBILE_CODE_PREFIX}{code}"
+    raw = redis.get(key)
+    if raw:
+        redis.delete(key)
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    invalid = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired sign-in code")
+    if not raw:
+        raise invalid
+    data = json.loads(raw)
+    digest = hashlib.sha256(code_verifier.encode()).digest()
+    expected = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    if not hmac.compare_digest(expected, str(data.get("challenge") or "")):
+        raise invalid
+    return str(data["user_id"])
 
 
 def verify_google_state(state: str) -> None:

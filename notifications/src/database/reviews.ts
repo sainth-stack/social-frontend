@@ -15,8 +15,8 @@ export async function upsertReview(input: DailyReviewInput, stats: DayStats): Pr
   await db.runAsync(
     `INSERT INTO daily_reviews (
       review_date, went_well, could_improve, tomorrow_priority, productivity_percent,
-      completed_count, missed_count, skipped_count, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      completed_count, missed_count, skipped_count, created_at, updated_at, remote_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(review_date) DO UPDATE SET
       went_well = excluded.went_well,
       could_improve = excluded.could_improve,
@@ -36,6 +36,7 @@ export async function upsertReview(input: DailyReviewInput, stats: DayStats): Pr
     stats.skipped,
     timestamp,
     timestamp,
+    `review-${input.reviewDate}`,
   );
 
   const saved = await getReviewByDate(input.reviewDate);

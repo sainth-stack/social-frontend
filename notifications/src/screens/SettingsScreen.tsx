@@ -21,7 +21,7 @@ const THEMES: { value: ThemePreference; label: string }[] = [
 
 export function SettingsScreen() {
   const { user, signOut } = useAuth();
-  const { settings, saveSettings, permission, enableNotifications, wipeData, syncStatus, syncError, retrySync, reminderError } = usePlanner();
+  const { settings, saveSettings, permission, enableNotifications, wipeData, syncStatus, syncError, retrySync, reminderError, lastSyncedAt: cloudSyncedAt } = usePlanner();
   const { granted, supported, openSettings, clearHistory, lastSyncedAt } = useScreenTime();
   const [name, setName] = useState(settings.displayName);
   const [picker, setPicker] = useState<'start' | 'end' | null>(null);
@@ -76,6 +76,7 @@ export function SettingsScreen() {
         <View className="rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
           <Text className="font-semibold text-ink dark:text-white">{syncStatus === 'syncing' ? 'Saving your cloud copy…' : syncStatus === 'pending' ? 'Changes waiting to sync' : syncStatus === 'error' ? 'Cloud sync needs attention' : 'Cloud copy saved'}</Text>
           <Text className="mb-3 mt-2 text-sm leading-5 text-ink-muted">{syncError ?? 'Your planner saves on this device first. Cloud backup runs in the background.'}</Text>
+          {cloudSyncedAt ? <Text className="mb-3 text-xs text-ink-faint">Last synced {new Date(cloudSyncedAt).toLocaleString()}</Text> : null}
           <Button title="Sync now" loading={syncStatus === 'syncing'} variant="secondary" onPress={() => void run(retrySync)} />
         </View>
       </Section>

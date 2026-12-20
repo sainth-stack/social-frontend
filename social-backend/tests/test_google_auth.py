@@ -79,10 +79,10 @@ def test_find_or_create_links_existing_email(db, google_enabled):
 
 
 def test_google_callback_redirects_with_token(google_enabled, client, monkeypatch):
-    import app.auth.google as google_mod
+    import app.auth.router as auth_router
 
     monkeypatch.setattr(
-        google_mod,
+        auth_router,
         "complete_google_sign_in",
         lambda db, code, state: (
             {"id": "u1", "email": "g@example.com", "is_platform_admin": False},

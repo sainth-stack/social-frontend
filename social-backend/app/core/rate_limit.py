@@ -28,8 +28,21 @@ def enforce_rate_limit(
     window_seconds: int,
 ) -> None:
     """Raise 429 if the caller exceeded `limit` hits in `window_seconds`."""
-    ip = _client_ip(request)
-    key = f"rl:{key_prefix}:{ip}"
+    _enforce(f"rl:{key_prefix}:{_client_ip(request)}", limit=limit, window_seconds=window_seconds)
+
+
+def enforce_user_rate_limit(
+    user_id: str,
+    *,
+    key_prefix: str,
+    limit: int,
+    window_seconds: int,
+) -> None:
+    """Raise 429 if this user exceeded `limit` hits in `window_seconds`."""
+    _enforce(f"rl:{key_prefix}:user:{user_id}", limit=limit, window_seconds=window_seconds)
+
+
+def _enforce(key: str, *, limit: int, window_seconds: int) -> None:
     try:
         redis = get_redis_client()
         count = redis.incr(key)

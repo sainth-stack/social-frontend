@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Check, Circle, MoreHorizontal } from '@/components/icons';
+import { Check, Circle, MoreHorizontal, Target } from '@/components/icons';
 import * as Haptics from 'expo-haptics';
 
 import { STATUS_LABELS } from '@/constants/planner';
@@ -78,6 +78,12 @@ export function TaskCard({
                 <Text className="text-xs font-medium text-ink dark:text-white">
                   {task.categoryName}
                 </Text>
+              </View>
+            ) : null}
+            {task.goalTitle ? (
+              <View className="max-w-[180px] flex-row items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 dark:bg-canvas-dark">
+                <Target size={12} color={theme.accent} />
+                <Text numberOfLines={1} className="text-xs font-medium text-accent dark:text-accent-dark">{task.goalTitle}</Text>
               </View>
             ) : null}
             <View className="rounded-full bg-canvas px-2.5 py-1 dark:bg-canvas-dark">

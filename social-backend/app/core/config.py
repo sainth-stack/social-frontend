@@ -111,6 +111,14 @@ class Settings(BaseSettings):
     pexels_api_key: str = Field(default="", validation_alias="PEXELS_API_KEY", repr=False)
     ai_provider_pricing_json: str = Field(default="{}", validation_alias="AI_PROVIDER_PRICING_JSON")
 
+    # ── Dayflow planner app ───────────────────────────────────────────────────
+    dayflow_bedrock_model_id: str = Field(
+        default="global.anthropic.claude-sonnet-4-6",
+        validation_alias="DAYFLOW_BEDROCK_MODEL_ID",
+    )
+    dayflow_bedrock_region: Optional[str] = Field(default=None, validation_alias="DAYFLOW_BEDROCK_REGION")
+    dayflow_ai_plans_per_hour: int = Field(default=20, ge=1, validation_alias="DAYFLOW_AI_PLANS_PER_HOUR")
+
     @field_validator("image_provider", mode="before")
     @classmethod
     def normalize_image_provider(cls, value: object) -> str:

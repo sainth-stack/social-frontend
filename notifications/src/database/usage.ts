@@ -66,6 +66,12 @@ export async function listUsageInRange(startDate: string, endDate: string): Prom
   return rows.map(mapUsage);
 }
 
+export async function getEarliestUsageDate(): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ first: string | null }>('SELECT MIN(usage_date) AS first FROM usage_daily');
+  return row?.first ?? null;
+}
+
 export async function listKnownApps(): Promise<{ packageName: string; appName: string }[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{ package_name: string; app_name: string }>(

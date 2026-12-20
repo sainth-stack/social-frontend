@@ -15,10 +15,15 @@ import {
 import { enumerateOccurrenceDates, serializeRepeatDays } from '@/utils/recurrence';
 
 const TASK_SELECT = `
-  SELECT tasks.*, categories.name AS category_name, categories.color AS category_color
+  SELECT tasks.*, categories.name AS category_name, categories.color AS category_color, goals.title AS goal_title
   FROM tasks
   LEFT JOIN categories ON categories.id = tasks.category_id
+  LEFT JOIN goals ON goals.id = tasks.goal_id
 `;
+
+export function seriesOccurrenceId(seriesId: string, dateKey: string): string {
+  return `${seriesId}_${dateKey}`;
+}
 
 export async function listTasks(): Promise<TaskWithCategory[]> {
   const db = await getDatabase();
@@ -57,15 +62,17 @@ export async function getTaskById(id: number): Promise<TaskWithCategory | null> 
 
 async function insertTaskRow(
   input: TaskInput,
-  extras: { seriesId: string | null; status?: TaskStatus },
+  extras: { seriesId: string | null; status?: TaskStatus; updatedAt?: string },
 ): Promise<number> {
   const db = await getDatabase();
   const timestamp = nowIso();
+  const remoteId = extras.seriesId ? seriesOccurrenceId(extras.seriesId, input.scheduledDate) : Crypto.randomUUID();
   const result = await db.runAsync(
     `INSERT INTO tasks (
       title, description, scheduled_date, start_time, end_time, category_id, priority, status,
-      repeat_type, repeat_days, reminder_minutes, reminder_enabled, series_id, created_at, updated_at, completed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      repeat_type, repeat_days, reminder_minutes, reminder_enabled, series_id, created_at, updated_at, completed_at,
+      goal_id, remote_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     input.title.trim(),
     input.description?.trim() || null,
     input.scheduledDate,
@@ -80,7 +87,9 @@ async function insertTaskRow(
     input.reminderEnabled ? 1 : 0,
     extras.seriesId,
     timestamp,
-    timestamp,
+    extras.updatedAt ?? timestamp,
+    input.goalId ?? null,
+    remoteId,
   );
   return result.lastInsertRowId;
 }
@@ -106,8 +115,8 @@ export async function createTask(input: TaskInput): Promise<Task> {
     await db.runAsync(
       `INSERT INTO task_series (
         id, title, description, start_time, end_time, category_id, priority, repeat_type, repeat_days,
-        reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+        reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       seriesId,
       input.title.trim(),
       input.description?.trim() || null,
@@ -120,8 +129,11 @@ export async function createTask(input: TaskInput): Promise<Task> {
       input.reminderMinutes,
       input.reminderEnabled ? 1 : 0,
       input.scheduledDate,
+      input.untilDate ?? null,
       timestamp,
       timestamp,
+      input.goalId ?? null,
+      seriesId,
     );
   });
 
@@ -166,7 +178,7 @@ export async function updateTask(id: number, input: TaskInput): Promise<Task> {
   await db.runAsync(
     `UPDATE tasks SET
       title = ?, description = ?, scheduled_date = ?, start_time = ?, end_time = ?, category_id = ?,
-      priority = ?, repeat_type = ?, repeat_days = ?, reminder_minutes = ?, reminder_enabled = ?, updated_at = ?
+      priority = ?, repeat_type = ?, repeat_days = ?, reminder_minutes = ?, reminder_enabled = ?, goal_id = ?, updated_at = ?
      WHERE id = ?`,
     input.title.trim(),
     input.description?.trim() || null,
@@ -179,6 +191,7 @@ export async function updateTask(id: number, input: TaskInput): Promise<Task> {
     serializeRepeatDays(existing.repeatDays),
     input.reminderMinutes,
     input.reminderEnabled ? 1 : 0,
+    input.goalId === undefined ? existing.goalId : input.goalId,
     nowIso(),
     id,
   );
@@ -315,8 +328,10 @@ export async function materializeSeries(seriesId?: string): Promise<void> {
           repeatDays: series.repeatDays,
           reminderMinutes: series.reminderMinutes,
           reminderEnabled: series.reminderEnabled,
+          goalId: series.goalId,
         },
-        { seriesId: series.id },
+        // Generated occurrences carry the series' creation time, so a real edit made on another device always wins.
+        { seriesId: series.id, updatedAt: series.createdAt },
       );
     }
   }
@@ -329,11 +344,8 @@ export async function reconcileMissedTasks(now = new Date()): Promise<number> {
 
   for (const row of pending) {
     if (shouldMarkMissed('pending', row.scheduled_date, row.start_time, row.end_time, now)) {
-      await db.runAsync(
-        `UPDATE tasks SET status = 'missed', updated_at = ? WHERE id = ? AND status = 'pending'`,
-        nowIso(),
-        row.id,
-      );
+      // Missed is derived on every device, so it is not treated as an edit that needs syncing.
+      await db.runAsync(`UPDATE tasks SET status = 'missed' WHERE id = ? AND status = 'pending'`, row.id);
       updated += 1;
     }
   }
@@ -403,6 +415,7 @@ export async function clearAllAppData(): Promise<void> {
     await db.runAsync('DELETE FROM tasks');
     await db.runAsync('DELETE FROM task_series');
     await db.runAsync('DELETE FROM daily_reviews');
+    await db.runAsync('DELETE FROM goals');
     await db.runAsync('DELETE FROM usage_daily');
     await db.runAsync('DELETE FROM usage_app_categories');
     await db.runAsync('UPDATE usage_settings SET last_synced_at = NULL WHERE id = 1');
@@ -417,8 +430,12 @@ export async function clearAllAppData(): Promise<void> {
         end_of_day = '22:00',
         week_starts_on = 1,
         theme = 'system',
-        display_name = ''
+        display_name = '',
+        updated_at = ?,
+        synced_at = NULL
       WHERE id = 1`,
+      nowIso(),
     );
+    await db.runAsync('UPDATE categories SET synced_at = NULL');
   });
 }

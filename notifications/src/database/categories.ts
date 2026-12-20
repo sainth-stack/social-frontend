@@ -1,3 +1,5 @@
+import * as Crypto from 'expo-crypto';
+
 import { getDatabase } from '@/database/client';
 import type { Category } from '@/types';
 import { nowIso } from '@/utils/date';
@@ -16,11 +18,14 @@ export async function createCategory(name: string, color: string): Promise<Categ
     throw new Error('Category name is required.');
   }
 
+  const timestamp = nowIso();
   const result = await db.runAsync(
-    'INSERT INTO categories (name, color, is_default, created_at) VALUES (?, ?, 0, ?)',
+    'INSERT INTO categories (name, color, is_default, created_at, updated_at, remote_id) VALUES (?, ?, 0, ?, ?, ?)',
     trimmed,
     color,
-    nowIso(),
+    timestamp,
+    timestamp,
+    Crypto.randomUUID(),
   );
 
   const row = await db.getFirstAsync<CategoryRow>('SELECT * FROM categories WHERE id = ?', result.lastInsertRowId);
@@ -32,7 +37,7 @@ export async function renameCategory(id: number, name: string): Promise<void> {
   const db = await getDatabase();
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Category name is required.');
-  await db.runAsync('UPDATE categories SET name = ? WHERE id = ?', trimmed, id);
+  await db.runAsync('UPDATE categories SET name = ?, updated_at = ? WHERE id = ?', trimmed, nowIso(), id);
 }
 
 export async function deleteCategory(id: number): Promise<void> {
@@ -46,8 +51,10 @@ export async function deleteCategory(id: number): Promise<void> {
   const fallback = await db.getFirstAsync<CategoryRow>(`SELECT * FROM categories WHERE name = 'Other' LIMIT 1`);
   await db.withTransactionAsync(async () => {
     if (fallback) {
-      await db.runAsync('UPDATE tasks SET category_id = ? WHERE category_id = ?', fallback.id, id);
-      await db.runAsync('UPDATE task_series SET category_id = ? WHERE category_id = ?', fallback.id, id);
+      const timestamp = nowIso();
+      await db.runAsync('UPDATE tasks SET category_id = ?, updated_at = ? WHERE category_id = ?', fallback.id, timestamp, id);
+      await db.runAsync('UPDATE task_series SET category_id = ?, updated_at = ? WHERE category_id = ?', fallback.id, timestamp, id);
+      await db.runAsync('UPDATE goals SET category_id = ?, updated_at = ? WHERE category_id = ?', fallback.id, timestamp, id);
     }
     await db.runAsync('DELETE FROM categories WHERE id = ?', id);
   });

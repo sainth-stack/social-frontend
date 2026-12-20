@@ -9,8 +9,8 @@ import type { TaskWithCategory } from '@/types';
 import { Button, Header } from '@/components/ui/Controls';
 
 export function TaskEditorScreen({ mode }: { mode: 'create' | 'edit' }) {
-  const params = useLocalSearchParams<{ id?: string; date?: string }>();
-  const { categories, settings, saveTask, removeTask, getTask } = usePlanner();
+  const params = useLocalSearchParams<{ id?: string; date?: string; goalId?: string }>();
+  const { categories, goals, settings, saveTask, removeTask, getTask } = usePlanner();
   const [task, setTask] = useState<TaskWithCategory | null>(null);
   const [loading, setLoading] = useState(mode === 'edit');
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +41,8 @@ export function TaskEditorScreen({ mode }: { mode: 'create' | 'edit' }) {
       <View className="mt-5">
         <TaskForm
           categories={categories}
+          goals={goals}
+          initialGoalId={typeof params.goalId === 'string' ? params.goalId : undefined}
           defaultReminderMinutes={settings.defaultReminderMinutes}
           initialDate={typeof params.date === 'string' ? params.date : undefined}
           task={task}

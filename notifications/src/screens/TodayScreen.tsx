@@ -6,7 +6,7 @@ import { AddTaskButton } from '@/components/AddTaskButton';
 import { DailySummary } from '@/components/DailySummary';
 import { EmptyState } from '@/components/EmptyState';
 import { NotificationManager } from '@/components/NotificationManager';
-import { ProgressCard } from '@/components/ProgressCard';
+import { DashboardSummary } from '@/components/DashboardSummary';
 import { RescheduleSheet } from '@/components/RescheduleSheet';
 import { TaskCard } from '@/components/TaskCard';
 import { Screen } from '@/components/ui/Screen';
@@ -19,7 +19,7 @@ import { formatLongDate, greetingForHour, minutesFromTime, toDateKey, toTimeKey 
 
 export function TodayScreen() {
   const today = toDateKey(new Date());
-  const { settings, setStatus, removeTask, moveTask, loadReview, refresh, reminderError } = usePlanner();
+  const { settings, tasks: allTasks, goals, setStatus, removeTask, moveTask, loadReview, refresh, reminderError } = usePlanner();
   const { grouped, stats, tasks } = useDayTasks(today);
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -74,14 +74,7 @@ export function TodayScreen() {
             </View>
           </Card>
         ) : null}
-        <View>
-          <ProgressCard
-            percent={stats.completionPercent}
-            completed={stats.completed}
-            pending={stats.pending}
-            missed={stats.missed}
-          />
-        </View>
+        <DashboardSummary tasks={allTasks} goals={goals} weekStartsOn={settings.weekStartsOn} />
 
         {afterEndOfDay || stats.total > 0 ? (
           <View className="mt-4">
@@ -121,8 +114,8 @@ export function TodayScreen() {
           <Pressable accessibilityRole="button" onPress={() => router.push('/analytics')} className="min-h-16 flex-1 rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
             <Text className="font-semibold text-ink dark:text-white">Your progress ↗</Text><Text className="mt-1 text-xs text-ink-muted">Trends & insights</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/screentime')} className="min-h-16 flex-1 rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
-            <Text className="font-semibold text-ink dark:text-white">Screen time ↗</Text><Text className="mt-1 text-xs text-ink-muted">Find your balance</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/ai/plan')} className="min-h-16 flex-1 rounded-2xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
+            <Text className="font-semibold text-ink dark:text-white">Plan with AI ↗</Text><Text className="mt-1 text-xs text-ink-muted">Turn a goal into a schedule</Text>
           </Pressable>
         </View>
         <NotificationManager />

@@ -3,15 +3,17 @@ import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 
 import { PRIORITIES, REMINDER_OPTIONS, REPEAT_OPTIONS, WEEKDAYS } from '@/constants/planner';
-import type { Category, RepeatType, TaskInput, TaskPriority, TaskWithCategory } from '@/types';
+import type { Category, Goal, RepeatType, TaskInput, TaskPriority, TaskWithCategory } from '@/types';
 import { combineDateAndTime, toDateKey, toTimeKey } from '@/utils/date';
 import { Button, Chip } from '@/components/ui/Controls';
 import { useTheme } from '@/theme/tokens';
 
 interface TaskFormProps {
   categories: Category[];
+  goals?: Goal[];
   defaultReminderMinutes: number;
   initialDate?: string;
+  initialGoalId?: string;
   task?: TaskWithCategory | null;
   submitLabel: string;
   onSubmit: (input: TaskInput) => Promise<void>;
@@ -22,8 +24,10 @@ type PickerMode = 'date' | 'start' | 'end' | null;
 
 export function TaskForm({
   categories,
+  goals = [],
   defaultReminderMinutes,
   initialDate,
+  initialGoalId,
   task,
   submitLabel,
   onSubmit,
@@ -37,6 +41,8 @@ export function TaskForm({
   const [endTime, setEndTime] = useState(task?.endTime ?? '');
   const [categoryId, setCategoryId] = useState<number | null>(task?.categoryId ?? categories[0]?.id ?? null);
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'medium');
+  const [goalId, setGoalId] = useState<string | null>(task ? task.goalId : initialGoalId ?? null);
+  const goalOptions = goals.filter((goal) => goal.status === 'active' || goal.id === goalId);
   const [repeatType, setRepeatType] = useState<RepeatType>(task?.repeatType ?? 'none');
   const [repeatDays, setRepeatDays] = useState<number[]>(task?.repeatDays ?? []);
   const [reminderEnabled, setReminderEnabled] = useState(task?.reminderEnabled ?? true);
@@ -98,6 +104,7 @@ export function TaskForm({
         repeatDays: task ? task.repeatDays : repeatDays,
         reminderMinutes,
         reminderEnabled,
+        goalId,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save task.');
@@ -157,6 +164,17 @@ export function TaskForm({
           ))}
         </View>
       </Field>
+
+      {goalOptions.length > 0 ? (
+        <Field label="Goal">
+          <View className="flex-row flex-wrap gap-2">
+            <Chip label="No goal" selected={goalId === null} onPress={() => setGoalId(null)} />
+            {goalOptions.map((goal) => (
+              <Chip key={goal.id} label={goal.title} selected={goalId === goal.id} onPress={() => setGoalId(goal.id)} />
+            ))}
+          </View>
+        </Field>
+      ) : null}
 
       <Field label="Priority">
         <View className="flex-row gap-2">

@@ -3,20 +3,23 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { DATABASE_NAME } from '@/constants/planner';
 import { migrateDb } from '@/database/migrations';
-import { supabase } from '@/lib/supabase';
+import { getSession, loadSession } from '@/lib/session';
 import { createAsyncQueue } from '@/utils/asyncQueue';
 
 const databases = new Map<string, Promise<SQLite.SQLiteDatabase>>();
 const selectDatabase = createAsyncQueue();
 let legacyOwner: string | null = null;
 
+export async function currentUserId(): Promise<string | null> {
+  return (getSession() ?? (await loadSession()))?.user.id ?? null;
+}
+
 async function getDatabaseName(): Promise<string> {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw error;
-  const userId = data.session?.user.id;
+  const userId = await currentUserId();
   if (!userId) throw new Error('Sign in to open your planner.');
   return selectDatabase(async () => {
-    const key = 'dayflow:legacy-database-owner';
+    // The first account to sign in on this device keeps the planner that already exists here.
+    const key = 'dayflow:database-owner';
     if (!legacyOwner) legacyOwner = await AsyncStorage.getItem(key);
     if (!legacyOwner) { await AsyncStorage.setItem(key, userId); legacyOwner = userId; }
     return legacyOwner === userId ? DATABASE_NAME : `dayflow-${userId.replace(/[^a-zA-Z0-9-]/g, '')}.db`;

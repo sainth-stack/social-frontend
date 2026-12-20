@@ -1,0 +1,222 @@
+export type TaskStatus = 'pending' | 'completed' | 'skipped' | 'missed';
+export type TaskPriority = 'low' | 'medium' | 'high';
+export type RepeatType = 'none' | 'daily' | 'weekdays' | 'weekends' | 'weekly' | 'custom';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type TimeOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
+export type AnalyticsRange = 'daily' | 'weekly' | 'monthly';
+export type PeriodFilter = 'week' | 'month' | 'year';
+export type ScreenTimePeriod = 'today' | 'yesterday' | 'week' | 'month' | 'year';
+export type AppUsageCategory = 'social' | 'entertainment' | 'productivity' | 'communication' | 'other';
+
+export interface Category {
+  id: number;
+  name: string;
+  color: string;
+  isDefault: boolean;
+  createdAt: string;
+}
+
+export interface TaskSeries {
+  id: string;
+  title: string;
+  description: string | null;
+  startTime: string;
+  endTime: string | null;
+  categoryId: number | null;
+  priority: TaskPriority;
+  repeatType: RepeatType;
+  repeatDays: number[];
+  reminderMinutes: number | null;
+  reminderEnabled: boolean;
+  startDate: string;
+  untilDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Task {
+  id: number;
+  title: string;
+  description: string | null;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string | null;
+  categoryId: number | null;
+  priority: TaskPriority;
+  status: TaskStatus;
+  repeatType: RepeatType;
+  repeatDays: number[];
+  reminderMinutes: number | null;
+  reminderEnabled: boolean;
+  seriesId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface TaskWithCategory extends Task {
+  categoryName: string | null;
+  categoryColor: string | null;
+}
+
+export interface TaskInput {
+  title: string;
+  description?: string | null;
+  scheduledDate: string;
+  startTime: string;
+  endTime?: string | null;
+  categoryId: number | null;
+  priority: TaskPriority;
+  repeatType: RepeatType;
+  repeatDays: number[];
+  reminderMinutes: number | null;
+  reminderEnabled: boolean;
+}
+
+export interface DailyReview {
+  id: number;
+  reviewDate: string;
+  wentWell: string | null;
+  couldImprove: string | null;
+  tomorrowPriority: string | null;
+  productivityPercent: number;
+  completedCount: number;
+  missedCount: number;
+  skippedCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyReviewInput {
+  reviewDate: string;
+  wentWell: string;
+  couldImprove: string;
+  tomorrowPriority: string;
+}
+
+export interface AppSettings {
+  notificationsEnabled: boolean;
+  notifyBefore: boolean;
+  notifyAtTime: boolean;
+  defaultReminderMinutes: number;
+  startOfDay: string;
+  endOfDay: string;
+  weekStartsOn: 0 | 1;
+  theme: ThemePreference;
+  displayName: string;
+}
+
+export interface DayStats {
+  date: string;
+  total: number;
+  completed: number;
+  missed: number;
+  skipped: number;
+  pending: number;
+  eligible: number;
+  completionPercent: number;
+}
+
+export interface PeriodAnalytics {
+  total: number;
+  completed: number;
+  missed: number;
+  skipped: number;
+  pending: number;
+  eligible: number;
+  completionPercent: number;
+  daily: DayStats[];
+  bestDay: DayStats | null;
+  averageCompletionRate: number;
+}
+
+export interface MonthStats {
+  monthKey: string;
+  label: string;
+  total: number;
+  completed: number;
+  missed: number;
+  skipped: number;
+  pending: number;
+  eligible: number;
+  completionPercent: number;
+}
+
+export interface ChartPoint {
+  label: string;
+  completionPercent: number;
+  completed: number;
+  missed: number;
+}
+
+export interface DailyUsageRecord {
+  packageName: string;
+  appName: string;
+  usageDate: string;
+  totalForegroundDuration: number;
+  launchCount: number;
+  lastUsedAt: string | null;
+  updatedAt: string;
+}
+
+export interface AppUsageSummary {
+  packageName: string;
+  appName: string;
+  totalForegroundDuration: number;
+  launchCount: number;
+  lastUsedAt: string | null;
+  percentage: number;
+  category: AppUsageCategory;
+  iconBase64: string | null;
+}
+
+export interface ScreenTimeTrendPoint {
+  label: string;
+  date: string;
+  durationMs: number;
+}
+
+export interface ScreenTimeInsights {
+  mostUsedApp: AppUsageSummary | null;
+  socialMediaMs: number;
+  entertainmentMs: number;
+  dailyAverageMs: number;
+  distractingApps: AppUsageSummary[];
+  previousPeriodMs: number;
+  currentPeriodMs: number;
+  comparisonPercent: number | null;
+}
+
+export interface ScreenTimeOverview {
+  period: ScreenTimePeriod;
+  startDate: string;
+  endDate: string;
+  rangeLabel: string;
+  totalMs: number;
+  appsUsed: number;
+  mostUsedApp: AppUsageSummary | null;
+  apps: AppUsageSummary[];
+  trend: ScreenTimeTrendPoint[];
+  insights: ScreenTimeInsights;
+  lastSyncedAt: string | null;
+}
+
+export interface ProductivityOverview {
+  period: PeriodFilter;
+  startDate: string;
+  endDate: string;
+  rangeLabel: string;
+  score: number;
+  total: number;
+  completed: number;
+  missed: number;
+  skipped: number;
+  pending: number;
+  eligible: number;
+  averageDailyProductivity: number;
+  bestDay: DayStats | null;
+  bestMonth: MonthStats | null;
+  daily: DayStats[];
+  monthly: MonthStats[];
+  chart: ChartPoint[];
+}

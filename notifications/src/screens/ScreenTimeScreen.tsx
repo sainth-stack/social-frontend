@@ -15,7 +15,7 @@ import { BackButton, Button, Card, Chip, Header, Section } from '@/components/ui
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useScreenTime } from '@/contexts/ScreenTimeContext';
-import { palette, useTheme } from '@/theme/tokens';
+import { useTheme } from '@/theme/tokens';
 import { formatLongDate, formatShortDate, toDateKey } from '@/utils/date';
 import { buildRange, previousRange, type DateRange } from '@/utils/ranges';
 import { formatDuration, type ScreenTimeReport } from '@/utils/screenTime';
@@ -303,7 +303,7 @@ function Insights({ report, range, multiDay }: { report: ScreenTimeReport; range
         <Card className="gap-3">
           {report.tips.map((tip) => (
             <View key={tip} className="flex-row gap-2">
-              <AiSpark size={16} color={palette.brand} />
+              <AiSpark size={16} />
               <Text className="flex-1 text-sm leading-5 text-ink dark:text-white">{tip}</Text>
             </View>
           ))}

@@ -63,7 +63,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/utils/planner.test.ts && tsx src/utils/reliability.test.ts && tsx src/utils/insights.test.ts && tsx src/utils/syncPolicy.test.ts && tsx src/utils/money.test.ts"
+    "test": "tsx src/utils/planner.test.ts && tsx src/utils/reliability.test.ts && tsx src/utils/insights.test.ts && tsx src/utils/syncPolicy.test.ts && tsx src/utils/money.test.ts && tsx src/utils/markdown.test.ts"
   },
   "private": true
 }

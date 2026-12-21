@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { getDatabase } from '@/database/client';
+import { getDatabase, withTransaction } from '@/database/client';
 import { RECURRENCE_LOOKAHEAD_DAYS } from '@/constants/planner';
 import type { Goal, GoalPlanInput, GoalProgress, GoalSchedule, GoalStatus, GoalWithProgress, RepeatType } from '@/types';
 import { addDays, nowIso, toDateKey } from '@/utils/date';
@@ -155,7 +155,7 @@ export async function setGoalStatus(id: string, status: GoalStatus): Promise<voi
 /** Deletes a goal. Its upcoming check-ins are either removed too or kept on the calendar without a goal. */
 export async function deleteGoal(id: string, removeOpenTasks: boolean): Promise<void> {
   const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     if (removeOpenTasks) {
       const timestamp = nowIso();
       const series = await db.getAllAsync<{ id: string }>('SELECT id FROM task_series WHERE goal_id = ?', id);
@@ -238,7 +238,7 @@ export async function createGoalPlan(input: GoalPlanInput, id: string = Crypto.r
   validatePlan(input);
   const db = await getDatabase();
   const timestamp = nowIso();
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     if (await db.getFirstAsync('SELECT id FROM goals WHERE id = ?', id)) return;
     await db.runAsync(`INSERT INTO goals (id, title, description, category_id, target_date, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`, id, input.title.trim(), input.description?.trim() || null, input.categoryId, targetDateOf(input.schedule), timestamp, timestamp);
@@ -264,7 +264,7 @@ export async function updateGoalPlan(id: string, input: GoalPlanInput): Promise<
   const title = input.title.trim();
   const db = await getDatabase();
   const timestamp = nowIso();
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     await db.runAsync('UPDATE goals SET title = ?, description = ?, category_id = ?, target_date = ?, updated_at = ? WHERE id = ?',
       title, input.description?.trim() || null, input.categoryId, single ? targetDateOf(input.schedule) : current.targetDate, timestamp, id);
     if (single) {

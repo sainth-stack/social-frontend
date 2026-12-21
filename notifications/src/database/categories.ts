@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 
-import { getDatabase } from '@/database/client';
+import { getDatabase, withTransaction } from '@/database/client';
 import type { Category } from '@/types';
 import { nowIso } from '@/utils/date';
 import { mapCategory, type CategoryRow } from '@/utils/mappers';
@@ -49,7 +49,7 @@ export async function deleteCategory(id: number): Promise<void> {
   }
 
   const fallback = await db.getFirstAsync<CategoryRow>(`SELECT * FROM categories WHERE name = 'Other' LIMIT 1`);
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     if (fallback) {
       const timestamp = nowIso();
       await db.runAsync('UPDATE tasks SET category_id = ?, updated_at = ? WHERE category_id = ?', fallback.id, timestamp, id);

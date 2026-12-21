@@ -56,45 +56,91 @@ export function ShareBar({ percent, color }: { percent: number; color: string })
   );
 }
 
-export function SpendChart({ points }: { points: { label: string; expense: number }[] }) {
+export const FIXED_SPEND_COLOR = '#A5B4FC';
+
+/** Spending bars. When rent, EMIs and similar commitments exist they can be hidden so everyday patterns stay readable. */
+export function SpendChart({ points, granularity }: { points: { label: string; expense: number; fixed: number }[]; granularity: 'day' | 'month' }) {
   const dark = useColorScheme() === 'dark';
   const theme = useTheme();
   const font = useMemo(() => matchFont({ fontFamily: 'sans-serif', fontSize: 10, fontWeight: '500' }), []);
-  const data = points.map((point, index) => ({ index, label: point.label, expense: point.expense }));
-  const max = Math.max(0, ...data.map((point) => point.expense));
-  if (max === 0) {
-    return (
-      <View className="h-40 items-center justify-center rounded-3xl border border-line bg-card px-6 dark:border-line-dark dark:bg-card-dark">
-        <Text className="text-center text-sm text-ink-muted">No spending in this period.</Text>
-      </View>
-    );
-  }
+  const hasFixed = points.some((point) => point.fixed > 0);
+  const [mode, setMode] = useState<'flexible' | 'all'>('flexible');
+  const showAll = !hasFixed || mode === 'all';
+  const data = points.map((point, index) => ({
+    index,
+    label: point.label,
+    total: showAll ? point.expense : Math.max(0, point.expense - point.fixed),
+    flexible: Math.max(0, point.expense - point.fixed),
+  }));
+  const max = Math.max(0, ...data.map((point) => point.total));
+  const unit = granularity === 'month' ? 'month' : 'day';
+  const busiest = data.reduce<(typeof data)[number] | null>((top, point) => (point.total > (top?.total ?? 0) ? point : top), null);
+  const active = data.filter((point) => point.total > 0).length;
   const labelEvery = Math.max(1, Math.ceil(data.length / 6));
+  const axisColor = dark ? '#B0B4BA' : '#6B6F76';
+  const lineColor = dark ? '#2A2D34' : '#E7E5E0';
+
   return (
     <View className="rounded-3xl border border-line bg-card p-4 dark:border-line-dark dark:bg-card-dark">
-      <View style={{ height: 200 }}>
-        <CartesianChart
-          data={data}
-          xKey="index"
-          yKeys={['expense']}
-          domain={{ y: [0, max * 1.1] }}
-          domainPadding={{ left: 14, right: 14, top: 8 }}
-          xAxis={{
-            font,
-            tickCount: Math.min(data.length, 7),
-            labelColor: dark ? '#B0B4BA' : '#6B6F76',
-            lineColor: dark ? '#2A2D34' : '#E7E5E0',
-            formatXLabel: (value) => {
-              const index = Number(value);
-              return index % labelEvery === 0 ? data[index]?.label ?? '' : '';
-            },
-          }}
-          yAxis={[{ font, tickCount: 4, labelColor: dark ? '#B0B4BA' : '#6B6F76', lineColor: dark ? '#2A2D34' : '#E7E5E0', formatYLabel: (value) => formatMoneyCompact(Number(value)) }]}>
-          {({ points: chartPoints, chartBounds }) => (
-            <Bar points={chartPoints.expense} chartBounds={chartBounds} color={theme.accent} roundedCorners={{ topLeft: 4, topRight: 4 }} innerPadding={0.35} />
-          )}
-        </CartesianChart>
-      </View>
+      {hasFixed ? (
+        <View className="mb-3 flex-row gap-2">
+          <Chip small label="Day-to-day" selected={mode === 'flexible'} onPress={() => setMode('flexible')} />
+          <Chip small label="Everything" selected={mode === 'all'} onPress={() => setMode('all')} />
+        </View>
+      ) : null}
+      {max === 0 ? (
+        <View className="h-40 items-center justify-center px-6">
+          <Text className="text-center text-sm text-ink-muted">{hasFixed ? 'Only fixed payments in this period.' : 'No spending in this period.'}</Text>
+        </View>
+      ) : (
+        <View style={{ height: 200 }}>
+          <CartesianChart
+            data={data}
+            xKey="index"
+            yKeys={['total', 'flexible']}
+            domain={{ y: [0, max * 1.1] }}
+            domainPadding={{ left: 14, right: 14, top: 8 }}
+            xAxis={{
+              font,
+              tickCount: Math.min(data.length, 7),
+              labelColor: axisColor,
+              lineColor,
+              formatXLabel: (value) => {
+                const index = Number(value);
+                return index % labelEvery === 0 ? data[index]?.label ?? '' : '';
+              },
+            }}
+            yAxis={[{ font, tickCount: 4, labelColor: axisColor, lineColor, formatYLabel: (value) => formatMoneyCompact(Number(value)) }]}>
+            {({ points: chartPoints, chartBounds }) => (
+              <>
+                <Bar points={chartPoints.total} chartBounds={chartBounds} color={showAll && hasFixed ? FIXED_SPEND_COLOR : theme.accent} roundedCorners={{ topLeft: 4, topRight: 4 }} innerPadding={0.35} />
+                {showAll && hasFixed ? <Bar points={chartPoints.flexible} chartBounds={chartBounds} color={theme.accent} innerPadding={0.35} /> : null}
+              </>
+            )}
+          </CartesianChart>
+        </View>
+      )}
+      {showAll && hasFixed ? (
+        <View className="mt-3 flex-row gap-4">
+          <Legend color={theme.accent} label="Day-to-day" />
+          <Legend color={FIXED_SPEND_COLOR} label="Rent, EMIs & other fixed" />
+        </View>
+      ) : null}
+      {busiest && busiest.total > 0 ? (
+        <Text className="mt-3 text-xs text-ink-muted">
+          Busiest {unit}: <Text className="font-semibold text-ink dark:text-white">{busiest.label} · {formatMoney(busiest.total)}</Text>
+          {granularity === 'day' ? ` · spent on ${active} of ${data.length} days` : ''}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Legend({ color, label }: { color: string; label: string }) {
+  return (
+    <View className="flex-row items-center gap-1.5">
+      <View className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} />
+      <Text className="text-xs text-ink-muted">{label}</Text>
     </View>
   );
 }

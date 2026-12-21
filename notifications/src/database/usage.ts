@@ -1,4 +1,4 @@
-import { getDatabase } from '@/database/client';
+import { getDatabase, withTransaction } from '@/database/client';
 import type { AppUsageCategory, DailyUsageRecord } from '@/types';
 import { nowIso } from '@/utils/date';
 
@@ -35,7 +35,7 @@ export async function replaceDailyUsage(dateKey: string, records: Omit<DailyUsag
   const db = await getDatabase();
   const updatedAt = nowIso();
 
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     await db.runAsync('DELETE FROM usage_daily WHERE usage_date = ?', dateKey);
     for (const record of records) {
       await db.runAsync(
@@ -135,7 +135,7 @@ export async function setUsageLastSyncedAt(timestamp: string): Promise<void> {
 
 export async function deleteUsageHistory(): Promise<void> {
   const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     await db.runAsync('DELETE FROM usage_daily');
     await db.runAsync('DELETE FROM usage_app_categories');
     await db.runAsync('UPDATE usage_settings SET last_synced_at = NULL WHERE id = 1');

@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 
 import { RECURRENCE_LOOKAHEAD_DAYS } from '@/constants/planner';
-import { getDatabase } from '@/database/client';
+import { getDatabase, withTransaction } from '@/database/client';
 import type { Task, TaskInput, TaskSeries, TaskStatus, TaskWithCategory } from '@/types';
 import { shouldMarkMissed } from '@/utils/analytics';
 import { addDays, nowIso, toDateKey } from '@/utils/date';
@@ -111,7 +111,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
   const seriesId = Crypto.randomUUID();
   const timestamp = nowIso();
 
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     await db.runAsync(
       `INSERT INTO task_series (
         id, title, description, start_time, end_time, category_id, priority, repeat_type, repeat_days,
@@ -249,7 +249,7 @@ export async function deleteTask(id: number, scope: 'occurrence' | 'series' = 'o
   if (!existing) return;
 
   if (scope === 'series' && existing.seriesId) {
-    await db.withTransactionAsync(async () => {
+    await withTransaction(db, async () => {
       await db.runAsync(
         `DELETE FROM tasks WHERE series_id = ? AND scheduled_date >= ? AND status IN ('pending', 'missed')`,
         existing.seriesId,
@@ -265,7 +265,7 @@ export async function deleteTask(id: number, scope: 'occurrence' | 'series' = 'o
     return;
   }
 
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     if (existing.seriesId) {
       await db.runAsync(
         `INSERT OR REPLACE INTO series_exceptions (series_id, scheduled_date, created_at) VALUES (?, ?, ?)`,
@@ -409,7 +409,7 @@ export async function clearTaskNotifications(taskId?: number): Promise<void> {
 
 export async function clearAllAppData(): Promise<void> {
   const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     await db.runAsync('DELETE FROM task_notifications');
     await db.runAsync('DELETE FROM series_exceptions');
     await db.runAsync('DELETE FROM tasks');

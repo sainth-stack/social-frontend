@@ -1,20 +1,20 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { EmptyState } from '@/components/EmptyState';
 import { ChevronRight, Landmark, Plus, Repeat, Upload } from '@/components/icons';
-import { AiSpark } from '@/components/Brand';
-import { ChangeBadge, ShareBar, SpendChart, TransactionRow } from '@/components/MoneyWidgets';
+import { AiBadge, AiSpark } from '@/components/Brand';
+import { ChangeBadge, FIXED_SPEND_COLOR, ShareBar, SpendChart, TransactionRow } from '@/components/MoneyWidgets';
 import { RangeSelector } from '@/components/RangeSelector';
 import { Button, Card, Chip, Divider, Feedback, Header, IconButton, Section } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
-import { getInsights, getSummary, listAccounts, listTransactions, type MoneyAccount, type MoneyInsights, type MoneySummary, type MoneyTransaction } from '@/services/MoneyService';
+import { getInsights, getSummary, listAccounts, listTransactions, recategorizeWithAi, type MoneyAccount, type MoneyInsights, type MoneySummary, type MoneyTransaction, type SpendKind } from '@/services/MoneyService';
 import { palette, useTheme } from '@/theme/tokens';
 import { formatShortDate, toDateKey } from '@/utils/date';
-import { accountLabel, categoryColor, formatMoney } from '@/utils/money';
+import { accountLabel, categoryColor, formatMoney, percentChange } from '@/utils/money';
 import { buildRange, type DateRange } from '@/utils/ranges';
 
 const PREVIOUS_LABEL: Record<DateRange['preset'], string> = {
@@ -32,13 +32,18 @@ export function MoneyScreen() {
   const [accountId, setAccountId] = useState<string | null>(null);
   const [range, setRange] = useState(() => buildRange('month', toDateKey(new Date()), settings.weekStartsOn));
   const [summary, setSummary] = useState<MoneySummary | null>(null);
+  const [summaryScope, setSummaryScope] = useState<string | null>(null);
   const [recent, setRecent] = useState<MoneyTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<{ scope: string; insights: MoneyInsights | null; error: string | null } | null>(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
+  const [recheckNote, setRecheckNote] = useState<{ message: string; error: boolean } | null>(null);
   const request = useRef(0);
+  const autoReviewed = useRef(new Set<string>());
+  const openedLatest = useRef(false);
   const scope = `${accountId ?? 'all'}|${range.startDate}|${range.endDate}`;
   const insights = review?.scope === scope ? review.insights : null;
   const insightsError = review?.scope === scope ? review.error : null;
@@ -59,6 +64,7 @@ export function MoneyScreen() {
       ]);
       if (id !== request.current) return;
       setSummary(nextSummary);
+      setSummaryScope(`${scoped ?? 'all'}|${range.startDate}|${range.endDate}`);
       setRecent(page.items);
     } catch (err) {
       if (id === request.current) setError(err instanceof Error ? err.message : 'Could not load your money data.');
@@ -69,7 +75,7 @@ export function MoneyScreen() {
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  const analyze = async (refresh = false) => {
+  const analyze = useCallback(async (refresh = false) => {
     const target = scope;
     setInsightsLoading(true);
     try {
@@ -80,14 +86,45 @@ export function MoneyScreen() {
     } finally {
       setInsightsLoading(false);
     }
+  }, [scope, range.startDate, range.endDate, accountId]);
+
+  const periodHasSpending = summary !== null && summaryScope === scope && summary.totals.expense > 0;
+  useEffect(() => {
+    if (!periodHasSpending || insights || autoReviewed.current.has(scope)) return;
+    autoReviewed.current.add(scope);
+    void analyze(false);
+  }, [periodHasSpending, insights, scope, analyze]);
+
+  const recheck = async () => {
+    setRechecking(true);
+    setRecheckNote(null);
+    try {
+      const result = await recategorizeWithAi(accountId);
+      setReview(null);
+      autoReviewed.current.clear();
+      setRecheckNote({ message: result.changed > 0 ? `AI corrected ${result.changed} of ${result.reviewed} transactions.` : `AI checked ${result.reviewed} transactions; all were already right.`, error: false });
+      await load();
+    } catch (err) {
+      setRecheckNote({ message: err instanceof Error ? err.message : 'Could not re-check categories.', error: true });
+    } finally {
+      setRechecking(false);
+    }
   };
 
   const openTransactions = (params: Record<string, string>) =>
     router.push({ pathname: '/money/transactions', params: { from: range.startDate, to: range.endDate, ...(accountId ? { accountId } : {}), ...params } });
+  const openCategory = (category: string) =>
+    router.push({ pathname: '/money/category', params: { category, from: range.startDate, to: range.endDate, ...(accountId ? { accountId } : {}) } });
   const upload = () => router.push({ pathname: '/money/upload', params: accountId ? { accountId } : {} });
   const coverageTo = summary?.coverage.to ?? null;
   const hasAnyData = Boolean(summary?.coverage.from);
   const emptyPeriod = summary !== null && hasAnyData && summary.totals.count === 0;
+
+  useEffect(() => {
+    if (openedLatest.current || !summary || summaryScope !== scope) return;
+    openedLatest.current = true;
+    if (emptyPeriod && coverageTo && coverageTo < range.startDate) setRange(buildRange(range.preset, coverageTo, settings.weekStartsOn));
+  }, [summary, summaryScope, scope, emptyPeriod, coverageTo, range.startDate, range.preset, settings.weekStartsOn]);
 
   return (
     <Screen refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }}>
@@ -145,13 +182,17 @@ export function MoneyScreen() {
                       <Stat label="Net" value={formatMoney(summary.totals.net, { signed: true })} tone={summary.totals.net >= 0 ? 'text-success' : 'text-danger'} />
                       <Stat label="Saved" value={summary.totals.savingsRate === null ? '–' : `${summary.totals.savingsRate}%`} tone="text-ink dark:text-white" />
                     </View>
+                    {summary.totals.fixedExpense > 0 && summary.totals.flexibleExpense > 0 ? (
+                      <SpendSplit fixed={summary.totals.fixedExpense} flexible={summary.totals.flexibleExpense} />
+                    ) : null}
                     <Text className="mt-4 text-xs text-ink-faint">
                       {summary.totals.count} transactions · about {formatMoney(summary.totals.dailyAverageSpend)} a day
                       {coverageTo && coverageTo < range.endDate ? ` · data until ${formatShortDate(coverageTo)}` : ''}
                     </Text>
                   </Card>
 
-                  <InsightsCard insights={insights} loading={insightsLoading} error={insightsError} onAnalyze={() => void analyze(false)} onRefresh={() => void analyze(true)} />
+                  <InsightsCard insights={insights} loading={insightsLoading} error={insightsError} onAnalyze={() => void analyze(false)} onRefresh={() => void analyze(true)}
+                    onOpenCategory={openCategory} />
                 </>
               )}
             </Animated.View>
@@ -160,23 +201,34 @@ export function MoneyScreen() {
           {summary && hasAnyData && !emptyPeriod ? (
             <>
               <Section title={summary.trend.granularity === 'month' ? 'Spending by month' : 'Spending by day'}>
-                <SpendChart points={summary.trend.points} />
+                <SpendChart points={summary.trend.points} granularity={summary.trend.granularity} />
               </Section>
 
               {summary.byCategory.length > 0 ? (
-                <Section title="Where it went">
+                <Section title="Where it went" action={<Button size="sm" variant="ghost" title={rechecking ? 'Checking…' : 'Re-check with AI'} loading={rechecking} onPress={() => void recheck()} />}>
+                  {recheckNote ? <View className="mb-2"><Feedback message={recheckNote.message} error={recheckNote.error} /></View> : null}
                   <Card className="gap-4">
-                    {summary.byCategory.slice(0, 8).map((item) => (
-                      <Pressable key={item.category} accessibilityRole="button" accessibilityLabel={`${item.category}, ${formatMoney(item.amount)}`} onPress={() => openTransactions({ category: item.category })} className="active:opacity-70">
-                        <View className="mb-1.5 flex-row items-center gap-2">
-                          <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: categoryColor(item.category) }} />
-                          <Text className="flex-1 text-sm text-ink dark:text-white" numberOfLines={1}>{item.category}</Text>
-                          <Text className="text-xs text-ink-muted">{item.share}%</Text>
-                          <Text className="w-24 text-right text-sm font-semibold text-ink dark:text-white">{formatMoney(item.amount)}</Text>
-                        </View>
-                        <ShareBar percent={item.share} color={categoryColor(item.category)} />
-                      </Pressable>
-                    ))}
+                    {summary.byCategory.map((item) => {
+                      const change = summary.previous.count > 0 ? percentChange(item.amount, item.previousAmount) : null;
+                      const merchants = item.merchants.map((merchant) => merchant.merchant).filter((name) => name !== 'Unknown').slice(0, 3);
+                      return (
+                        <Pressable key={item.category} accessibilityRole="button" accessibilityLabel={`${item.category}, ${formatMoney(item.amount)}, open analysis`} onPress={() => openCategory(item.category)} className="active:opacity-70">
+                          <View className="mb-1.5 flex-row items-center gap-2">
+                            <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: categoryColor(item.category) }} />
+                            <Text className="flex-1 text-[15px] font-medium text-ink dark:text-white" numberOfLines={1}>{item.category}</Text>
+                            {change !== null && Math.abs(change) >= 5 ? (
+                              <Text className={`text-xs font-semibold ${change > 0 ? 'text-danger' : 'text-success'}`}>{change > 0 ? '▲' : '▼'} {Math.abs(change)}%</Text>
+                            ) : null}
+                            <Text className="w-24 text-right text-[15px] font-semibold text-ink dark:text-white">{formatMoney(item.amount)}</Text>
+                            <ChevronRight size={16} color={theme.muted} />
+                          </View>
+                          <ShareBar percent={item.share} color={categoryColor(item.category)} />
+                          <Text className="mt-1.5 text-xs text-ink-muted" numberOfLines={1}>
+                            {item.share}% · {item.count} payment{item.count === 1 ? '' : 's'}{merchants.length > 0 ? ` · ${merchants.join(', ')}` : ''}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </Card>
                 </Section>
               ) : null}
@@ -253,6 +305,28 @@ export function MoneyScreen() {
   );
 }
 
+function SpendSplit({ fixed, flexible }: { fixed: number; flexible: number }) {
+  const theme = useTheme();
+  return (
+    <View className="mt-5">
+      <View className="h-2 flex-row gap-0.5 overflow-hidden rounded-full">
+        <View style={{ flex: flexible, backgroundColor: theme.accent }} />
+        <View style={{ flex: fixed, backgroundColor: FIXED_SPEND_COLOR }} />
+      </View>
+      <View className="mt-2.5 flex-row">
+        <View className="flex-1">
+          <Text className="text-xs text-ink-muted">Day-to-day</Text>
+          <Text className="mt-0.5 text-[15px] font-semibold text-ink dark:text-white">{formatMoney(flexible)}</Text>
+        </View>
+        <View className="flex-1">
+          <Text className="text-xs text-ink-muted">Rent, EMIs & fixed</Text>
+          <Text className="mt-0.5 text-[15px] font-semibold text-ink dark:text-white">{formatMoney(fixed)}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (
     <View className="flex-1">
@@ -262,18 +336,29 @@ function Stat({ label, value, tone }: { label: string; value: string; tone: stri
   );
 }
 
-function InsightsCard({ insights, loading, error, onAnalyze, onRefresh }: {
-  insights: MoneyInsights | null; loading: boolean; error: string | null; onAnalyze: () => void; onRefresh: () => void;
+const SPEND_KINDS: { key: SpendKind; label: string; color: string }[] = [
+  { key: 'essential', label: 'Essentials', color: palette.brand },
+  { key: 'lifestyle', label: 'Lifestyle', color: palette.warning },
+  { key: 'savings', label: 'Invested', color: palette.success },
+  { key: 'other', label: 'Other', color: palette.faint },
+];
+
+function ReviewLabel({ children }: { children: string }) {
+  return <Text className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted">{children}</Text>;
+}
+
+function InsightsCard({ insights, loading, error, onAnalyze, onRefresh, onOpenCategory }: {
+  insights: MoneyInsights | null; loading: boolean; error: string | null; onAnalyze: () => void; onRefresh: () => void; onOpenCategory: (category: string) => void;
 }) {
   const theme = useTheme();
   if (!insights) {
     return (
       <Card>
         <View className="flex-row items-center gap-3">
-          <View className="h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark"><AiSpark size={18} color={theme.accent} /></View>
+          <AiBadge size={40} />
           <View className="flex-1">
             <Text className="font-semibold text-ink dark:text-white">AI money review</Text>
-            <Text className="text-xs leading-4 text-ink-muted">Patterns, savings ideas and things to watch for this period.</Text>
+            <Text className="text-xs leading-4 text-ink-muted">Where your money went, and 2–3 simple ways to save.</Text>
           </View>
         </View>
         {error ? <Text className="mt-3 text-sm text-danger">{error}</Text> : null}
@@ -281,35 +366,87 @@ function InsightsCard({ insights, loading, error, onAnalyze, onRefresh }: {
       </Card>
     );
   }
+  const mix = SPEND_KINDS.filter((kind) => insights.split[kind.key] > 0);
+  const totalSaving = insights.suggestions.reduce((sum, item) => sum + (item.monthlySaving ?? 0), 0);
   return (
     <Card>
       <View className="flex-row items-center gap-2">
-        <AiSpark size={16} color={theme.accent} />
+        <AiBadge size={24} />
         <Text className="flex-1 text-xs font-semibold uppercase tracking-widest text-accent dark:text-accent-dark">AI review</Text>
         <Button size="sm" variant="ghost" title="Refresh" loading={loading} onPress={onRefresh} />
       </View>
       <Text className="mt-2 text-lg font-semibold leading-6 text-ink dark:text-white">{insights.headline}</Text>
-      {insights.highlights.length > 0 ? (
+
+      {mix.length > 0 ? (
+        <View className="mt-4">
+          <View className="h-2.5 flex-row gap-0.5 overflow-hidden rounded-full">
+            {mix.map((kind) => <View key={kind.key} style={{ flex: insights.split[kind.key], backgroundColor: kind.color }} />)}
+          </View>
+          <View className="mt-2 flex-row flex-wrap gap-x-3 gap-y-1">
+            {mix.map((kind) => (
+              <View key={kind.key} className="flex-row items-center gap-1.5">
+                <View className="h-2 w-2 rounded-full" style={{ backgroundColor: kind.color }} />
+                <Text className="text-xs text-ink-muted">{kind.label} <Text className="font-semibold text-ink dark:text-white">{insights.split[kind.key]}%</Text></Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {insights.categories.length > 0 ? (
+        <View className="mt-5">
+          <ReviewLabel>Category check</ReviewLabel>
+          {insights.categories.map((item, index) => (
+            <Pressable key={item.category} accessibilityRole="button" onPress={() => onOpenCategory(item.category)}
+              className={`py-2.5 active:opacity-70 ${index > 0 ? 'border-t border-line dark:border-line-dark' : ''}`}>
+              <View className="flex-row items-center gap-2">
+                <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: categoryColor(item.category) }} />
+                <Text className="flex-1 text-sm font-medium text-ink dark:text-white" numberOfLines={1}>{item.category}</Text>
+                {item.changePercent !== null && Math.abs(item.changePercent) >= 5 ? (
+                  <Text className={`text-xs font-semibold ${item.changePercent > 0 ? 'text-danger' : 'text-success'}`}>
+                    {item.changePercent > 0 ? '▲' : '▼'} {Math.abs(item.changePercent)}%
+                  </Text>
+                ) : null}
+                <Text className="w-20 text-right text-sm font-semibold text-ink dark:text-white">{formatMoney(item.amount)}</Text>
+              </View>
+              {item.note ? <Text className="ml-[18px] mt-0.5 text-xs leading-4 text-ink-muted">{item.note}</Text> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : insights.highlights.length > 0 ? (
         <View className="mt-3 gap-1.5">
           {insights.highlights.map((item) => <Bullet key={item} text={item} />)}
         </View>
       ) : null}
+
       {insights.suggestions.length > 0 ? (
-        <View className="mt-4 gap-2">
-          {insights.suggestions.map((item) => (
-            <View key={item.title} className="rounded-2xl bg-accent-soft/60 p-3 dark:bg-canvas-dark">
-              <View className="flex-row items-start gap-2">
-                <Text className="flex-1 text-sm font-semibold text-ink dark:text-white">{item.title}</Text>
-                {item.monthlySaving ? <Text className="text-xs font-semibold text-success">Save ~{formatMoney(item.monthlySaving)}/mo</Text> : null}
+        <View className="mt-4">
+          <View className="flex-row items-baseline justify-between">
+            <ReviewLabel>Do this</ReviewLabel>
+            {totalSaving > 0 ? <Text className="text-xs font-semibold text-success">Up to {formatMoney(totalSaving)}/month</Text> : null}
+          </View>
+          <View className="gap-2">
+            {insights.suggestions.map((item, index) => (
+              <View key={item.title} className="flex-row gap-3 rounded-2xl bg-accent-soft/60 p-3 dark:bg-canvas-dark">
+                <View className="h-6 w-6 items-center justify-center rounded-full bg-accent">
+                  <Text className="text-xs font-bold text-white">{index + 1}</Text>
+                </View>
+                <View className="flex-1">
+                  <View className="flex-row items-start gap-2">
+                    <Text className="flex-1 text-sm font-semibold text-ink dark:text-white">{item.title}</Text>
+                    {item.monthlySaving ? <Text className="text-xs font-semibold text-success">~{formatMoney(item.monthlySaving)}/mo</Text> : null}
+                  </View>
+                  {item.detail ? <Text className="mt-0.5 text-[13px] leading-[18px] text-ink-muted">{item.detail}</Text> : null}
+                </View>
               </View>
-              {item.detail ? <Text className="mt-1 text-sm leading-5 text-ink-muted">{item.detail}</Text> : null}
-            </View>
-          ))}
+            ))}
+          </View>
         </View>
       ) : null}
+
       {insights.watchOuts.length > 0 ? (
         <View className="mt-4 gap-1.5">
-          <Text className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Watch out</Text>
+          <ReviewLabel>Watch out</ReviewLabel>
           {insights.watchOuts.map((item) => <Bullet key={item} text={item} tone="warning" />)}
         </View>
       ) : null}

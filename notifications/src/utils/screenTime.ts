@@ -341,8 +341,11 @@ export interface AppUsageReport {
 
 const MAX_DAILY_TREND_POINTS = 62;
 
+const MIN_COMPARABLE_MS = 60_000;
+
+/** Percentage change, or null when the earlier period is too small (under a minute) to compare against meaningfully. */
 function changeOf(current: number, previous: number): number | null {
-  if (previous <= 0) return null;
+  if (previous < MIN_COMPARABLE_MS) return null;
   return Math.round(((current - previous) / previous) * 100);
 }
 

@@ -44,6 +44,17 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   return databasePromise;
 }
 
+const transactions = createAsyncQueue();
+
+/**
+ * Runs `task` inside a transaction. All callers share one SQLite connection, so two overlapping transactions
+ * would end each other ("cannot commit - no transaction is active"); they run one after another instead.
+ * Never call this from inside another transaction's task: it would wait on itself.
+ */
+export function withTransaction(db: SQLite.SQLiteDatabase, task: () => Promise<void>): Promise<void> {
+  return transactions(() => db.withTransactionAsync(task));
+}
+
 export async function resetDatabaseConnection(): Promise<void> {
   const pending = [...databases.values()];
   databases.clear();

@@ -36,6 +36,7 @@ Pillow>=10.0.0
 pdfplumber>=0.11.0
 openpyxl>=3.1.0
 xlrd>=2.0.1
+msoffcrypto-tool>=5.4
 
 # Email — Resend (same as OpsBrain-Backend)
 resend>=2.0.0

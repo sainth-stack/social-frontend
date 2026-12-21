@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { currentUserId, getDatabase } from '@/database/client';
+import { currentUserId, getDatabase, withTransaction } from '@/database/client';
 import { ApiError, apiRequest } from '@/lib/api';
 import { createAsyncQueue } from '@/utils/asyncQueue';
 import { nowIso } from '@/utils/date';
@@ -804,7 +804,7 @@ async function pull(db: SQLiteDatabase, userId: string): Promise<number> {
   const data = await apiRequest<PullResponse>('/dayflow/sync', { query: { since }, timeoutMs: 60_000 });
   await assertSameUser(userId);
   let changed = 0;
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     changed = await applyPulled(db, data);
     await db.runAsync(
       'INSERT INTO sync_state (id, last_pulled_at, last_synced_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET last_pulled_at = excluded.last_pulled_at, last_synced_at = excluded.last_synced_at',
@@ -832,7 +832,7 @@ async function refetchStale(db: SQLiteDatabase, userId: string, stale: { resourc
   }
   await assertSameUser(userId);
   let changed = 0;
-  await db.withTransactionAsync(async () => {
+  await withTransaction(db, async () => {
     changed = await applyPulled(db, data);
   });
   return changed;

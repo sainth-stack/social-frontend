@@ -64,6 +64,7 @@ function RootNavigator() {
       <Stack.Screen name="money/upload" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
       <Stack.Screen name="money/transactions" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="money/accounts" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="money/category" options={{ animation: 'slide_from_right' }} />
     </Stack>
   );
 }

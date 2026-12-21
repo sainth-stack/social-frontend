@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
 
 import { Bell, ChevronRight, PenLine, Target, Trash2, X } from '@/components/icons';
-import { AiSpark } from '@/components/Brand';
+import { AiBadge, AiSpark } from '@/components/Brand';
 import { GoalForm } from '@/components/GoalForm';
 import { Button, Chip, Feedback, IconButton, SegmentedControl, Sheet } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
@@ -237,9 +237,7 @@ export function CreateScreen() {
 
             {loading ? (
               <Animated.View entering={FadeInDown.duration(240)} className="mt-5 items-center rounded-3xl border border-line bg-card px-6 py-8 dark:border-line-dark dark:bg-card-dark">
-                <View className="h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark">
-                  <AiSpark size={22} color={theme.accent} />
-                </View>
+                <AiBadge size={48} />
                 <Text className="mt-4 text-base font-semibold text-ink dark:text-white">{LOADING_STEPS[loadingStep]}</Text>
                 <Text className="mt-1 text-center text-xs text-ink-muted">Fitting each goal around your day and the goals you already have</Text>
                 <ActivityIndicator style={{ marginTop: 16 }} color={theme.accent} />

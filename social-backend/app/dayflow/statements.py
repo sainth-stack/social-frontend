@@ -215,6 +215,39 @@ def _password_error(exc: BaseException) -> bool:
     return False
 
 
+_PASSWORD_REQUIRED = "This statement is password protected. Enter its password to continue."
+_PASSWORD_INCORRECT = "That password didn't open the statement. Check it and try again."
+# Excel's built-in key for workbooks that are only write-protected; they open without asking.
+_EXCEL_DEFAULT_PASSWORD = "VelvetSweatshop"
+
+
+def _decrypt_office(data: bytes, password: Optional[str]) -> bytes:
+    """Opens a password-protected Excel file (an encrypted XLSX or XLS); other files come back unchanged."""
+    import msoffcrypto
+    from msoffcrypto.exceptions import FileFormatError
+
+    try:
+        office = msoffcrypto.OfficeFile(io.BytesIO(data))
+        if not office.is_encrypted():
+            return data
+    except (FileFormatError, ValueError, OSError):
+        return data
+    for candidate in (_EXCEL_DEFAULT_PASSWORD, password):
+        if not candidate:
+            continue
+        try:
+            office = msoffcrypto.OfficeFile(io.BytesIO(data))
+            office.load_key(password=candidate, verify_password=True)
+            out = io.BytesIO()
+            office.decrypt(out)
+            return out.getvalue()
+        except Exception:
+            continue
+    if password:
+        raise StatementError("password_incorrect", _PASSWORD_INCORRECT)
+    raise StatementError("password_required", _PASSWORD_REQUIRED)
+
+
 def _pdf_content(data: bytes, password: Optional[str]) -> tuple[list[list[Any]], list[list[list[Any]]], str]:
     """Returns (all table rows, word-positioned line rows per page, plain text)."""
     import pdfplumber
@@ -224,8 +257,8 @@ def _pdf_content(data: bytes, password: Optional[str]) -> tuple[list[list[Any]],
     except Exception as exc:
         if _password_error(exc):
             if password:
-                raise StatementError("password_incorrect", "That password didn't open the statement. Check it and try again.") from exc
-            raise StatementError("password_required", "This statement is password protected. Enter its password to continue.") from exc
+                raise StatementError("password_incorrect", _PASSWORD_INCORRECT) from exc
+            raise StatementError("password_required", _PASSWORD_REQUIRED) from exc
         raise StatementError("unreadable_file", "This PDF could not be read. Download the statement again from your bank.") from exc
 
     table_rows: list[list[Any]] = []
@@ -236,7 +269,7 @@ def _pdf_content(data: bytes, password: Optional[str]) -> tuple[list[list[Any]],
             pages = pdf.pages
         except Exception as exc:
             if _password_error(exc):
-                raise StatementError("password_required", "This statement is password protected. Enter its password to continue.") from exc
+                raise StatementError("password_required", _PASSWORD_REQUIRED) from exc
             raise StatementError("unreadable_file", "This PDF could not be read. Download the statement again from your bank.") from exc
         if len(pages) > 200:
             raise StatementError("too_large", "This statement has more than 200 pages. Upload a shorter period.")
@@ -543,6 +576,9 @@ def parse_statement(data: bytes, filename: str, *, password: Optional[str] = Non
                 raise StatementError("scanned_pdf", "This PDF looks like a scanned image. Download the digital statement from your bank's website or app.")
             result.text_for_ai = text[:120_000]
         return result
+    if kind == "xls":
+        data = _decrypt_office(data, password)
+        kind = detect_kind(data, filename)
     rows = {"xlsx": _xlsx_rows, "xls": _xls_rows, "html": _html_rows, "csv": _csv_rows}[kind](data)
     result = rows_to_transactions(rows, account_type=account_type)
     result.kind = kind

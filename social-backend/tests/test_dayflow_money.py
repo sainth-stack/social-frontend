@@ -175,6 +175,32 @@ def test_parse_xlsx(tmp_path):
     ]
 
 
+def test_parse_password_protected_xlsx():
+    import openpyxl
+    from msoffcrypto.format.ooxml import OOXMLFile
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["Txn Date", "Description", "Debit", "Credit", "Balance"])
+    sheet.append(["03/11/2026", "BESCOM ELECTRICITY BILL", 1450, None, 20000])
+    sheet.append(["04/11/2026", "INTEREST CREDIT", None, 85.5, 20085.5])
+    plain = io.BytesIO()
+    book.save(plain)
+    plain.seek(0)
+    locked = io.BytesIO()
+    OOXMLFile(plain).encrypt("SBI12345", locked)
+    locked = locked.getvalue()
+
+    with pytest.raises(StatementError) as missing:
+        parse_statement(locked, "sbi.xlsx")
+    assert missing.value.code == "password_required"
+    with pytest.raises(StatementError) as wrong:
+        parse_statement(locked, "sbi.xlsx", password="nope")
+    assert wrong.value.code == "password_incorrect"
+    result = parse_statement(locked, "sbi.xlsx", password="SBI12345")
+    assert result.kind == "xlsx" and [(t.direction, t.amount) for t in result.transactions] == [("debit", 1450.0), ("credit", 85.5)]
+
+
 def test_parse_html_disguised_as_xls():
     html = b"<html><body><table><tr><td>Date</td><td>Description</td><td>Debit</td><td>Credit</td><td>Balance</td></tr>" \
            b"<tr><td>07/12/2026</td><td>UBER INDIA TRIP</td><td>312.00</td><td></td><td>9,000.00</td></tr></table></body></html>"
@@ -246,7 +272,10 @@ def test_money_requires_auth(client):
 def test_upload_imports_categorizes_and_dedupes(client, asha, monkeypatch):
     import app.dayflow.ai as ai
 
-    fake = FakeLLM([json.dumps({"items": [{"i": 0, "category": "Transfers", "merchant": "Rahul Sharma"}]})])
+    fake = FakeLLM([json.dumps({"items": [
+        {"i": 0, "category": "Food & Dining", "merchant": "Swiggy"},
+        {"i": 2, "category": "Transfers", "merchant": "Rahul Sharma"},
+    ]})])
     monkeypatch.setattr(ai, "_llm_client", lambda: fake)
     account = _account(client, asha["headers"])
 
@@ -256,7 +285,10 @@ def test_upload_imports_categorizes_and_dedupes(client, asha, monkeypatch):
     assert body["imported"] == 4 and body["duplicates"] == 0
     assert body["period"] == {"from": "2026-12-01", "to": "2026-12-04"}
     assert len(fake.calls) == 1
-    assert "RAHUL" in fake.calls[0]["messages"][1]["content"]
+    # The AI reviews every row; keyword matches arrive as hints.
+    sent = json.loads(fake.calls[0]["messages"][1]["content"])["items"]
+    assert [item["rule_guess"] for item in sent] == ["Food & Dining", "Income", None, "Cash Withdrawal"]
+    assert "RAHUL" in sent[2]["description"]
 
     again = _upload(client, asha["headers"], account["id"])
     assert again.json()["imported"] == 0 and again.json()["duplicates"] == 4
@@ -325,6 +357,75 @@ def test_recategorize_learns_merchant_rule(client, asha, no_ai):
     assert client.patch(f"{API}/dayflow/money/transactions/{rahul['id']}", json={"category": "Nope"}, headers=asha["headers"]).status_code == 422
 
 
+def test_category_deep_dive_and_ai_review(client, asha, monkeypatch):
+    import app.dayflow.ai as ai
+
+    data = b"""Date,Narration,Withdrawal,Deposit,Balance
+03/11/2026,SWIGGY ORDER,300.00,,9000
+05/12/2026,SWIGGY ORDER,400.00,,8600
+06/12/2026,ZOMATO ORDER,600.00,,8000
+12/12/2026,SWIGGY ORDER,"2,500.00",,5500
+13/12/2026,BIGBASKET,"1,300.00",,4200
+"""
+    review = json.dumps({
+        "verdict": "watch",
+        "summary": "Swiggy is most of this.",
+        "patterns": ["3 orders, mostly weekends", "", "One ₹2,500 order drove the total"],
+        "actions": [
+            {"title": "Skip the big weekend order", "detail": "The ₹2,500 Swiggy order.", "monthly_saving": 99999},
+            {"title": "One order fewer", "detail": "Skip one.", "fewer_payments_per_month": 1, "amount_per_payment": None},
+        ],
+    })
+    fake = FakeLLM([json.dumps({"items": []}), review])
+    monkeypatch.setattr(ai, "_llm_client", lambda: fake)
+    account = _account(client, asha["headers"])
+    assert _upload(client, asha["headers"], account["id"], data).status_code == 201
+
+    params = {"category": "Food & Dining", "from": "2026-12-01", "to": "2026-12-31"}
+    detail = client.get(f"{API}/dayflow/money/category", params=params, headers=asha["headers"]).json()
+    assert detail["totals"]["amount"] == 3500.0 and detail["totals"]["count"] == 3 and detail["totals"]["previous_amount"] == 300.0
+    assert detail["totals"]["share"] == round(3500 * 100 / 4800, 1)
+    assert [(m["merchant"], m["count"]) for m in detail["merchants"]] == [("Swiggy", 2), ("Zomato", 1)]
+    assert detail["merchants"][0]["share"] == round(2900 * 100 / 3500, 1)
+    assert [band["count"] for band in detail["size_bands"]] == [1, 1, 1]
+    assert sum(day["count"] for day in detail["weekdays"]) == 3
+    assert [month["key"] for month in detail["history"]] == ["2026-11", "2026-12"]
+    assert client.get(f"{API}/dayflow/money/category", params={**params, "category": "Nope"}, headers=asha["headers"]).status_code == 422
+
+    body = {"from": "2026-12-01", "to": "2026-12-31", "category": "Food & Dining"}
+    first = client.post(f"{API}/dayflow/money/category/insights", json=body, headers=asha["headers"])
+    assert first.status_code == 200, first.text
+    result = first.json()
+    assert result["verdict"] == "watch" and result["patterns"] == ["3 orders, mostly weekends", "One ₹2,500 order drove the total"]
+    # Saving is capped at half the category's monthly (30-day) spend.
+    assert result["actions"][0]["monthly_saving"] == round(round(3500 * 30 / 31) * 0.5 / 50) * 50
+    # Count-based tips are priced by the server: one fewer payment at the category average.
+    assert result["actions"][1]["monthly_saving"] == round(3500 / 3 / 50) * 50
+    assert client.post(f"{API}/dayflow/money/category/insights", json=body, headers=asha["headers"]).json()["cached"] is True
+    # The period review is cached separately from category reviews.
+    assert client.post(f"{API}/dayflow/money/insights", json={"from": "2026-12-01", "to": "2026-12-31"}, headers=asha["headers"]).json()["cached"] is False
+
+
+def test_recategorize_with_ai_keeps_user_choices(client, asha, monkeypatch):
+    import app.dayflow.ai as ai
+
+    fake = FakeLLM([json.dumps({"items": []})])
+    monkeypatch.setattr(ai, "_llm_client", lambda: fake)
+    account = _account(client, asha["headers"])
+    _upload(client, asha["headers"], account["id"])
+    rows = client.get(f"{API}/dayflow/money/transactions", headers=asha["headers"]).json()["items"]
+    atm = next(row for row in rows if row["category"] == "Cash Withdrawal")
+    client.patch(f"{API}/dayflow/money/transactions/{atm['id']}", json={"category": "Travel"}, headers=asha["headers"])
+
+    fake.replies.append(json.dumps({"items": [{"i": index, "category": "Transfers", "merchant": "Rahul Sharma"} for index in range(3)]}))
+    res = client.post(f"{API}/dayflow/money/recategorize", json={}, headers=asha["headers"])
+    assert res.status_code == 200, res.text
+    assert res.json()["reviewed"] == 3
+    after = {row["id"]: row for row in client.get(f"{API}/dayflow/money/transactions", headers=asha["headers"]).json()["items"]}
+    assert after[atm["id"]]["category"] == "Travel"
+    assert sum(row["category"] == "Transfers" for row in after.values()) == 3
+
+
 def test_summary_excludes_self_transfers_and_compares_periods(client, asha, no_ai):
     account = _account(client, asha["headers"])
     data = b"""Date,Narration,Withdrawal,Deposit,Balance
@@ -333,17 +434,21 @@ def test_summary_excludes_self_transfers_and_compares_periods(client, asha, no_a
 02/12/2026,SWIGGY ORDER,700.00,,50300
 03/12/2026,TRANSFER TO SELF FD BOOKING,"20,000.00",,30300
 05/12/2026,BIGBASKET,"1,300.00",,29000
+06/12/2026,RENT DECEMBER NOBROKER,"15,000.00",,14000
 """
     assert _upload(client, asha["headers"], account["id"], data).status_code == 201
     res = client.get(f"{API}/dayflow/money/summary", params={"from": "2026-12-01", "to": "2026-12-31"}, headers=asha["headers"])
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["totals"]["income"] == 50000.0
-    assert body["totals"]["expense"] == 2000.0
-    assert body["totals"]["savings_rate"] == 96
+    assert body["totals"]["expense"] == 17000.0
+    assert body["totals"]["savings_rate"] == 66
+    assert body["totals"]["fixed_expense"] == 15000.0 and body["totals"]["flexible_expense"] == 2000.0
     assert body["previous"]["expense"] == 500.0
-    assert [row["category"] for row in body["by_category"]] == ["Groceries", "Food & Dining"]
+    assert [row["category"] for row in body["by_category"]] == ["Rent", "Groceries", "Food & Dining"]
     assert body["trend"]["granularity"] == "day" and len(body["trend"]["points"]) == 31
+    rent_day = next(point for point in body["trend"]["points"] if point["key"] == "2026-12-06")
+    assert rent_day["expense"] == rent_day["fixed"] == 15000.0
     yearly = client.get(f"{API}/dayflow/money/summary", params={"from": "2026-01-01", "to": "2026-12-31"}, headers=asha["headers"]).json()
     assert yearly["trend"]["granularity"] == "month" and len(yearly["trend"]["points"]) == 12
 
@@ -364,7 +469,16 @@ def test_recurring_detection(client, asha, no_ai):
 def test_insights_are_cached_until_data_changes(client, asha, monkeypatch):
     import app.dayflow.ai as ai
 
-    reply = json.dumps({"headline": "You saved most of your salary.", "highlights": ["Spent ₹6,652"], "suggestions": [{"title": "Cap food delivery", "detail": "Set a weekly limit.", "monthly_saving": 1500}], "watch_outs": []})
+    reply = json.dumps({
+        "headline": "You kept most of your ₹85,000 salary.",
+        "category_notes": {"Food & Dining": "One Swiggy order", "Made Up": "ignored"},
+        "suggestions": [
+            {"category": "Food & Dining", "title": "Cap food delivery", "detail": "Set a weekly limit.", "monthly_saving": 1500},
+            {"category": "Rent", "title": "Move house", "detail": "Rent is high.", "monthly_saving": 5000},
+            {"category": None, "title": "Skip cash withdrawals", "detail": "Pay by UPI.", "monthly_saving": 99999},
+        ],
+        "watch_outs": ["Swiggy orders are adding up", "a", "b", "c"],
+    })
     fake = FakeLLM([json.dumps({"items": []}), reply, reply])
     monkeypatch.setattr(ai, "_llm_client", lambda: fake)
     account = _account(client, asha["headers"])
@@ -372,7 +486,19 @@ def test_insights_are_cached_until_data_changes(client, asha, monkeypatch):
     payload = {"from": "2026-12-01", "to": "2026-12-31"}
     first = client.post(f"{API}/dayflow/money/insights", json=payload, headers=asha["headers"])
     assert first.status_code == 200, first.text
-    assert first.json()["suggestions"][0]["monthly_saving"] == 1500 and first.json()["cached"] is False
+    review = first.json()
+    assert review["cached"] is False
+    assert len(review["categories"]) >= 2
+    food = next(row for row in review["categories"] if row["category"] == "Food & Dining")
+    assert food["amount"] == 452 and food["kind"] == "lifestyle" and food["note"] == "One Swiggy order"
+    assert all(row["note"] is None for row in review["categories"] if row["category"] != "Food & Dining")
+    # Savings are capped (half the category's monthly spend, or 30% of all spend) and rent is never a target.
+    assert review["suggestions"][0] == {"title": "Cap food delivery", "detail": "Set a weekly limit.", "category": "Food & Dining", "monthly_saving": 220}
+    assert [item["title"] for item in review["suggestions"]] == ["Cap food delivery", "Skip cash withdrawals"]
+    assert review["suggestions"][1]["category"] is None and review["suggestions"][1]["monthly_saving"] <= round(6652 * 30 / 31 * 0.3) + 50
+    # The Swiggy watch-out repeats the food tip.
+    assert review["watch_outs"] == ["a", "b"] and sum(review["split"].values()) in (99, 100, 101)
+    assert review["highlights"] == ["Food & Dining: One Swiggy order"]
     assert client.post(f"{API}/dayflow/money/insights", json=payload, headers=asha["headers"]).json()["cached"] is True
     assert client.post(f"{API}/dayflow/money/insights", json={**payload, "refresh": True}, headers=asha["headers"]).json()["cached"] is False
     empty = client.post(f"{API}/dayflow/money/insights", json={"from": "2020-01-01", "to": "2020-01-31"}, headers=asha["headers"])

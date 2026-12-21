@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 
 import { ArrowUp, CircleCheck, Repeat, SquarePen, Target, X } from '@/components/icons';
-import { AssistantGlyph } from '@/components/Brand';
+import { AiBadge } from '@/components/Brand';
+import { Markdown } from '@/components/Markdown';
 import { Button, IconButton } from '@/components/ui/Controls';
 import { keyboardBehavior } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
@@ -166,11 +167,10 @@ export function AssistantScreen() {
 }
 
 function Welcome({ onPick }: { onPick: (text: string) => void }) {
-  const theme = useTheme();
   return (
     <View className="flex-1 justify-end pb-2">
-      <View className="mb-4 h-14 w-14 items-center justify-center rounded-2xl bg-ink dark:bg-[#F2F3F7]">
-        <AssistantGlyph size={28} color={theme.dark ? '#16171A' : '#FFFFFF'} sparkle={theme.dark ? '#3D5AFE' : '#A6B4FF'} />
+      <View className="mb-4">
+        <AiBadge size={56} />
       </View>
       <Text className="text-2xl font-bold tracking-tight text-ink dark:text-white">Hi! What can I help with?</Text>
       <Text className="mt-2 text-sm leading-5 text-ink-muted">
@@ -191,9 +191,15 @@ function Welcome({ onPick }: { onPick: (text: string) => void }) {
 function Thinking() {
   const theme = useTheme();
   return (
-    <Animated.View entering={FadeIn.duration(200)} className="mt-3.5 flex-row items-center gap-2 self-start rounded-3xl rounded-bl-md border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
-      <ActivityIndicator size="small" color={theme.accent} />
-      <Text className="text-sm text-ink-muted">Looking at your data…</Text>
+    <Animated.View entering={FadeIn.duration(200)} className="mt-3.5 self-start">
+      <View className="mb-1.5 flex-row items-center gap-2">
+        <AiBadge size={22} />
+        <Text className="text-xs font-semibold text-ink-muted">Dayflow AI</Text>
+      </View>
+      <View className="flex-row items-center gap-2 rounded-3xl rounded-tl-md border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
+        <ActivityIndicator size="small" color={theme.accent} />
+        <Text className="text-sm text-ink-muted">Looking at your data…</Text>
+      </View>
     </Animated.View>
   );
 }
@@ -208,47 +214,19 @@ function MessageBubble({ message, onAction }: { message: AssistantMessage; onAct
   }
   return (
     <Animated.View entering={FadeInUp.duration(220)} className="gap-3">
-      <View className="max-w-[92%] self-start rounded-3xl rounded-bl-md border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
-        <RichText text={message.content} />
+      <View className="self-stretch">
+        <View className="mb-1.5 flex-row items-center gap-2">
+          <AiBadge size={22} />
+          <Text className="text-xs font-semibold text-ink-muted">Dayflow AI</Text>
+        </View>
+        <View className="rounded-3xl rounded-tl-md border border-line bg-card px-4 py-3.5 dark:border-line-dark dark:bg-card-dark">
+          <Markdown text={message.content} />
+        </View>
       </View>
       {message.actions.map((action) => (
         <ActionCard key={action.id} messageId={message.id} action={action} onChange={(status) => onAction(action.id, status)} />
       ))}
     </Animated.View>
-  );
-}
-
-/** Renders the small subset of markdown the assistant is asked to use: **bold** and "- " bullets. */
-function RichText({ text }: { text: string }) {
-  const lines = text.split('\n');
-  return (
-    <View className="gap-1">
-      {lines.map((line, index) => {
-        const bullet = /^\s*[-•*]\s+/.test(line);
-        const numbered = /^\s*\d+[.)]\s+/.exec(line);
-        const body = bullet ? line.replace(/^\s*[-•*]\s+/, '') : numbered ? line.slice(numbered[0].length) : line;
-        if (!body.trim()) return <View key={index} className="h-1.5" />;
-        const content = <Inline text={body} />;
-        if (!bullet && !numbered) return <Text key={index} className="text-[15px] leading-6 text-ink dark:text-white">{content}</Text>;
-        return (
-          <View key={index} className="flex-row gap-2 pl-1">
-            <Text className="text-[15px] leading-6 text-ink-muted">{numbered ? numbered[0].trim() : '•'}</Text>
-            <Text className="flex-1 text-[15px] leading-6 text-ink dark:text-white">{content}</Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function Inline({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
-  return (
-    <>
-      {parts.map((part, index) => (part.startsWith('**') && part.endsWith('**') && part.length > 4
-        ? <Text key={index} className="font-semibold">{part.slice(2, -2)}</Text>
-        : <Text key={index}>{part}</Text>))}
-    </>
   );
 }
 

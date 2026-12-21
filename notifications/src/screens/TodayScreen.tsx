@@ -107,7 +107,7 @@ export function TodayScreen() {
           )}
         </View>
         <View className="mb-4 flex-row gap-3">
-          <QuickLink title="Goals with AI" subtitle="Describe them, get a schedule" icon={<AiSpark size={18} color={theme.accent} />} onPress={() => router.push('/task/new')} />
+          <QuickLink title="Goals with AI" subtitle="Describe them, get a schedule" icon={<AiSpark size={20} />} onPress={() => router.push('/task/new')} />
           <QuickLink title="Screen time" subtitle="See where your day goes" icon={<Smartphone size={18} color={theme.accent} />} onPress={() => router.push('/screentime')} />
         </View>
       </Screen>

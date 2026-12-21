@@ -54,12 +54,48 @@ export function BrandLockup({ size = 40 }: { size?: number }) {
 const AI_MAIN = starPath(10, 13.6, 9.4, 0.34);
 const AI_SMALL = starPath(19.2, 4.8, 3.9, 0.34);
 
-/** The AI icon used wherever AI acts: one large spark with a small companion spark. */
-export function AiSpark({ size = 20, color }: { size?: number; color: string }) {
+/** The AI icon used wherever AI acts: one large spark with a small companion spark. Without `color` it uses the
+ * brand gradient, for labels that name an AI feature. */
+export function AiSpark({ size = 20, color }: { size?: number; color?: string }) {
+  const id = useId().replace(/:/g, '');
+  const fill = color ?? `url(#a${id})`;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d={AI_MAIN} fill={color} />
-      <Path d={AI_SMALL} fill={color} />
+      {color ? null : (
+        <Defs>
+          <LinearGradient id={`a${id}`} x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor="#8B5CF6" />
+            <Stop offset="0.5" stopColor="#3D5AFE" />
+            <Stop offset="1" stopColor="#06B6D4" />
+          </LinearGradient>
+        </Defs>
+      )}
+      <Path d={AI_MAIN} fill={fill} />
+      <Path d={AI_SMALL} fill={fill} />
+    </Svg>
+  );
+}
+
+/** AI feature badge: the spark in white on the brand gradient, for AI card headers and the assistant avatar. */
+export function AiBadge({ size = 36 }: { size?: number }) {
+  const id = useId().replace(/:/g, '');
+  return (
+    <Svg width={size} height={size} viewBox="0 0 40 40">
+      <Defs>
+        <LinearGradient id={`b${id}`} x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#8B5CF6" />
+          <Stop offset="0.5" stopColor="#3D5AFE" />
+          <Stop offset="1" stopColor="#06B6D4" />
+        </LinearGradient>
+        <RadialGradient id={`h${id}`} cx="0.25" cy="0.15" r="0.85">
+          <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.35" />
+          <Stop offset="0.7" stopColor="#FFFFFF" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Rect width="40" height="40" rx="12" fill={`url(#b${id})`} />
+      <Rect width="40" height="40" rx="12" fill={`url(#h${id})`} />
+      <Path d={starPath(17.2, 22, 10.2, 0.34)} fill="#FFFFFF" />
+      <Path d={starPath(27.6, 11.6, 4.3, 0.34)} fill="#FFFFFF" fillOpacity={0.9} />
     </Svg>
   );
 }

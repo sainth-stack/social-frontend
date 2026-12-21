@@ -1,6 +1,55 @@
 import { WEEKDAYS } from '../constants/planner';
-import type { RepeatType } from '../types';
+import type { GoalSchedule, RepeatType } from '../types';
 import { formatShortDate, formatTimeLabel, minutesFromTime } from './date';
+
+export interface PlannedSchedule {
+  title: string;
+  description: string | null;
+  date: string;
+  startTime: string;
+  endTime: string | null;
+  repeatType: RepeatType;
+  repeatDays: number[];
+  untilDate: string | null;
+  category: string | null;
+}
+
+export interface PlannedGoal {
+  title: string;
+  description: string | null;
+  category: string | null;
+  schedule: GoalSchedule;
+}
+
+function toSchedule(task: PlannedSchedule): GoalSchedule {
+  return {
+    startDate: task.date,
+    startTime: task.startTime,
+    endTime: task.endTime && task.endTime > task.startTime ? task.endTime : null,
+    repeatType: task.repeatType,
+    repeatDays: task.repeatDays,
+    untilDate: task.repeatType !== 'none' && task.untilDate && task.untilDate >= task.date ? task.untilDate : null,
+  };
+}
+
+/** A goal has one schedule. Older AI replies could nest several tasks under a goal; each becomes its own goal. */
+export function goalsFromPlan(goal: { title: string; description: string | null; category: string | null } | null, tasks: PlannedSchedule[]): PlannedGoal[] {
+  const [only] = tasks;
+  if (tasks.length === 1 && only) {
+    return [{
+      title: goal?.title.trim() || only.title,
+      description: goal?.description ?? only.description,
+      category: goal?.category ?? only.category,
+      schedule: toSchedule(only),
+    }];
+  }
+  return tasks.map((task) => ({
+    title: task.title,
+    description: task.description ?? goal?.description ?? null,
+    category: task.category ?? goal?.category ?? null,
+    schedule: toSchedule(task),
+  }));
+}
 
 export const DEFAULT_PLAN_DAYS = 28;
 const MIN_PLAN_DAYS = 7;
@@ -31,6 +80,8 @@ export function planLengthLabel(days: number): string {
 
 export function scheduleLabel(task: { date: string; repeatType: RepeatType; repeatDays: number[] }): string {
   switch (task.repeatType) {
+    case 'none':
+      return `Once on ${formatShortDate(task.date)}`;
     case 'daily':
       return 'Every day';
     case 'weekdays':
@@ -45,6 +96,12 @@ export function scheduleLabel(task: { date: string; repeatType: RepeatType; repe
     default:
       return formatShortDate(task.date);
   }
+}
+
+/** e.g. "Every day · 9:00 PM · 30m" or "Once on Dec 21 · 9:00 AM". */
+export function describeSchedule(schedule: GoalSchedule): string {
+  const when = scheduleLabel({ date: schedule.startDate, repeatType: schedule.repeatType, repeatDays: schedule.repeatDays });
+  return `${when} · ${timeLabel(schedule.startTime, schedule.endTime)}`;
 }
 
 export function timeLabel(startTime: string, endTime: string | null): string {

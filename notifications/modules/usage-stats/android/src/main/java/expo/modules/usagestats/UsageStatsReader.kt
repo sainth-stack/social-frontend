@@ -18,6 +18,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal object UsageStatsReader {
+  private const val EVENT_LOOKBACK_MS = 24L * 60 * 60 * 1000
+
   private val IGNORED_PACKAGES = setOf(
     "android",
     "com.android.systemui",
@@ -95,18 +97,13 @@ internal object UsageStatsReader {
     for (packageName in packages) {
       if (shouldSkip(packageName, context.packageName)) continue
 
-      val eventDuration = eventSummary.durations[packageName] ?: 0L
-      val statsDuration = statsSummary.durations[packageName] ?: 0L
-      val duration = when {
-        eventDuration > 0L -> eventDuration
-        else -> statsDuration
-      }
+      // Daily stats buckets do not align with local midnight, so they are only trusted once the event log has been pruned.
+      val source = if (eventSummary.hasEvents) eventSummary.durations to eventSummary.lastUsed
+      else statsSummary.durations to statsSummary.lastUsed
+      val duration = source.first[packageName] ?: 0L
       if (duration <= 0L) continue
 
-      val lastUsed = max(
-        eventSummary.lastUsed[packageName] ?: 0L,
-        statsSummary.lastUsed[packageName] ?: 0L,
-      )
+      val lastUsed = source.second[packageName] ?: 0L
       val launchCount = eventSummary.launches[packageName] ?: 0
       val resolvedDuration = duration
 
@@ -189,14 +186,36 @@ internal object UsageStatsReader {
   }
 
   private fun summarizeEvents(manager: UsageStatsManager, start: Long, end: Long): EventSummary {
-    val events = manager.queryEvents(start, end)
+    // An app already open at midnight only has its RESUMED event on the previous day.
+    val events = manager.queryEvents(start - EVENT_LOOKBACK_MS, end)
     val event = UsageEvents.Event()
     val durations = mutableMapOf<String, Long>()
     val launches = mutableMapOf<String, Int>()
     val lastUsed = mutableMapOf<String, Long>()
-    val sessionStartedAt = mutableMapOf<String, Long>()
-    var lastResumedPackage: String? = null
+    // Android reports RESUMED/PAUSED per activity, and switching screens inside an app emits
+    // A paused -> B resumed -> A stopped, so an app stays in the foreground while any of its activities is resumed.
+    val resumedActivities = mutableMapOf<String, MutableSet<String>>()
+    val foregroundSince = mutableMapOf<String, Long>()
+    var lastForegroundPackage: String? = null
     var sawEvent = false
+
+    fun closeSession(packageName: String, at: Long) {
+      resumedActivities.remove(packageName)
+      val since = foregroundSince.remove(packageName) ?: return
+      val from = max(since, start)
+      val to = min(at, end)
+      if (to > from) {
+        durations[packageName] = (durations[packageName] ?: 0L) + (to - from)
+        lastUsed[packageName] = max(lastUsed[packageName] ?: 0L, to)
+      }
+    }
+
+    fun closeAllSessions(at: Long) {
+      for (packageName in foregroundSince.keys.toList()) {
+        closeSession(packageName, at)
+      }
+      resumedActivities.clear()
+    }
 
     val resumeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       UsageEvents.Event.ACTIVITY_RESUMED
@@ -215,50 +234,44 @@ internal object UsageStatsReader {
       events.getNextEvent(event)
       val packageName = event.packageName ?: continue
       val timestamp = event.timeStamp
-      if (timestamp < start || timestamp > end) continue
-      sawEvent = true
+      if (timestamp > end) break
+      val inDay = timestamp >= start
+      if (inDay) sawEvent = true
+      val activity = event.className ?: ""
 
       when (event.eventType) {
         resumeType -> {
-          lastUsed[packageName] = timestamp
-          val alreadyOpen = sessionStartedAt.containsKey(packageName)
-          if (!alreadyOpen) {
-            sessionStartedAt[packageName] = timestamp
-            if (lastResumedPackage != packageName) {
+          val resumed = resumedActivities.getOrPut(packageName) { mutableSetOf() }
+          if (resumed.isEmpty()) {
+            foregroundSince[packageName] = timestamp
+            if (inDay && lastForegroundPackage != packageName) {
               launches[packageName] = (launches[packageName] ?: 0) + 1
             }
           }
-          lastResumedPackage = packageName
+          resumed.add(activity)
+          lastForegroundPackage = packageName
+          if (inDay) {
+            lastUsed[packageName] = max(lastUsed[packageName] ?: 0L, timestamp)
+          }
         }
         pauseType, UsageEvents.Event.ACTIVITY_STOPPED -> {
-          val started = sessionStartedAt.remove(packageName)
-          if (started != null) {
-            durations[packageName] = (durations[packageName] ?: 0L) + max(0L, timestamp - started)
-          }
-          if (lastResumedPackage == packageName) {
-            lastResumedPackage = null
+          val resumed = resumedActivities[packageName]
+          if (resumed != null && resumed.remove(activity) && resumed.isEmpty()) {
+            closeSession(packageName, timestamp)
           }
         }
-        UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> {
-          closeOpenSessions(sessionStartedAt, durations, timestamp)
-          lastResumedPackage = null
+        // Screen-off time is not screen time, and it bounds sessions whose PAUSED event never arrives.
+        UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+        UsageEvents.Event.DEVICE_SHUTDOWN,
+        UsageEvents.Event.DEVICE_STARTUP -> {
+          closeAllSessions(timestamp)
+          lastForegroundPackage = null
         }
       }
     }
 
-    closeOpenSessions(sessionStartedAt, durations, end)
+    closeAllSessions(end)
     return EventSummary(sawEvent, durations, launches, lastUsed)
-  }
-
-  private fun closeOpenSessions(
-    sessionStartedAt: MutableMap<String, Long>,
-    durations: MutableMap<String, Long>,
-    end: Long,
-  ) {
-    for ((packageName, started) in sessionStartedAt) {
-      durations[packageName] = (durations[packageName] ?: 0L) + max(0L, end - started)
-    }
-    sessionStartedAt.clear()
   }
 
   private fun resolveAppName(context: Context, packageName: String): String {

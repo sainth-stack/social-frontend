@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppUsageRow } from '@/components/AppUsageRow';
 import { EmptyState } from '@/components/EmptyState';
 import { ProgressBar } from '@/components/GoalCard';
-import { ChevronRight, Sparkles } from '@/components/icons';
+import { ChevronRight } from '@/components/icons';
+import { AiSpark } from '@/components/Brand';
 import { RangeSelector } from '@/components/RangeSelector';
 import { ScreenTimeChart } from '@/components/ScreenTimeChart';
 import { CATEGORY_COLORS, Change, MiniCard } from '@/components/UsageWidgets';
@@ -25,6 +26,36 @@ const TABS = [
   { value: 'insights', label: 'Insights' },
 ] as const;
 type Tab = (typeof TABS)[number]['value'];
+
+const IOS = Platform.OS === 'ios';
+
+const COPY = IOS
+  ? {
+      unsupportedTitle: 'Screen time',
+      unsupportedMessage:
+        'Dayflow AI reads screen time through Apple Screen Time. This needs iOS 26.4 or newer and a development or release build of the app.',
+      onboardingMessage:
+        'Dayflow AI uses Apple Screen Time to read how long you use each app on this iPhone. This stays on your device. Dayflow AI does not collect passwords, messages, or browsing content, and it never uploads usage data.',
+      grantLabel: 'Allow Screen Time access',
+      deniedTitle: 'Screen Time access is off',
+      deniedMessage:
+        'Allow Dayflow AI to read Screen Time data. If you declined earlier, turn it back on in Settings → Screen Time → Apps With Screen Time Access. iOS lets only one app read this data at a time, so allowing another app switches it off here.',
+      historyNote: 'Screen Time only shares recent days',
+      emptyMessage: 'Screen Time has not reported app usage for this period. Pick another range, or use other apps and pull to refresh.',
+    }
+  : {
+      unsupportedTitle: 'Android screen time',
+      unsupportedMessage:
+        'Dayflow AI reads usage statistics from Android Usage Access. This feature needs a development or release build on an Android device.',
+      onboardingMessage:
+        'Dayflow AI needs Android Usage Access to read how long each app stays in the foreground. This stays on your device. Dayflow AI does not collect passwords, messages, or browsing content, and it never uploads usage data.',
+      grantLabel: 'Open usage access settings',
+      deniedTitle: 'Usage access is turned off',
+      deniedMessage:
+        'Android requires a special Usage Access permission before any app can read screen time. Open Settings, find Dayflow AI, and turn on Permit usage access. Then return here and refresh.',
+      historyNote: 'Android only keeps about a week of daily detail',
+      emptyMessage: 'Android has not reported foreground app usage for this period. Pick another range, or use other apps and pull to refresh.',
+    };
 
 const PREVIOUS_LABEL: Record<DateRange['preset'], string> = {
   day: 'the day before',
@@ -85,10 +116,7 @@ export function ScreenTimeScreen() {
 
   if (!supported) {
     return (
-      <Gate
-        title="Android screen time"
-        message="Dayflow reads usage statistics from Android Usage Access. This feature needs a development or release build on an Android device."
-      />
+      <Gate title={COPY.unsupportedTitle} message={COPY.unsupportedMessage} />
     );
   }
 
@@ -96,8 +124,8 @@ export function ScreenTimeScreen() {
     return (
       <PermissionExplainer
         title="See how you spend time on this phone"
-        message="Dayflow needs Android Usage Access to read how long each app stays in the foreground. This stays on your device. Dayflow does not collect passwords, messages, or browsing content, and it never uploads usage data."
-        primaryLabel="Open usage access settings"
+        message={COPY.onboardingMessage}
+        primaryLabel={COPY.grantLabel}
         onPrimary={async () => {
           await completeOnboarding();
           await openSettings();
@@ -111,9 +139,9 @@ export function ScreenTimeScreen() {
   if (!granted) {
     return (
       <PermissionExplainer
-        title="Usage access is turned off"
-        message="Android requires a special Usage Access permission before any app can read screen time. Open Settings, find Dayflow, and turn on Permit usage access. Then return here and refresh."
-        primaryLabel="Open usage access settings"
+        title={COPY.deniedTitle}
+        message={COPY.deniedMessage}
+        primaryLabel={COPY.grantLabel}
         onPrimary={() => void openSettings()}
         secondaryLabel="I enabled access"
         onSecondary={() => void refreshUsage()}
@@ -153,7 +181,7 @@ export function ScreenTimeScreen() {
       {error || loadError ? <Text accessibilityLiveRegion="polite" className="mt-4 text-sm text-danger">{error || loadError}</Text> : null}
       {beforeTracking && firstDate ? (
         <Text className="mt-3 text-xs leading-5 text-ink-faint">
-          Usage is recorded from {formatLongDate(firstDate)}. Android only keeps about a week of daily detail, so earlier days can&apos;t be shown. Averages use tracked days only.
+          Usage is recorded from {formatLongDate(firstDate)}. {COPY.historyNote}, so earlier days can&apos;t be shown. Averages use tracked days only.
         </Text>
       ) : null}
 
@@ -161,7 +189,7 @@ export function ScreenTimeScreen() {
         <Text className="mt-6 text-sm text-ink-muted">Loading usage from this device…</Text>
       ) : report.apps.length === 0 ? (
         <View className="mt-6">
-          <EmptyState title="No usage recorded" message="Android has not reported foreground app usage for this period. Pick another range, or use other apps and pull to refresh." />
+          <EmptyState title="No usage recorded" message={COPY.emptyMessage} />
         </View>
       ) : tab === 'overview' ? (
         <Overview report={report} range={range} multiDay={multiDay} />
@@ -196,7 +224,7 @@ export function ScreenTimeScreen() {
       {!batteryUnrestricted ? (
         <Pressable accessibilityRole="button" onPress={() => void openBatterySettings()} className="mt-3 rounded-3xl border border-line p-4 active:opacity-80 dark:border-line-dark">
           <Text className="text-sm leading-5 text-ink-muted">
-            Android battery optimization can delay background refreshes. Opening Dayflow always refreshes usage. You can review battery settings if you want more frequent background updates.
+            Android battery optimization can delay background refreshes. Opening Dayflow AI always refreshes usage. You can review battery settings if you want more frequent background updates.
           </Text>
         </Pressable>
       ) : null}
@@ -275,7 +303,7 @@ function Insights({ report, range, multiDay }: { report: ScreenTimeReport; range
         <Card className="gap-3">
           {report.tips.map((tip) => (
             <View key={tip} className="flex-row gap-2">
-              <Sparkles size={16} color={palette.brand} />
+              <AiSpark size={16} color={palette.brand} />
               <Text className="flex-1 text-sm leading-5 text-ink dark:text-white">{tip}</Text>
             </View>
           ))}
@@ -346,17 +374,17 @@ function PermissionExplainer({
         <Button title={primaryLabel} onPress={() => void onPrimary()} />
         <Button title={secondaryLabel} variant="ghost" onPress={onSecondary} />
       </View>
-      <View className="mt-6 rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
+      {IOS ? null : <View className="mt-6 rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
         <Text className="text-sm font-semibold text-ink dark:text-white">
           Android says &quot;App was denied access&quot;?
         </Text>
         <Text className="mt-2 text-sm leading-5 text-ink-muted">
           Android 13 and newer block this permission for apps installed from an APK file until you allow it once:
-          open Dayflow&apos;s App info, tap the ⋮ menu at the top right, choose &quot;Allow restricted settings&quot;,
+          open Dayflow AI&apos;s App info, tap the ⋮ menu at the top right, choose &quot;Allow restricted settings&quot;,
           confirm, then turn on Usage access again.
         </Text>
-        <View className="mt-4 self-start"><Button size="sm" variant="secondary" title="Open Dayflow app info" onPress={() => void Linking.openSettings()} /></View>
-      </View>
+        <View className="mt-4 self-start"><Button size="sm" variant="secondary" title="Open Dayflow AI app info" onPress={() => void Linking.openSettings()} /></View>
+      </View>}
     </SafeAreaView>
   );
 }

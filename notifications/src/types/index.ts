@@ -58,17 +58,32 @@ export interface GoalProgress {
   percent: number;
 }
 
+/** When a goal happens. Each scheduled day becomes a check-in the user ticks off. */
+export interface GoalSchedule {
+  startDate: string;
+  startTime: string;
+  endTime: string | null;
+  repeatType: RepeatType;
+  repeatDays: number[];
+  untilDate: string | null;
+}
+
 export interface GoalWithProgress extends Goal {
   categoryName: string | null;
   categoryColor: string | null;
   progress: GoalProgress;
+  schedule: GoalSchedule | null;
+  /** Goals made before schedules were part of goals can still have several. */
+  scheduleCount: number;
+  reminderMinutes: number | null;
 }
 
-export interface GoalInput {
+export interface GoalPlanInput {
   title: string;
-  description?: string | null;
+  description: string | null;
   categoryId: number | null;
-  targetDate: string | null;
+  schedule: GoalSchedule;
+  reminderMinutes: number | null;
 }
 
 export interface Task {

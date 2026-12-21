@@ -4,7 +4,7 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 
 import { PRIORITIES, REMINDER_OPTIONS, REPEAT_OPTIONS, WEEKDAYS } from '@/constants/planner';
 import type { Category, Goal, RepeatType, TaskInput, TaskPriority, TaskWithCategory } from '@/types';
-import { combineDateAndTime, toDateKey, toTimeKey } from '@/utils/date';
+import { combineDateAndTime, nextStartSlot, toDateKey, toTimeKey } from '@/utils/date';
 import { Button, Chip } from '@/components/ui/Controls';
 import { useTheme } from '@/theme/tokens';
 
@@ -36,8 +36,9 @@ export function TaskForm({
   const theme = useTheme();
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
-  const [scheduledDate, setScheduledDate] = useState(task?.scheduledDate ?? initialDate ?? toDateKey(new Date()));
-  const [startTime, setStartTime] = useState(task?.startTime ?? '09:00');
+  const [slot] = useState(() => nextStartSlot(initialDate));
+  const [scheduledDate, setScheduledDate] = useState(task?.scheduledDate ?? slot.date);
+  const [startTime, setStartTime] = useState(task?.startTime ?? slot.time);
   const [endTime, setEndTime] = useState(task?.endTime ?? '');
   const [categoryId, setCategoryId] = useState<number | null>(task?.categoryId ?? categories[0]?.id ?? null);
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'medium');

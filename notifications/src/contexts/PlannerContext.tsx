@@ -8,7 +8,7 @@ import {
   listCategories,
   renameCategory,
 } from '@/database/categories';
-import { createGoal, deleteGoal, listGoals, savePlan as savePlanRows, setGoalStatus, updateGoal, type PlanDraft } from '@/database/goals';
+import { createGoalPlan, deleteGoal, listGoals, setGoalStatus, updateGoalPlan } from '@/database/goals';
 import { getReviewByDate, upsertReview } from '@/database/reviews';
 import { getSettings, updateSettings } from '@/database/settings';
 import {
@@ -38,7 +38,7 @@ import type {
   DailyReview,
   DailyReviewInput,
   Goal,
-  GoalInput,
+  GoalPlanInput,
   GoalStatus,
   GoalWithProgress,
   TaskInput,
@@ -74,10 +74,11 @@ interface PlannerContextValue {
   removeCategory: (id: number) => Promise<void>;
   loadReview: (date: string) => Promise<DailyReview | null>;
   saveReview: (input: DailyReviewInput) => Promise<void>;
-  saveGoal: (input: GoalInput, id?: string) => Promise<Goal | null>;
+  /** Creates a goal with its schedule; reuse `id` when retrying so nothing is added twice. */
+  createGoal: (input: GoalPlanInput, id?: string) => Promise<Goal>;
+  updateGoal: (id: string, input: GoalPlanInput) => Promise<void>;
   changeGoalStatus: (id: string, status: GoalStatus) => Promise<void>;
   removeGoal: (id: string, removeOpenTasks: boolean) => Promise<void>;
-  savePlan: (plan: PlanDraft) => Promise<Goal>;
   wipeData: () => Promise<void>;
 }
 
@@ -352,13 +353,18 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         await upsertReview(input, stats);
         await syncCloud();
       },
-      saveGoal: async (input, id) => {
-        let created: Goal | null = null;
-        if (id) await updateGoal(id, input);
-        else created = await createGoal(input);
-        setGoals(await listGoals());
+      createGoal: async (input, id) => {
+        const goal = await createGoalPlan(input, id);
+        await refresh();
         await syncCloud();
-        return created;
+        await updateReminders(rescheduleAllNotifications);
+        return goal;
+      },
+      updateGoal: async (id, input) => {
+        await updateGoalPlan(id, input);
+        await refresh();
+        await syncCloud();
+        await updateReminders(rescheduleAllNotifications);
       },
       changeGoalStatus: async (id, status) => {
         await setGoalStatus(id, status);
@@ -370,13 +376,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         await refresh();
         await syncCloud();
         await updateReminders(rescheduleAllNotifications);
-      },
-      savePlan: async (plan) => {
-        const goal = await savePlanRows(plan);
-        await refresh();
-        await syncCloud();
-        await updateReminders(rescheduleAllNotifications);
-        return goal;
       },
       wipeData: async () => {
         if (syncTimer.current) { clearTimeout(syncTimer.current); syncTimer.current = null; }

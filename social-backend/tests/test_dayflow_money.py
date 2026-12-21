@@ -449,7 +449,10 @@ def test_assistant_proposes_validated_actions(client, asha, monkeypatch):
         "type": "answer",
         "message": "Here's a reading habit and a quick task.",
         "actions": [
-            {"type": "create_goal", "goal": {"title": "Read 4 books"}, "tasks": [{"title": "Read 20 pages", "date": tomorrow, "start_time": "21:00", "end_time": "21:30", "repeat_type": "daily"}]},
+            {"type": "create_goal", "goal": {"title": "Read 4 books"}, "tasks": [
+                {"title": "Read 20 pages", "date": tomorrow, "start_time": "21:00", "end_time": "21:30", "repeat_type": "daily"},
+                {"title": "Second schedule is dropped", "date": tomorrow, "start_time": "07:00"},
+            ]},
             {"type": "create_task", "task": {"title": "Clashes with sync", "date": tomorrow, "start_time": "09:30"}},
             {"type": "create_task", "task": {"title": "Pay rent", "date": tomorrow, "start_time": "18:00", "priority": "high"}},
         ],
@@ -457,8 +460,10 @@ def test_assistant_proposes_validated_actions(client, asha, monkeypatch):
     monkeypatch.setattr(ai, "_llm_client", lambda: FakeLLM([json.dumps(answer)]))
     body = client.post(f"{API}/dayflow/assistant/chat", json={"message": "Help me read more and remind me to pay rent", "today": today.isoformat()}, headers=asha["headers"]).json()
     reply = body["messages"][1]
-    assert [action["type"] for action in reply["actions"]] == ["create_goal", "create_task"]
+    assert [action["type"] for action in reply["actions"]] == ["create_goal", "create_goal"]
     assert reply["actions"][0]["goal"]["title"] == "Read 4 books"
+    assert [task["title"] for task in reply["actions"][0]["tasks"]] == ["Read 20 pages"]
+    assert reply["actions"][1]["goal"]["title"] == "Pay rent" and reply["actions"][1]["goal"]["target_date"] == tomorrow
     assert reply["actions"][1]["tasks"][0]["title"] == "Pay rent"
     assert all(action["status"] == "proposed" for action in reply["actions"])
 

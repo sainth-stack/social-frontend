@@ -4,29 +4,30 @@ public class UsageStatsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("UsageStats")
 
-    AsyncFunction("getUsageAccessStatus") {
+    AsyncFunction("getUsageAccessStatus") { () -> [String: Any] in
       return [
-        "supported": false,
-        "granted": false,
-        "sdkInt": 0,
+        "supported": ScreenTimeReader.isSupported,
+        "granted": ScreenTimeReader.isGranted,
+        "sdkInt": ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
         "platform": "ios"
       ]
     }
 
-    AsyncFunction("openUsageAccessSettings") {
-      throw Exception(name: "UNSUPPORTED", description: "Screen time tracking is available on Android.", code: "UNSUPPORTED")
+    // iOS grants Screen Time access through an in-app system sheet rather than a settings page.
+    AsyncFunction("openUsageAccessSettings") { () async in
+      await ScreenTimeReader.requestAccess()
     }
 
-    AsyncFunction("openBatteryOptimizationSettings") {
-      throw Exception(name: "UNSUPPORTED", description: "Screen time tracking is available on Android.", code: "UNSUPPORTED")
+    AsyncFunction("openBatteryOptimizationSettings") { () async in
+      await ScreenTimeReader.openAppSettings()
     }
 
     AsyncFunction("isIgnoringBatteryOptimizations") {
       return true
     }
 
-    AsyncFunction("queryDailyUsage") { (_: String) in
-      throw Exception(name: "UNSUPPORTED", description: "Screen time tracking is available on Android.", code: "UNSUPPORTED")
+    AsyncFunction("queryDailyUsage") { (dateKey: String) async throws -> [String: Any] in
+      try await ScreenTimeReader.queryDailyUsage(dateKey: dateKey)
     }
 
     AsyncFunction("getAppMetadata") { (_: [String], _: Bool) in

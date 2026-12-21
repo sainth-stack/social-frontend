@@ -81,11 +81,11 @@ export function DashboardSummary({ tasks, goals, weekStartsOn, startOfDay }: Das
       <View className="rounded-3xl border border-line bg-card p-5 dark:border-line-dark dark:bg-card-dark">
         <View className="flex-row items-end justify-between">
           <View>
-            <Text className="text-sm text-ink-muted">Tasks completed</Text>
+            <Text className="text-sm text-ink-muted">Check-ins done</Text>
             <Text className="mt-1 text-4xl font-semibold tracking-tight text-ink dark:text-white">{summary.percent}%</Text>
           </View>
           <View className="items-end">
-            <Text className="text-xs text-ink-faint">{summary.completed} of {summary.total - summary.skipped} tasks</Text>
+            <Text className="text-xs text-ink-faint">{summary.completed} of {summary.total - summary.skipped} check-in{summary.total - summary.skipped === 1 ? '' : 's'}</Text>
             {delta !== null && delta !== 0 ? (
               <Text className={`mt-1 text-xs font-semibold ${delta > 0 ? 'text-success' : 'text-danger'}`}>{delta > 0 ? '+' : ''}{delta} pts vs previous</Text>
             ) : null}
@@ -93,8 +93,8 @@ export function DashboardSummary({ tasks, goals, weekStartsOn, startOfDay }: Das
         </View>
         <View className="mt-4"><ProgressBar percent={summary.percent} /></View>
         <View className="mt-4 flex-row justify-between">
-          <Stat label="Completed" value={summary.completed} className="text-success" />
-          <Stat label="Pending" value={summary.pending} className="text-accent dark:text-accent-dark" />
+          <Stat label="Done" value={summary.completed} className="text-success" />
+          <Stat label="To go" value={summary.pending} className="text-accent dark:text-accent-dark" />
           <Stat label="Missed" value={summary.missed} className="text-danger" />
           <Stat label="Skipped" value={summary.skipped} className="text-skip" />
         </View>
@@ -133,7 +133,7 @@ export function DashboardSummary({ tasks, goals, weekStartsOn, startOfDay }: Das
             <Text className="mt-1 text-3xl font-semibold text-ink dark:text-white">{summary.completedGoals.length}</Text>
           </View>
           <View className="flex-1 items-end">
-            <Text className="text-sm text-ink-muted">Goal tasks done</Text>
+            <Text className="text-sm text-ink-muted">On track</Text>
             <Text className="mt-1 text-3xl font-semibold text-ink dark:text-white">{summary.goalsInRange.length > 0 ? `${summary.goalTaskPercent}%` : '–'}</Text>
           </View>
         </View>
@@ -165,7 +165,7 @@ export function DashboardSummary({ tasks, goals, weekStartsOn, startOfDay }: Das
         ) : (
           <Pressable accessibilityRole="button" onPress={() => router.push('/goals')} className="mt-3">
             <Text className="text-sm text-accent dark:text-accent-dark">
-              {goals.some((goal) => goal.status === 'active') ? 'No goal tasks in this period. View goals ↗' : 'Set a goal to track bigger progress ↗'}
+              {goals.some((goal) => goal.status === 'active') ? 'No check-ins in this period. View goals ↗' : 'Create your first goal ↗'}
             </Text>
           </Pressable>
         )}

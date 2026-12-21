@@ -4,7 +4,8 @@ import { router, useFocusEffect } from 'expo-router';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { EmptyState } from '@/components/EmptyState';
-import { ChevronRight, Landmark, Plus, Repeat, Sparkles, Upload } from '@/components/icons';
+import { ChevronRight, Landmark, Plus, Repeat, Upload } from '@/components/icons';
+import { AiSpark } from '@/components/Brand';
 import { ChangeBadge, ShareBar, SpendChart, TransactionRow } from '@/components/MoneyWidgets';
 import { RangeSelector } from '@/components/RangeSelector';
 import { Button, Card, Chip, Divider, Feedback, Header, IconButton, Section } from '@/components/ui/Controls';
@@ -269,7 +270,7 @@ function InsightsCard({ insights, loading, error, onAnalyze, onRefresh }: {
     return (
       <Card>
         <View className="flex-row items-center gap-3">
-          <View className="h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark"><Sparkles size={18} color={theme.accent} /></View>
+          <View className="h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark"><AiSpark size={18} color={theme.accent} /></View>
           <View className="flex-1">
             <Text className="font-semibold text-ink dark:text-white">AI money review</Text>
             <Text className="text-xs leading-4 text-ink-muted">Patterns, savings ideas and things to watch for this period.</Text>
@@ -283,7 +284,7 @@ function InsightsCard({ insights, loading, error, onAnalyze, onRefresh }: {
   return (
     <Card>
       <View className="flex-row items-center gap-2">
-        <Sparkles size={16} color={theme.accent} />
+        <AiSpark size={16} color={theme.accent} />
         <Text className="flex-1 text-xs font-semibold uppercase tracking-widest text-accent dark:text-accent-dark">AI review</Text>
         <Button size="sm" variant="ghost" title="Refresh" loading={loading} onPress={onRefresh} />
       </View>
@@ -314,7 +315,7 @@ function InsightsCard({ insights, loading, error, onAnalyze, onRefresh }: {
       ) : null}
       {error ? <Text className="mt-3 text-sm text-danger">{error}</Text> : null}
       <View className="mt-4">
-        <Button size="sm" variant="secondary" title="Ask a follow-up" icon={<Sparkles size={14} color={theme.accent} />}
+        <Button size="sm" variant="secondary" title="Ask a follow-up" icon={<AiSpark size={14} color={theme.accent} />}
           onPress={() => router.push({ pathname: '/assistant', params: { prompt: 'Based on my recent spending, what are the top 3 changes I should make to save more each month?' } })} />
       </View>
     </Card>

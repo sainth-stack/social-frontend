@@ -34,7 +34,7 @@ function errorDetail(status: number, payload: unknown): { message: string; code:
     if (first.msg) return { message: field && typeof field === 'string' ? `${field}: ${first.msg}` : first.msg, code: null };
   }
   if (status === 429) return { message: 'Too many requests. Please wait a little and try again.', code: 'rate_limited' };
-  if (status >= 500) return { message: 'The Dayflow service is having trouble. Please try again shortly.', code: null };
+  if (status >= 500) return { message: 'The Dayflow AI service is having trouble. Please try again shortly.', code: null };
   return { message: `Request failed (${status}).`, code: null };
 }
 

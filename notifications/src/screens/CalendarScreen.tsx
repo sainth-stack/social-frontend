@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ProgressBar } from '@/components/GoalCard';
 import { Clock, Plus } from '@/components/icons';
 import { RescheduleSheet } from '@/components/RescheduleSheet';
-import { TaskCard } from '@/components/TaskCard';
+import { confirmRemoveTask, openTask, TaskCard } from '@/components/TaskCard';
 import { Button, Chip, Feedback, Header } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
@@ -32,7 +32,7 @@ function defaultQuickTime(date: string): string {
 
 export function CalendarScreen() {
   const theme = useTheme();
-  const { settings, tasks, categories, goals, setStatus, removeTask, moveTask, saveTask } = usePlanner();
+  const { settings, tasks, categories, goals, setStatus, removeTask, moveTask, createGoal } = usePlanner();
   const today = toDateKey(new Date());
   const [mode, setMode] = useState<ViewMode>('month');
   const [month, setMonth] = useState(new Date());
@@ -66,6 +66,7 @@ export function CalendarScreen() {
   const dayEligible = dayTasks.filter((task) => task.status !== 'skipped').length;
   const dayPercent = completionPercent(dayCompleted, dayEligible);
   const filtersActive = categoryFilter !== null || goalFilter !== null;
+  const hasLooseTasks = useMemo(() => tasks.some((task) => !task.goalId), [tasks]);
 
   const selectDate = (date: string) => {
     setSelectedDate(date);
@@ -79,42 +80,23 @@ export function CalendarScreen() {
     try {
       await action();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Could not update your task.');
+      setActionError(error instanceof Error ? error.message : 'Could not update your goal.');
     }
   };
 
-  const confirmDelete = (task: TaskWithCategory) => {
-    if (task.seriesId) {
-      Alert.alert('Delete repeating task?', `“${task.title}” repeats. What should be removed?`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'This occurrence', onPress: () => void run(() => removeTask(task.id, 'occurrence')) },
-        { text: 'This and future', style: 'destructive', onPress: () => void run(() => removeTask(task.id, 'series')) },
-      ]);
-      return;
-    }
-    Alert.alert('Delete task?', `Remove “${task.title}” from this day?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void run(() => removeTask(task.id)) },
-    ]);
-  };
+  const confirmDelete = (task: TaskWithCategory) => confirmRemoveTask(task, (scope) => void run(() => removeTask(task.id, scope)));
 
   const quickAdd = async () => {
     const title = quickTitle.trim();
     if (!title || adding) return;
     setAdding(true);
     await run(async () => {
-      await saveTask({
+      await createGoal({
         title,
-        scheduledDate: selectedDate,
-        startTime: quickTime,
-        endTime: null,
+        description: null,
         categoryId: categoryFilter,
-        priority: 'medium',
-        repeatType: 'none',
-        repeatDays: [],
-        reminderMinutes: settings.defaultReminderMinutes,
-        reminderEnabled: settings.notificationsEnabled,
-        goalId: goalFilter && goalFilter !== NO_GOAL ? goalFilter : null,
+        reminderMinutes: settings.notificationsEnabled ? settings.defaultReminderMinutes : null,
+        schedule: { startDate: selectedDate, startTime: quickTime, endTime: null, repeatType: 'none', repeatDays: [], untilDate: null },
       });
       setQuickTitle('');
     });
@@ -162,7 +144,7 @@ export function CalendarScreen() {
             {activeGoals.map((goal) => (
               <Chip key={goal.id} label={goal.title} selected={goalFilter === goal.id} onPress={() => setGoalFilter(goalFilter === goal.id ? null : goal.id)} />
             ))}
-            <Chip label="No goal" selected={goalFilter === NO_GOAL} onPress={() => setGoalFilter(goalFilter === NO_GOAL ? null : NO_GOAL)} />
+            {hasLooseTasks ? <Chip label="No goal" selected={goalFilter === NO_GOAL} onPress={() => setGoalFilter(goalFilter === NO_GOAL ? null : NO_GOAL)} /> : null}
           </ScrollView>
         ) : null}
 
@@ -195,18 +177,18 @@ export function CalendarScreen() {
               <Text className="mt-1 text-xs text-ink-muted">
                 {dayTasks.length === 0
                   ? filtersActive ? 'Nothing matches these filters' : 'Nothing planned yet'
-                  : `${dayTasks.length} task${dayTasks.length === 1 ? '' : 's'} · ${dayCompleted} done · ${dayPercent}%`}
+                  : `${dayTasks.length} goal${dayTasks.length === 1 ? '' : 's'} · ${dayCompleted} done · ${dayPercent}%`}
               </Text>
             </View>
-            <Pressable accessibilityRole="button" className="min-h-11 justify-center px-2" onPress={() => router.push({ pathname: '/task/new', params: { date: selectedDate, ...(goalFilter && goalFilter !== NO_GOAL ? { goalId: goalFilter } : {}) } })}>
-              <Text className="text-sm font-medium text-accent dark:text-accent-dark">Full form</Text>
+            <Pressable accessibilityRole="button" className="min-h-11 justify-center px-2" onPress={() => router.push({ pathname: '/task/new', params: { date: selectedDate, mode: 'manual' } })}>
+              <Text className="text-sm font-medium text-accent dark:text-accent-dark">New goal</Text>
             </Pressable>
           </View>
           {dayTasks.length > 0 ? <View className="mt-3"><ProgressBar percent={dayPercent} /></View> : null}
           <View className="mt-3 flex-row items-center gap-2">
             <TextInput
-              accessibilityLabel="Quick add task title"
-              placeholder={selectedDate < today ? 'Log a task for this day' : 'Quick add a task'}
+              accessibilityLabel="Quick add a one-time goal"
+              placeholder={selectedDate < today ? 'Log something for this day' : 'Quick add a one-time goal'}
               placeholderTextColor={theme.muted}
               value={quickTitle}
               onChangeText={setQuickTitle}
@@ -221,7 +203,7 @@ export function CalendarScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Add task"
+              accessibilityLabel="Add goal"
               disabled={!quickTitle.trim() || adding}
               onPress={() => void quickAdd()}
               className={`min-h-11 min-w-11 items-center justify-center rounded-2xl bg-accent ${!quickTitle.trim() || adding ? 'opacity-40' : ''}`}>
@@ -243,9 +225,9 @@ export function CalendarScreen() {
         <View className="mt-4">
           {dayTasks.length === 0 ? (
             <EmptyState
-              title={filtersActive ? 'No matching tasks' : 'Your day is open'}
-              message={filtersActive ? 'Clear the filters to see everything on this day.' : 'Give your priorities a place in your day.'}
-              actionLabel={filtersActive ? 'Clear filters' : 'Add a task'}
+              title={filtersActive ? 'Nothing matches' : 'Your day is open'}
+              message={filtersActive ? 'Clear the filters to see everything on this day.' : 'Create a goal to give this day a purpose.'}
+              actionLabel={filtersActive ? 'Clear filters' : 'Create a goal'}
               onAction={() => {
                 if (filtersActive) {
                   setCategoryFilter(null);
@@ -261,7 +243,7 @@ export function CalendarScreen() {
                 key={task.id}
                 task={task}
                 onToggleComplete={() => void run(() => setStatus(task.id, task.status === 'completed' ? 'pending' : 'completed'))}
-                onEdit={() => router.push(`/task/${task.id}`)}
+                onEdit={() => openTask(task)}
                 onDelete={() => confirmDelete(task)}
                 onSkip={() => void run(() => setStatus(task.id, 'skipped'))}
                 onReschedule={() => setRescheduleTask(task)}
@@ -282,7 +264,7 @@ export function CalendarScreen() {
             selectDate(date);
             setRescheduleTask(null);
           } catch (error) {
-            Alert.alert('Could not reschedule', error instanceof Error ? error.message : 'Try another date.');
+            Alert.alert('Could not move this day', error instanceof Error ? error.message : 'Try another date.');
           }
         }}
       />

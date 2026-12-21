@@ -1,5 +1,5 @@
-import { TaskEditorScreen } from '@/screens/TaskEditorScreen';
+import { CreateScreen } from '@/screens/CreateScreen';
 
 export default function NewTaskRoute() {
-  return <TaskEditorScreen mode="create" />;
+  return <CreateScreen />;
 }

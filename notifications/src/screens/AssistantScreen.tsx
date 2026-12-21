@@ -4,14 +4,17 @@ import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { FadeIn, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ArrowUp, CalendarDays, CircleCheck, Repeat, SquarePen, Target, X } from '@/components/icons';
+import * as Crypto from 'expo-crypto';
+
+import { ArrowUp, CircleCheck, Repeat, SquarePen, Target, X } from '@/components/icons';
+import { AssistantGlyph } from '@/components/Brand';
 import { Button, IconButton } from '@/components/ui/Controls';
 import { keyboardBehavior } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
-import { loadConversation, sendMessage, setActionStatus, type AssistantAction, type AssistantMessage, type AssistantTask } from '@/services/AssistantService';
+import { loadConversation, sendMessage, setActionStatus, type AssistantAction, type AssistantMessage } from '@/services/AssistantService';
 import { palette, tokens, useTheme } from '@/theme/tokens';
-import type { TaskInput } from '@/types';
-import { formatShortDate, formatTimeLabel, toDateKey } from '@/utils/date';
+import { formatShortDate, toDateKey } from '@/utils/date';
+import { describeSchedule, goalsFromPlan } from '@/utils/planPrompt';
 
 const STARTERS = [
   'How did my week go?',
@@ -102,7 +105,7 @@ export function AssistantScreen() {
         <View className="flex-row items-center gap-3 border-b border-line px-5 pb-3 pt-2 dark:border-line-dark">
           <View className="flex-1">
             <Text accessibilityRole="header" className="text-xl font-bold text-ink dark:text-white">Assistant</Text>
-            <Text className="text-xs text-ink-muted">Knows your tasks, goals, reviews and money</Text>
+            <Text className="text-xs text-ink-muted">Knows your goals, check-ins and money</Text>
           </View>
           {messages.length > 0 ? <IconButton label="New chat" onPress={newChat}><SquarePen size={18} color={theme.text} /></IconButton> : null}
           <IconButton label="Close" onPress={() => router.back()}><X size={20} color={theme.text} /></IconButton>
@@ -163,11 +166,15 @@ export function AssistantScreen() {
 }
 
 function Welcome({ onPick }: { onPick: (text: string) => void }) {
+  const theme = useTheme();
   return (
     <View className="flex-1 justify-end pb-2">
+      <View className="mb-4 h-14 w-14 items-center justify-center rounded-2xl bg-ink dark:bg-[#F2F3F7]">
+        <AssistantGlyph size={28} color={theme.dark ? '#16171A' : '#FFFFFF'} sparkle={theme.dark ? '#3D5AFE' : '#A6B4FF'} />
+      </View>
       <Text className="text-2xl font-bold tracking-tight text-ink dark:text-white">Hi! What can I help with?</Text>
       <Text className="mt-2 text-sm leading-5 text-ink-muted">
-        I can review your progress, suggest what to do next, plan goals and explain your spending. Tasks and goals are only added after you confirm.
+        I can review your progress, suggest what to do next, plan goals and explain your spending. Goals are only added after you confirm.
       </Text>
       <View className="mt-5 gap-2">
         {STARTERS.map((text) => (
@@ -245,24 +252,13 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-function describeRepeat(task: AssistantTask): string | null {
-  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  switch (task.repeatType) {
-    case 'daily': return 'Every day';
-    case 'weekdays': return 'Weekdays';
-    case 'weekends': return 'Weekends';
-    case 'weekly':
-    case 'custom': return task.repeatDays.length ? `Every ${task.repeatDays.map((day) => names[day] ?? '').join(', ')}` : 'Weekly';
-    default: return null;
-  }
-}
-
 function ActionCard({ messageId, action, onChange }: { messageId: string; action: AssistantAction; onChange: (status: AssistantAction['status']) => void }) {
   const theme = useTheme();
-  const { categories, settings, saveTask, savePlan } = usePlanner();
+  const { categories, settings, createGoal } = usePlanner();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const goal = action.type === 'create_goal' ? action.goal : null;
+  const planned = goalsFromPlan(action.goal, action.tasks);
+  const [goalIds] = useState(() => planned.map(() => Crypto.randomUUID()));
 
   const categoryId = (name: string | null) => {
     if (!name) return null;
@@ -275,26 +271,11 @@ function ActionCard({ messageId, action, onChange }: { messageId: string; action
     setError(null);
     try {
       const reminderMinutes = settings.notificationsEnabled ? settings.defaultReminderMinutes : null;
-      if (goal) {
-        const goalCategory = categoryId(goal.category);
-        await savePlan({
-          goal: { title: goal.title, description: goal.description, categoryId: goalCategory, targetDate: goal.targetDate },
-          tasks: action.tasks.map((task) => ({
-            title: task.title, description: task.description, date: task.date, startTime: task.startTime, endTime: task.endTime,
-            priority: task.priority, repeatType: task.repeatType, repeatDays: task.repeatDays, untilDate: task.untilDate,
-            categoryId: goalCategory ?? categoryId(task.category),
-          })),
-          reminderMinutes,
-        });
-      } else {
-        for (const task of action.tasks) {
-          const input: TaskInput = {
-            title: task.title, description: task.description, scheduledDate: task.date, startTime: task.startTime, endTime: task.endTime,
-            categoryId: categoryId(task.category), priority: task.priority, repeatType: task.repeatType, repeatDays: task.repeatDays,
-            untilDate: task.untilDate, reminderMinutes: settings.defaultReminderMinutes, reminderEnabled: settings.notificationsEnabled,
-          };
-          await saveTask(input);
-        }
+      for (const [index, goal] of planned.entries()) {
+        await createGoal(
+          { title: goal.title, description: goal.description, categoryId: categoryId(goal.category), schedule: goal.schedule, reminderMinutes },
+          goalIds[index],
+        );
       }
       onChange('applied');
       void setActionStatus(messageId, action.id, 'applied').catch(() => undefined);
@@ -310,41 +291,37 @@ function ActionCard({ messageId, action, onChange }: { messageId: string; action
     void setActionStatus(messageId, action.id, 'dismissed').catch(() => undefined);
   };
 
-  const title = goal ? goal.title : action.tasks.length === 1 ? 'Add this task' : `Add ${action.tasks.length} tasks`;
+  const several = planned.length > 1;
   return (
     <View className={`self-stretch rounded-3xl border bg-card p-4 dark:bg-card-dark ${action.status === 'proposed' ? 'border-accent/40' : 'border-line dark:border-line-dark'}`}>
       <View className="flex-row items-center gap-2">
-        {goal ? <Target size={16} color={theme.accent} /> : <CalendarDays size={16} color={theme.accent} />}
-        <Text className="text-xs font-semibold uppercase tracking-wide text-accent dark:text-accent-dark">{goal ? 'New goal' : 'New task'}</Text>
+        <Target size={16} color={theme.accent} />
+        <Text className="text-xs font-semibold uppercase tracking-wide text-accent dark:text-accent-dark">{several ? `${planned.length} new goals` : 'New goal'}</Text>
       </View>
-      <Text className="mt-1.5 text-base font-semibold text-ink dark:text-white">{title}</Text>
-      {goal?.targetDate ? <Text className="text-xs text-ink-muted">Target {formatShortDate(goal.targetDate)}</Text> : null}
-      <View className="mt-3 gap-2">
-        {action.tasks.map((task, index) => {
-          const repeat = describeRepeat(task);
-          return (
-            <View key={`${task.title}-${index}`} className="rounded-2xl bg-canvas px-3 py-2.5 dark:bg-canvas-dark">
-              <Text className="text-sm font-medium text-ink dark:text-white">{task.title}</Text>
-              <View className="mt-0.5 flex-row items-center gap-1.5">
-                {repeat ? <Repeat size={12} color={theme.muted} /> : null}
-                <Text className="text-xs text-ink-muted">
-                  {repeat ? `${repeat} · from ${formatShortDate(task.date)}` : formatShortDate(task.date)} · {formatTimeLabel(task.startTime)}{task.endTime ? `–${formatTimeLabel(task.endTime)}` : ''}
-                </Text>
-              </View>
+      <View className="mt-2 gap-2">
+        {planned.map((goal, index) => (
+          <View key={`${goal.title}-${index}`} className="rounded-2xl bg-canvas px-3 py-2.5 dark:bg-canvas-dark">
+            <Text className="text-[15px] font-semibold text-ink dark:text-white">{goal.title}</Text>
+            <View className="mt-0.5 flex-row items-center gap-1.5">
+              {goal.schedule.repeatType !== 'none' ? <Repeat size={12} color={theme.muted} /> : null}
+              <Text className="flex-1 text-xs text-ink-muted">
+                {describeSchedule(goal.schedule)}
+                {goal.schedule.repeatType !== 'none' ? ` · ${formatShortDate(goal.schedule.startDate)} – ${goal.schedule.untilDate ? formatShortDate(goal.schedule.untilDate) : 'no end'}` : ''}
+              </Text>
             </View>
-          );
-        })}
+          </View>
+        ))}
       </View>
       {error ? <Text className="mt-2 text-sm text-danger">{error}</Text> : null}
       {action.status === 'proposed' ? (
         <View className="mt-4 flex-row gap-2">
           <View className="flex-1"><Button size="sm" variant="secondary" title="Dismiss" onPress={dismiss} disabled={busy} /></View>
-          <View className="flex-1"><Button size="sm" title={goal ? 'Create goal' : 'Add to plan'} onPress={() => void confirm()} loading={busy} /></View>
+          <View className="flex-1"><Button size="sm" title={several ? 'Create goals' : 'Create goal'} onPress={() => void confirm()} loading={busy} disabled={planned.length === 0} /></View>
         </View>
       ) : (
         <View className="mt-3 flex-row items-center gap-1.5">
           {action.status === 'applied' ? <CircleCheck size={16} color={palette.success} /> : null}
-          <Text className={`text-sm font-medium ${action.status === 'applied' ? 'text-success' : 'text-ink-faint'}`}>{action.status === 'applied' ? 'Added to your plan' : 'Dismissed'}</Text>
+          <Text className={`text-sm font-medium ${action.status === 'applied' ? 'text-success' : 'text-ink-faint'}`}>{action.status === 'applied' ? 'Added to your goals' : 'Dismissed'}</Text>
         </View>
       )}
     </View>

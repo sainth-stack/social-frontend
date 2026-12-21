@@ -35,26 +35,22 @@ export function isUsageStatsNativeAvailable(): boolean {
 
 export async function getUsageAccessStatus(): Promise<UsageAccessStatus> {
   const native = loadNativeModule();
-  if (!native || Platform.OS !== 'android') {
-    return {
-      supported: false,
-      granted: false,
-      sdkInt: 0,
-      platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'web' ? 'web' : 'unknown',
-    };
+  const platform = Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : Platform.OS === 'web' ? 'web' : 'unknown';
+  if (!native || (platform !== 'android' && platform !== 'ios')) {
+    return { supported: false, granted: false, sdkInt: 0, platform };
   }
 
   try {
     return await native.getUsageAccessStatus();
   } catch {
-    return { supported: false, granted: false, sdkInt: 0, platform: 'android' };
+    return { supported: false, granted: false, sdkInt: 0, platform };
   }
 }
 
 export async function openUsageAccessSettings(): Promise<void> {
   const native = loadNativeModule();
   if (!native) {
-    throw new Error('Usage access settings require a development or release Android build.');
+    throw new Error('Screen time access requires a development or release build of the app.');
   }
   await native.openUsageAccessSettings();
 }
@@ -62,7 +58,7 @@ export async function openUsageAccessSettings(): Promise<void> {
 export async function openBatteryOptimizationSettings(): Promise<void> {
   const native = loadNativeModule();
   if (!native) {
-    throw new Error('Battery settings require a development or release Android build.');
+    throw new Error('Battery settings require a development or release build of the app.');
   }
   await native.openBatteryOptimizationSettings();
 }

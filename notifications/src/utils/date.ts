@@ -30,6 +30,16 @@ export function addDays(dateKey: string, amount: number): string {
   return toDateKey(date);
 }
 
+/** Default slot for something new: the next half hour today, or 09:00 tomorrow once it is late. */
+export function nextStartSlot(initialDate?: string, now = new Date()): { date: string; time: string } {
+  const today = toDateKey(now);
+  if (initialDate && initialDate !== today) return { date: initialDate, time: '09:00' };
+  const next = new Date(now);
+  next.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0);
+  if (toDateKey(next) !== today || next.getHours() >= 23) return { date: addDays(today, 1), time: '09:00' };
+  return { date: today, time: toTimeKey(next) };
+}
+
 export function startOfMonth(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }

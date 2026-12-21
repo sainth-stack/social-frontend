@@ -103,7 +103,7 @@ export function CalendarView({ month, selectedDate, weekStartsOn, byDate, onSele
             <Pressable
               key={date}
               accessibilityRole="button"
-              accessibilityLabel={`${date}, ${summary.total} tasks, ${summary.completed} completed`}
+              accessibilityLabel={`${date}, ${summary.total} check-in${summary.total === 1 ? '' : 's'}, ${summary.completed} done`}
               accessibilityState={{ selected }}
               onPress={() => onSelectDate(date)}
               className="h-14 w-[14.28%] items-center justify-center">
@@ -164,7 +164,7 @@ export function WeekStrip({ anchor, selectedDate, weekStartsOn, byDate, onSelect
             <Pressable
               key={date}
               accessibilityRole="button"
-              accessibilityLabel={`${date}, ${summary.total} tasks`}
+              accessibilityLabel={`${date}, ${summary.total} check-in${summary.total === 1 ? '' : 's'}`}
               accessibilityState={{ selected }}
               onPress={() => onSelectDate(date)}
               className={`flex-1 items-center rounded-2xl py-2 ${selected ? 'bg-accent' : date === today ? 'bg-accent-soft dark:bg-[#23283A]' : ''}`}>

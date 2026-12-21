@@ -8,7 +8,7 @@ export function AddTaskButton({ date }: { date?: string }) {
   return (
     <Animated.View entering={FadeInUp.duration(280)} className="absolute right-5" style={{ bottom: 88 }}>
       <Pressable
-        accessibilityLabel="Add task"
+        accessibilityLabel="New goal"
         onPress={() => router.push({ pathname: '/task/new', params: date ? { date } : {} })}
         className="h-14 w-14 items-center justify-center rounded-full bg-accent"
         style={({ pressed }) => ({

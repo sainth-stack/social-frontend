@@ -118,7 +118,7 @@ async function reconcileNotifications(): Promise<void> {
     const identifier = kept.has(item.key)
       ? existing.find((request) => request.content.data?.scheduleKey === item.key)!.identifier
       : await Notifications.scheduleNotificationAsync({
-        content: { title: item.kind === 'before' ? 'Coming up next' : 'Time for your task', body: `${item.task.title} · ${item.task.startTime}`, sound: 'default', data: { taskId: item.task.id, date: item.task.scheduledDate, scheduleKey: item.key } },
+        content: { title: item.kind === 'before' ? 'Coming up next' : 'Time for your goal', body: `${item.task.title} · ${item.task.startTime}`, sound: 'default', data: { taskId: item.task.id, date: item.task.scheduledDate, scheduleKey: item.key } },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: item.date, channelId: NOTIFICATION_CHANNEL_ID },
       });
     const taskRecords = records.get(item.task.id) ?? [];
@@ -132,7 +132,7 @@ export async function sendTestNotification(): Promise<void> {
   if (Platform.OS === 'web') throw new Error('Local reminders are available in the Android and iOS app.');
   await ensureAndroidChannel();
   if (await getNotificationPermission() !== 'granted') throw new Error('Enable notification permission first.');
-  await Notifications.scheduleNotificationAsync({ content: { title: 'Your reminders are ready', body: 'Dayflow will help you make time for what matters.', sound: 'default' }, trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, channelId: NOTIFICATION_CHANNEL_ID } });
+  await Notifications.scheduleNotificationAsync({ content: { title: 'Your reminders are ready', body: 'Dayflow AI will help you make time for what matters.', sound: 'default' }, trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, channelId: NOTIFICATION_CHANNEL_ID } });
 }
 
 export const NotificationManager = {

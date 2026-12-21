@@ -13,6 +13,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  s.ios.frameworks = 'DeviceActivity', 'FamilyControls', 'ManagedSettings'
 
   # Swift/Objective-C compatibility
   s.pod_target_xcconfig = {

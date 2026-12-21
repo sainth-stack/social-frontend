@@ -1,5 +1,5 @@
-import { AiPlanScreen } from '@/screens/AiPlanScreen';
+import { CreateScreen } from '@/screens/CreateScreen';
 
 export default function AiPlanRoute() {
-  return <AiPlanScreen />;
+  return <CreateScreen />;
 }

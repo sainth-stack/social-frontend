@@ -1,11 +1,12 @@
 import * as Crypto from 'expo-crypto';
+import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getDatabase } from '@/database/client';
 import { RECURRENCE_LOOKAHEAD_DAYS } from '@/constants/planner';
-import type { Goal, GoalInput, GoalProgress, GoalStatus, GoalWithProgress, RepeatType, TaskPriority } from '@/types';
+import type { Goal, GoalPlanInput, GoalProgress, GoalSchedule, GoalStatus, GoalWithProgress, RepeatType } from '@/types';
 import { addDays, nowIso, toDateKey } from '@/utils/date';
 import { mapGoal, type GoalRow } from '@/utils/mappers';
-import { enumerateOccurrenceDates, serializeRepeatDays } from '@/utils/recurrence';
+import { enumerateOccurrenceDates, parseRepeatDays, serializeRepeatDays } from '@/utils/recurrence';
 
 const GOAL_SELECT = `
   SELECT goals.*, categories.name AS category_name, categories.color AS category_color
@@ -14,6 +15,12 @@ const GOAL_SELECT = `
 `;
 
 type GoalJoinRow = GoalRow & { category_name: string | null; category_color: string | null };
+
+interface ScheduleInfo {
+  schedule: GoalSchedule | null;
+  scheduleCount: number;
+  reminderMinutes: number | null;
+}
 
 export function emptyProgress(): GoalProgress {
   return { total: 0, completed: 0, skipped: 0, missed: 0, pending: 0, percent: 0 };
@@ -43,66 +50,94 @@ async function progressByGoal(): Promise<Map<string, GoalProgress>> {
   return new Map([...counts].map(([goalId, entry]) => [goalId, progressFromCounts(entry)]));
 }
 
-function withProgress(row: GoalJoinRow, progress: Map<string, GoalProgress>): GoalWithProgress {
+interface ScheduleRow {
+  goal_id: string;
+  start_date: string;
+  start_time: string;
+  end_time: string | null;
+  repeat_type: string;
+  repeat_days: string | null;
+  until_date: string | null;
+  reminder_minutes: number | null;
+  reminder_enabled: number;
+  created_at: string;
+}
+
+/** A goal's current schedule: its running repeat, else its next one-time check-in, else the latest one it had. */
+async function schedulesByGoal(): Promise<Map<string, ScheduleInfo>> {
+  const db = await getDatabase();
+  const today = toDateKey(new Date());
+  const series = await db.getAllAsync<ScheduleRow>(
+    `SELECT goal_id, start_date, start_time, end_time, repeat_type, repeat_days, until_date, reminder_minutes, reminder_enabled, created_at
+     FROM task_series WHERE goal_id IS NOT NULL ORDER BY created_at ASC`,
+  );
+  const once = await db.getAllAsync<ScheduleRow & { status: string }>(
+    `SELECT goal_id, scheduled_date AS start_date, start_time, end_time, 'none' AS repeat_type, NULL AS repeat_days, NULL AS until_date,
+       reminder_minutes, reminder_enabled, created_at, status
+     FROM tasks WHERE goal_id IS NOT NULL AND series_id IS NULL ORDER BY scheduled_date ASC, start_time ASC`,
+  );
+  const grouped = new Map<string, { active: ScheduleRow[]; ended: ScheduleRow[] }>();
+  const bucket = (goalId: string) => {
+    const entry = grouped.get(goalId) ?? { active: [], ended: [] };
+    grouped.set(goalId, entry);
+    return entry;
+  };
+  for (const row of series) {
+    const running = row.until_date === null || row.until_date >= today && row.until_date >= row.start_date;
+    bucket(row.goal_id)[running ? 'active' : 'ended'].push(row);
+  }
+  for (const row of once) {
+    bucket(row.goal_id)[row.start_date >= today && row.status === 'pending' ? 'active' : 'ended'].push(row);
+  }
+  const result = new Map<string, ScheduleInfo>();
+  for (const [goalId, { active, ended }] of grouped) {
+    const row = active.at(-1) ?? ended.at(-1);
+    result.set(goalId, {
+      scheduleCount: active.length,
+      reminderMinutes: row && row.reminder_enabled === 1 ? row.reminder_minutes : null,
+      schedule: row
+        ? {
+            startDate: row.start_date,
+            startTime: row.start_time,
+            endTime: row.end_time,
+            repeatType: row.repeat_type as RepeatType,
+            repeatDays: parseRepeatDays(row.repeat_days),
+            untilDate: row.until_date,
+          }
+        : null,
+    });
+  }
+  return result;
+}
+
+function withDetails(row: GoalJoinRow, progress: Map<string, GoalProgress>, schedules: Map<string, ScheduleInfo>): GoalWithProgress {
+  const info = schedules.get(row.id);
   return {
     ...mapGoal(row),
     categoryName: row.category_name,
     categoryColor: row.category_color,
     progress: progress.get(row.id) ?? emptyProgress(),
+    schedule: info?.schedule ?? null,
+    scheduleCount: info?.scheduleCount ?? 0,
+    reminderMinutes: info?.reminderMinutes ?? null,
   };
 }
 
 export async function listGoals(): Promise<GoalWithProgress[]> {
   const db = await getDatabase();
-  const [rows, progress] = await Promise.all([
+  const [rows, progress, schedules] = await Promise.all([
     db.getAllAsync<GoalJoinRow>(`${GOAL_SELECT} ORDER BY CASE goals.status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END, goals.created_at DESC`),
     progressByGoal(),
+    schedulesByGoal(),
   ]);
-  return rows.map((row) => withProgress(row, progress));
+  return rows.map((row) => withDetails(row, progress, schedules));
 }
 
 export async function getGoal(id: string): Promise<GoalWithProgress | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<GoalJoinRow>(`${GOAL_SELECT} WHERE goals.id = ?`, id);
   if (!row) return null;
-  return withProgress(row, await progressByGoal());
-}
-
-export async function createGoal(input: GoalInput): Promise<Goal> {
-  const title = input.title.trim();
-  if (!title) throw new Error('Goal title is required.');
-  const db = await getDatabase();
-  const id = Crypto.randomUUID();
-  const timestamp = nowIso();
-  await db.runAsync(
-    `INSERT INTO goals (id, title, description, category_id, target_date, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-    id,
-    title,
-    input.description?.trim() || null,
-    input.categoryId,
-    input.targetDate,
-    timestamp,
-    timestamp,
-  );
-  const row = await db.getFirstAsync<GoalRow>('SELECT * FROM goals WHERE id = ?', id);
-  if (!row) throw new Error('Failed to create goal.');
-  return mapGoal(row);
-}
-
-export async function updateGoal(id: string, input: GoalInput): Promise<void> {
-  const title = input.title.trim();
-  if (!title) throw new Error('Goal title is required.');
-  const db = await getDatabase();
-  await db.runAsync(
-    'UPDATE goals SET title = ?, description = ?, category_id = ?, target_date = ?, updated_at = ? WHERE id = ?',
-    title,
-    input.description?.trim() || null,
-    input.categoryId,
-    input.targetDate,
-    nowIso(),
-    id,
-  );
+  return withDetails(row, await progressByGoal(), await schedulesByGoal());
 }
 
 export async function setGoalStatus(id: string, status: GoalStatus): Promise<void> {
@@ -117,7 +152,7 @@ export async function setGoalStatus(id: string, status: GoalStatus): Promise<voi
   );
 }
 
-/** Deletes a goal. Its unfinished tasks are either removed too or kept as ordinary tasks. */
+/** Deletes a goal. Its upcoming check-ins are either removed too or kept on the calendar without a goal. */
 export async function deleteGoal(id: string, removeOpenTasks: boolean): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
@@ -142,64 +177,106 @@ export async function deleteGoal(id: string, removeOpenTasks: boolean): Promise<
   });
 }
 
-export interface PlanTaskDraft {
-  title: string;
-  description: string | null;
-  date: string;
-  startTime: string;
-  endTime: string | null;
-  priority: TaskPriority;
-  repeatType: RepeatType;
-  repeatDays: number[];
-  untilDate: string | null;
-  categoryId: number | null;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isDateKey(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && toDateKey(new Date(`${value}T12:00:00`)) === value;
 }
 
-export interface PlanDraft {
-  draftId?: string;
-  goal: GoalInput;
-  tasks: PlanTaskDraft[];
-  reminderMinutes: number | null;
+function validatePlan(input: GoalPlanInput): void {
+  const { schedule } = input;
+  if (!input.title.trim()) throw new Error('Give your goal a short title.');
+  if (!isDateKey(schedule.startDate)) throw new Error('Choose a valid start date.');
+  if (!TIME_PATTERN.test(schedule.startTime)) throw new Error('Choose a valid time.');
+  if (schedule.endTime && (!TIME_PATTERN.test(schedule.endTime) || schedule.endTime <= schedule.startTime)) throw new Error('The end time must be later than the start time.');
+  if (schedule.repeatDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) throw new Error('Choose valid repeat days.');
+  if (schedule.repeatType === 'custom' && schedule.repeatDays.length === 0) throw new Error('Choose at least one day to repeat on.');
+  if (schedule.untilDate && (!isDateKey(schedule.untilDate) || schedule.untilDate < schedule.startDate)) throw new Error('The end date must be on or after the start date.');
 }
 
-/** Saves an AI plan the user reviewed: one goal plus its tasks (repeating ones become series). */
-export async function savePlan(plan: PlanDraft): Promise<Goal> {
-  if (!plan.goal.title.trim() || plan.tasks.length === 0) throw new Error('A plan needs a goal and at least one task.');
-  const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && toDateKey(new Date(`${value}T12:00:00`)) === value;
-  for (const task of plan.tasks) {
-    if (!task.title.trim() || !validDate(task.date)) throw new Error('Every task needs a title and valid date.');
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(task.startTime) || task.endTime && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(task.endTime) || task.endTime <= task.startTime)) throw new Error('Task end times must be later than start times.');
-    if (task.repeatType === 'custom' && task.repeatDays.length === 0 || task.repeatDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) throw new Error('Choose valid repeat weekdays.');
-    if (task.untilDate && (!validDate(task.untilDate) || task.untilDate < task.date)) throw new Error('Repeat end dates must not precede the task date.');
+function targetDateOf(schedule: GoalSchedule): string | null {
+  return schedule.repeatType === 'none' ? schedule.startDate : schedule.untilDate;
+}
+
+function sameSchedule(a: GoalSchedule, b: GoalSchedule): boolean {
+  return a.startDate === b.startDate && a.startTime === b.startTime && (a.endTime ?? null) === (b.endTime ?? null) && a.repeatType === b.repeatType
+    && serializeRepeatDays(a.repeatDays) === serializeRepeatDays(b.repeatDays) && (a.untilDate ?? null) === (b.untilDate ?? null);
+}
+
+/** Writes the goal's schedule and its check-ins up to the lookahead horizon, leaving out `skipDates`. */
+async function insertSchedule(db: SQLiteDatabase, goalId: string, input: GoalPlanInput, timestamp: string, skipDates: Set<string> = new Set()): Promise<void> {
+  const { schedule } = input;
+  const title = input.title.trim();
+  const description = input.description?.trim() || null;
+  const repeatDays = serializeRepeatDays(schedule.repeatType === 'weekly' || schedule.repeatType === 'custom' ? schedule.repeatDays : []);
+  const reminderEnabled = input.reminderMinutes !== null ? 1 : 0;
+  const seriesId = schedule.repeatType === 'none' ? null : Crypto.randomUUID();
+  if (seriesId) {
+    await db.runAsync(`INSERT INTO task_series (id, title, description, start_time, end_time, category_id, priority, repeat_type, repeat_days,
+      reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id)
+      VALUES (?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, seriesId, title, description, schedule.startTime, schedule.endTime, input.categoryId,
+      schedule.repeatType, repeatDays, input.reminderMinutes, reminderEnabled, schedule.startDate, schedule.untilDate, timestamp, timestamp, goalId, seriesId);
+    for (const date of skipDates) {
+      await db.runAsync('INSERT OR IGNORE INTO series_exceptions (series_id, scheduled_date, created_at) VALUES (?, ?, ?)', seriesId, date, timestamp);
+    }
   }
+  const horizon = addDays(toDateKey(new Date()), RECURRENCE_LOOKAHEAD_DAYS);
+  const last = schedule.untilDate && schedule.untilDate < horizon ? schedule.untilDate : horizon;
+  const dates = seriesId ? enumerateOccurrenceDates(schedule.startDate, last, schedule.repeatType, schedule.repeatDays) : [schedule.startDate];
+  if (dates.length === 0) throw new Error('This schedule has no days to check in. Pick another start date or repeat.');
+  for (const date of dates) {
+    if (skipDates.has(date)) continue;
+    await db.runAsync(`INSERT INTO tasks (title, description, scheduled_date, start_time, end_time, category_id, priority, status, repeat_type, repeat_days,
+      reminder_minutes, reminder_enabled, series_id, created_at, updated_at, goal_id, remote_id)
+      VALUES (?, ?, ?, ?, ?, ?, 'medium', 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, title, description, date, schedule.startTime, schedule.endTime, input.categoryId,
+      schedule.repeatType, repeatDays, input.reminderMinutes, reminderEnabled, seriesId, timestamp, timestamp, goalId, seriesId ? `${seriesId}_${date}` : Crypto.randomUUID());
+  }
+}
+
+/** Creates a goal with its schedule. Passing the same `id` twice is a no-op, so a retried save never duplicates. */
+export async function createGoalPlan(input: GoalPlanInput, id: string = Crypto.randomUUID()): Promise<Goal> {
+  validatePlan(input);
   const db = await getDatabase();
-  const id = plan.draftId ?? Crypto.randomUUID();
   const timestamp = nowIso();
   await db.withTransactionAsync(async () => {
     if (await db.getFirstAsync('SELECT id FROM goals WHERE id = ?', id)) return;
     await db.runAsync(`INSERT INTO goals (id, title, description, category_id, target_date, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`, id, plan.goal.title.trim(), plan.goal.description?.trim() || null, plan.goal.categoryId, plan.goal.targetDate, timestamp, timestamp);
-    for (const task of plan.tasks) {
-      const seriesId = task.repeatType === 'none' ? null : Crypto.randomUUID();
-      const categoryId = task.categoryId ?? plan.goal.categoryId;
-      const repeatDays = serializeRepeatDays(task.repeatDays);
-      if (seriesId) {
-        await db.runAsync(`INSERT INTO task_series (id, title, description, start_time, end_time, category_id, priority, repeat_type, repeat_days,
-          reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, seriesId, task.title.trim(), task.description, task.startTime, task.endTime, categoryId, task.priority, task.repeatType, repeatDays, plan.reminderMinutes, plan.reminderMinutes !== null ? 1 : 0, task.date, task.untilDate, timestamp, timestamp, id, seriesId);
-      }
-      const horizon = addDays(toDateKey(new Date()), RECURRENCE_LOOKAHEAD_DAYS);
-      const last = task.untilDate && task.untilDate < horizon ? task.untilDate : horizon;
-      const dates = seriesId ? enumerateOccurrenceDates(task.date, last, task.repeatType, task.repeatDays) : [task.date];
-      if (dates.length === 0) throw new Error('A repeating task has no occurrences in the scheduling window. Choose an earlier start date.');
-      for (const date of dates) {
-        await db.runAsync(`INSERT INTO tasks (title, description, scheduled_date, start_time, end_time, category_id, priority, status, repeat_type, repeat_days,
-          reminder_minutes, reminder_enabled, series_id, created_at, updated_at, goal_id, remote_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, task.title.trim(), task.description, date, task.startTime, task.endTime, categoryId, task.priority, task.repeatType, repeatDays, plan.reminderMinutes, plan.reminderMinutes !== null ? 1 : 0, seriesId, timestamp, timestamp, id, seriesId ? `${seriesId}_${date}` : Crypto.randomUUID());
-      }
-    }
+      VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`, id, input.title.trim(), input.description?.trim() || null, input.categoryId, targetDateOf(input.schedule), timestamp, timestamp);
+    await insertSchedule(db, id, input, timestamp);
   });
   const row = await db.getFirstAsync<GoalRow>('SELECT * FROM goals WHERE id = ?', id);
-  if (!row) throw new Error('Could not save the plan. Please try again.');
+  if (!row) throw new Error('Could not save the goal. Please try again.');
   return mapGoal(row);
+}
+
+/**
+ * Updates a goal. A changed schedule replaces upcoming check-ins from today on; finished ones stay as history.
+ * Goals that still run several schedules (made before goals had one) only get their details updated.
+ */
+export async function updateGoalPlan(id: string, input: GoalPlanInput): Promise<void> {
+  const current = await getGoal(id);
+  if (!current) throw new Error('This goal no longer exists.');
+  const single = current.scheduleCount <= 1;
+  const today = toDateKey(new Date());
+  const changed = single && (!current.schedule || !sameSchedule(current.schedule, input.schedule) || current.reminderMinutes !== input.reminderMinutes);
+  if (changed) validatePlan(input);
+  else if (!input.title.trim()) throw new Error('Give your goal a short title.');
+  const title = input.title.trim();
+  const db = await getDatabase();
+  const timestamp = nowIso();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE goals SET title = ?, description = ?, category_id = ?, target_date = ?, updated_at = ? WHERE id = ?',
+      title, input.description?.trim() || null, input.categoryId, single ? targetDateOf(input.schedule) : current.targetDate, timestamp, id);
+    if (single) {
+      await db.runAsync('UPDATE task_series SET title = ?, description = ?, category_id = ?, updated_at = ? WHERE goal_id = ?', title, input.description?.trim() || null, input.categoryId, timestamp, id);
+      await db.runAsync('UPDATE tasks SET title = ?, description = ?, category_id = ?, updated_at = ? WHERE goal_id = ?', title, input.description?.trim() || null, input.categoryId, timestamp, id);
+    }
+    if (!changed) return;
+    const startDate = input.schedule.startDate < today ? today : input.schedule.startDate;
+    await db.runAsync(`DELETE FROM task_notifications WHERE task_id IN (SELECT id FROM tasks WHERE goal_id = ? AND status = 'pending' AND scheduled_date >= ?)`, id, today);
+    await db.runAsync(`DELETE FROM tasks WHERE goal_id = ? AND status = 'pending' AND scheduled_date >= ?`, id, today);
+    await db.runAsync('UPDATE task_series SET until_date = ?, updated_at = ? WHERE goal_id = ? AND (until_date IS NULL OR until_date >= ?)', addDays(today, -1), timestamp, id, today);
+    const kept = await db.getAllAsync<{ scheduled_date: string }>('SELECT DISTINCT scheduled_date FROM tasks WHERE goal_id = ? AND scheduled_date >= ?', id, startDate);
+    await insertSchedule(db, id, { ...input, schedule: { ...input.schedule, startDate } }, timestamp, new Set(kept.map((row) => row.scheduled_date)));
+  });
 }

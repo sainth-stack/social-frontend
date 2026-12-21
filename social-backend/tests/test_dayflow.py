@@ -390,3 +390,88 @@ def test_ai_plan_rate_limited_per_user(client, alice, bob, monkeypatch):
 def test_ai_plan_input_limits(client, alice):
     assert client.post(f"{API}/dayflow/ai/plan", json=_plan_payload(prompt="x" * 2001), headers=alice["headers"]).status_code == 422
     assert client.post(f"{API}/dayflow/ai/plan", json=_plan_payload(horizon_days=120), headers=alice["headers"]).status_code == 422
+
+
+def _plans_payload(start: date, **overrides) -> dict:
+    return {"prompt": "Run a 10K and learn Spanish", "start_date": start.isoformat(), "horizon_days": 30, "categories": ["Health", "Learning"],
+            "day_start": "06:00", "day_end": "22:00", "busy_slots": [{"date": (start + timedelta(days=1)).isoformat(), "start_time": "07:00", "end_time": "08:00"}], **overrides}
+
+
+def test_ai_plans_builds_several_goals_without_overlaps(client, alice, monkeypatch):
+    import app.dayflow.ai as ai
+
+    start = date.today() + timedelta(days=2)
+    day = lambda offset: (start + timedelta(days=offset)).isoformat()
+    reply = {
+        "summary": "Two goals.",
+        "goals": [
+            {"goal": {"title": "Run a 10K", "category": "health"}, "tasks": [
+                {"title": "Easy run", "date": day(0), "start_time": "07:00", "end_time": "07:45", "repeat_type": "weekly", "repeat_days": []},
+                {"title": "Clashes with busy slot", "date": day(1), "start_time": "07:30"},
+            ]},
+            {"goal": {"title": "Learn Spanish", "category": "Learning"}, "tasks": [
+                {"title": "Clashes with easy run", "date": day(7), "start_time": "07:15"},
+                {"title": "Lesson", "date": day(0), "start_time": "19:00", "end_time": "19:30", "repeat_type": "daily", "until_date": day(5)},
+            ]},
+            {"goal": {"title": "Stretch"}, "tasks": [{"title": "Stretch", "date": day(1), "start_time": "07:30"}]},
+            {"goal": {"title": "Impossible"}, "tasks": [{"title": "Longer than the day", "date": day(3), "start_time": "05:00", "end_time": "23:00"}]},
+            {"goal": {"title": "run a 10k"}, "tasks": [{"title": "Duplicate goal", "date": day(2), "start_time": "12:00"}]},
+            {"goal": {"title": "Empty"}, "tasks": []},
+        ],
+    }
+    fake = _FakeLLM([json.dumps(reply)])
+    monkeypatch.setattr(ai, "_llm_client", lambda: fake)
+    res = client.post(f"{API}/dayflow/ai/plans", json=_plans_payload(start, plan_days=14), headers=alice["headers"])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [plan["goal"]["title"] for plan in body["goals"]] == ["Run a 10K", "Learn Spanish", "Stretch"]
+    assert body["goals"][0]["goal"]["category"] == "Health"
+    [run] = body["goals"][0]["tasks"]
+    assert run["title"] == "Easy run" and run["repeat_days"] == [(start.weekday() + 1) % 7]
+    [moved] = body["goals"][1]["tasks"]
+    assert moved["title"] == "Clashes with easy run" and moved["start_time"] == "07:45"
+    [stretch] = body["goals"][2]["tasks"]
+    assert stretch["start_time"] == "08:00"
+    assert len(body["warnings"]) == 1 and body["warnings"][0].startswith("Longer than the day")
+    context = fake.calls[0]["messages"][1]["content"]
+    assert '"plan_days": 14' in context and '"local_time"' in context
+
+
+def test_ai_plans_accepts_single_goal_shape_and_caps_goals(client, alice, monkeypatch):
+    import app.dayflow.ai as ai
+
+    start = date.today() + timedelta(days=2)
+    single = {"goal": {"title": "Read more"}, "tasks": [{"title": "Read", "date": start.isoformat(), "start_time": "21:00"}]}
+    monkeypatch.setattr(ai, "_llm_client", lambda: _FakeLLM([json.dumps(single)]))
+    body = client.post(f"{API}/dayflow/ai/plans", json=_plans_payload(start), headers=alice["headers"]).json()
+    assert [plan["goal"]["title"] for plan in body["goals"]] == ["Read more"]
+
+    many = {"goals": [{"goal": {"title": f"Goal {index}"}, "tasks": [{"title": "Do it", "date": start.isoformat(), "start_time": f"{8 + index:02d}:00"}]} for index in range(7)]}
+    monkeypatch.setattr(ai, "_llm_client", lambda: _FakeLLM([json.dumps(many)]))
+    body = client.post(f"{API}/dayflow/ai/plans", json=_plans_payload(start), headers=alice["headers"]).json()
+    assert len(body["goals"]) == 5
+
+
+def test_ai_plans_retries_then_fails_cleanly(client, alice, monkeypatch):
+    import app.dayflow.ai as ai
+
+    fake = _FakeLLM(["not json", json.dumps({"goals": []})])
+    monkeypatch.setattr(ai, "_llm_client", lambda: fake)
+    res = client.post(f"{API}/dayflow/ai/plans", json=_plans_payload(date.today() + timedelta(days=2)), headers=alice["headers"])
+    assert res.status_code == 502 and len(fake.calls) == 2
+    assert client.post(f"{API}/dayflow/ai/plans", json=_plans_payload(date.today(), plan_days=120), headers=alice["headers"]).status_code == 422
+
+
+def test_ai_plans_retry_explains_rejected_tasks(client, alice, monkeypatch):
+    import app.dayflow.ai as ai
+
+    start = date.today() + timedelta(days=2)
+    impossible = {"goals": [{"goal": {"title": "Marathon"}, "tasks": [{"title": "All-day run", "date": start.isoformat(), "start_time": "05:00", "end_time": "23:30"}]}]}
+    usable = {"goals": [{"goal": {"title": "Marathon"}, "tasks": [{"title": "Long run", "date": start.isoformat(), "start_time": "06:00", "end_time": "08:00"}]}]}
+    fake = _FakeLLM([json.dumps(impossible), json.dumps(usable)])
+    monkeypatch.setattr(ai, "_llm_client", lambda: fake)
+    res = client.post(f"{API}/dayflow/ai/plans", json=_plans_payload(start), headers=alice["headers"])
+    assert res.status_code == 200, res.text
+    assert [task["title"] for task in res.json()["goals"][0]["tasks"]] == ["Long run"]
+    assert "All-day run: has no free time" in fake.calls[1]["messages"][-1]["content"]
+    assert client.post(f"{API}/dayflow/ai/plans", json={}).status_code == 401

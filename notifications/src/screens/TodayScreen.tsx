@@ -3,13 +3,14 @@ import { Alert, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { AddTaskButton } from '@/components/AddTaskButton';
-import { Settings as SettingsIcon, Smartphone, Sparkles } from '@/components/icons';
+import { Settings as SettingsIcon, Smartphone } from '@/components/icons';
+import { AiSpark } from '@/components/Brand';
 import { DailySummary } from '@/components/DailySummary';
 import { EmptyState } from '@/components/EmptyState';
 import { NotificationManager } from '@/components/NotificationManager';
 import { DashboardSummary } from '@/components/DashboardSummary';
 import { RescheduleSheet } from '@/components/RescheduleSheet';
-import { TaskCard } from '@/components/TaskCard';
+import { confirmRemoveTask, openTask, TaskCard } from '@/components/TaskCard';
 import { Screen } from '@/components/ui/Screen';
 import { TIME_OF_DAY_LABELS, TIME_OF_DAY_ORDER } from '@/constants/planner';
 import { usePlanner } from '@/contexts/PlannerContext';
@@ -18,6 +19,7 @@ import { Button, Card, Feedback, Header, IconButton } from '@/components/ui/Cont
 import { useTheme } from '@/theme/tokens';
 import type { DailyReview, TaskWithCategory } from '@/types';
 import { formatLongDate, greetingForHour, minutesFromTime, toDateKey, toTimeKey } from '@/utils/date';
+import { timeLabel } from '@/utils/planPrompt';
 
 export function TodayScreen() {
   const today = toDateKey(new Date());
@@ -42,20 +44,7 @@ export function TodayScreen() {
     return () => { active = false; };
   }, [loadReview, today, tasks]);
 
-  const confirmDelete = (task: TaskWithCategory) => {
-    if (task.seriesId) {
-      Alert.alert('Delete repeating task', 'Delete only this occurrence or the rest of the series?', [
-        { text: 'This occurrence', onPress: () => void run(() => removeTask(task.id, 'occurrence')) },
-        { text: 'This and future', style: 'destructive', onPress: () => void run(() => removeTask(task.id, 'series')) },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
-      return;
-    }
-    Alert.alert('Delete task', `Delete “${task.title}”?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void run(() => removeTask(task.id)) },
-    ]);
-  };
+  const confirmDelete = (task: TaskWithCategory) => confirmRemoveTask(task, (scope) => void run(() => removeTask(task.id, scope)));
 
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
@@ -63,19 +52,19 @@ export function TodayScreen() {
         setRefreshing(true);
         void run(refresh).finally(() => setRefreshing(false));
       }}>
-        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Make room for what matters. One task at a time."
+        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Show up for your goals, one check-in at a time."
           right={<IconButton label="Settings" onPress={() => router.push('/settings')}><SettingsIcon size={20} color={theme.text} /></IconButton>} />
         <NotificationManager />
         {actionError ? <Feedback message={actionError} error /> : null}
         {reminderError ? <Feedback message={reminderError} error /> : null}
         {nextTask ? (
           <Card className="mb-4">
-            <Text className="text-xs font-bold uppercase tracking-widest text-accent dark:text-accent-dark">Next on your agenda</Text>
+            <Text className="text-xs font-bold uppercase tracking-widest text-accent dark:text-accent-dark">Up next</Text>
             <Text className="mt-3 text-2xl font-semibold text-ink dark:text-white">{nextTask.title}</Text>
-            <Text className="mb-4 mt-2 text-sm text-ink-muted">{nextTask.startTime}{nextTask.endTime ? ` – ${nextTask.endTime}` : ''}{nextTask.categoryName ? ` · ${nextTask.categoryName}` : ''}</Text>
+            <Text className="mb-4 mt-2 text-sm text-ink-muted">{timeLabel(nextTask.startTime, nextTask.endTime)}{nextTask.categoryName ? ` · ${nextTask.categoryName}` : ''}</Text>
             <View className="flex-row flex-wrap gap-3">
-              <Button title="Mark done" onPress={() => void run(() => setStatus(nextTask.id, 'completed'))} />
-              <Button title="View task" variant="secondary" onPress={() => router.push(`/task/${nextTask.id}`)} />
+              <Button title="Check off" onPress={() => void run(() => setStatus(nextTask.id, 'completed'))} />
+              <Button title={nextTask.goalId ? 'Open goal' : 'Open'} variant="secondary" onPress={() => openTask(nextTask)} />
             </View>
           </Card>
         ) : null}
@@ -90,7 +79,7 @@ export function TodayScreen() {
         <View className="mt-6">
           {tasks.length === 0 ? (
             <View className="mb-5">
-              <EmptyState title="A little space to start fresh" message="Plan your first task. We'll help you stay on track with a gentle reminder." actionLabel="Plan a task" onAction={() => router.push('/task/new')} />
+              <EmptyState title="Nothing due today" message="Create a goal and Dayflow AI will schedule it and remind you when it's time." actionLabel="Create a goal" onAction={() => router.push('/task/new')} />
             </View>
           ) : (
             TIME_OF_DAY_ORDER.map((slot) =>
@@ -106,7 +95,7 @@ export function TodayScreen() {
                       onToggleComplete={() =>
                         void run(() => setStatus(task.id, task.status === 'completed' ? 'pending' : 'completed'))
                       }
-                      onEdit={() => router.push(`/task/${task.id}`)}
+                      onEdit={() => openTask(task)}
                       onDelete={() => confirmDelete(task)}
                       onSkip={() => void run(() => setStatus(task.id, 'skipped'))}
                       onReschedule={() => setRescheduleTask(task)}
@@ -118,7 +107,7 @@ export function TodayScreen() {
           )}
         </View>
         <View className="mb-4 flex-row gap-3">
-          <QuickLink title="Plan with AI" subtitle="Turn a goal into a schedule" icon={<Sparkles size={18} color={theme.accent} />} onPress={() => router.push('/ai/plan')} />
+          <QuickLink title="Goals with AI" subtitle="Describe them, get a schedule" icon={<AiSpark size={18} color={theme.accent} />} onPress={() => router.push('/task/new')} />
           <QuickLink title="Screen time" subtitle="See where your day goes" icon={<Smartphone size={18} color={theme.accent} />} onPress={() => router.push('/screentime')} />
         </View>
       </Screen>
@@ -133,7 +122,7 @@ export function TodayScreen() {
             await moveTask(rescheduleTask.id, date, startTime);
             setRescheduleTask(null);
           } catch (error) {
-            Alert.alert('Could not reschedule', error instanceof Error ? error.message : 'Try another date.');
+            Alert.alert('Could not move this day', error instanceof Error ? error.message : 'Try another date.');
           }
         }}
       />

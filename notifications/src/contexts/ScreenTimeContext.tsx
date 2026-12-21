@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import {
   deleteUsageHistory,
@@ -250,7 +250,11 @@ export function ScreenTimeProvider({ children }: { children: ReactNode }) {
         await setUsageOnboardingCompleted(true);
         setOnboardingCompleted(true);
       },
-      openSettings: openUsageAccessSettings,
+      openSettings: async () => {
+        await openUsageAccessSettings();
+        // The iOS permission sheet resolves in-app, so no foreground event follows it.
+        if (Platform.OS === 'ios') await refreshUsage();
+      },
       openBatterySettings: openBatteryOptimizationSettings,
       refreshUsage,
       loadOverview,

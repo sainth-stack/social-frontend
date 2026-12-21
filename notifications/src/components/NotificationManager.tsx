@@ -22,7 +22,7 @@ export function NotificationManager() {
         <View className="h-9 w-9 items-center justify-center rounded-2xl bg-accent-soft dark:bg-canvas-dark"><Bell size={16} color={theme.accent} /></View>
         <View className="flex-1">
           <Text className="text-sm font-semibold text-ink dark:text-white">Reminders are {permission === 'denied' ? 'blocked' : 'off'}</Text>
-          <Text className="text-xs text-ink-muted">Allow notifications to get task reminders.</Text>
+          <Text className="text-xs text-ink-muted">Allow notifications to get goal reminders.</Text>
         </View>
         <Button size="sm" variant="secondary" title={permission === 'denied' ? 'Open settings' : 'Turn on'} loading={busy} onPress={() => {
           setBusy(true); setError(null);

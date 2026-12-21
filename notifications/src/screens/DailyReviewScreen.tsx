@@ -48,7 +48,7 @@ export function DailyReviewScreen() {
 
       <Section title="What was completed?">
         {completed.length === 0 ? (
-          <Text className="text-sm text-ink-muted">No completed tasks yet.</Text>
+          <Text className="text-sm text-ink-muted">Nothing checked off yet.</Text>
         ) : (
           completed.map((task) => (
             <Text key={task.id} className="mb-1 text-base text-ink dark:text-white">

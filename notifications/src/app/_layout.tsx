@@ -17,10 +17,10 @@ import { LoginScreen } from '@/screens/LoginScreen';
 import { notificationTaskId } from '@/utils/reminders';
 
 SplashScreen.preventAutoHideAsync();
+SplashScreen.setOptions({ duration: 300, fade: true });
 
 function RootNavigator() {
   const { ready, error } = usePlanner();
-  const scheme = useColorScheme();
   const handled = useRef(new Set<string>());
 
   useEffect(() => {
@@ -46,28 +46,25 @@ function RootNavigator() {
     }
   }, [ready]);
 
-  if (!ready) return <LoadingState label="Preparing Dayflow" />;
+  if (!ready) return <LoadingState label="Preparing Dayflow AI" />;
   if (error) return <ErrorState message={error} />;
 
   return (
-    <>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="task/new" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="task/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="review" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="goals/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="ai/plan" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="categories" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="screentime/categories" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="screentime/app/[pkg]" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="assistant" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="money/upload" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="money/transactions" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="money/accounts" options={{ animation: 'slide_from_right' }} />
-      </Stack>
-    </>
+    <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="task/new" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="task/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="review" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="goals/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="ai/plan" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="categories" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="screentime/categories" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="screentime/app/[pkg]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="assistant" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="money/upload" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="money/transactions" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="money/accounts" options={{ animation: 'slide_from_right' }} />
+    </Stack>
   );
 }
 
@@ -93,8 +90,11 @@ function AuthenticatedApp() {
 }
 
 export default function RootLayout() {
+  const scheme = useColorScheme();
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <AuthProvider>
         <AuthenticatedApp />
       </AuthProvider>

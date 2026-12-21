@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Alert, Linking, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { router } from 'expo-router';
 
@@ -49,10 +49,10 @@ export function SettingsScreen() {
       <Section title="Account">
         <Card>
           <Text className="text-base font-semibold text-ink dark:text-white">{user?.email ?? 'Signed in'}</Text>
-          <Text className="mt-1 text-sm leading-5 text-ink-muted">Tasks, goals, categories, reviews and settings sync to your Dayflow account.</Text>
+          <Text className="mt-1 text-sm leading-5 text-ink-muted">Goals, check-ins, categories, reviews and settings sync to your Dayflow AI account.</Text>
           <View className="mt-4">
             <Button title="Sign out" variant="secondary" onPress={() =>
-              Alert.alert('Sign out', 'Sign out of Dayflow on this device?', [
+              Alert.alert('Sign out', 'Sign out of Dayflow AI on this device?', [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Sign out', style: 'destructive', onPress: () => void run(signOut) },
               ])} />
@@ -131,12 +131,12 @@ export function SettingsScreen() {
         <Card>
           <Text className="text-base font-semibold text-ink dark:text-white">On-device usage only</Text>
           <Text className="mt-1 text-sm leading-5 text-ink-muted">
-            Dayflow reads Android usage access to show screen time. App names and durations stay on this phone. Passwords, messages and browsing content are never collected.
+            Dayflow AI reads {Platform.OS === 'ios' ? 'Apple Screen Time' : 'Android usage access'} to show screen time. App names and durations stay on this phone. Passwords, messages and browsing content are never collected.
           </Text>
-          <Text className="mt-2 text-sm text-ink-muted">Usage access: {supported ? (granted ? 'enabled' : 'disabled') : 'unavailable on this platform'}</Text>
+          <Text className="mt-2 text-sm text-ink-muted">{Platform.OS === 'ios' ? 'Screen Time access' : 'Usage access'}: {supported ? (granted ? 'enabled' : 'disabled') : 'unavailable on this platform'}</Text>
           {lastSyncedAt ? <Text className="mt-1 text-xs text-ink-faint">Last usage refresh: {new Date(lastSyncedAt).toLocaleString()}</Text> : null}
           <View className="mt-4 gap-2">
-            {supported && !granted ? <Button title="Open usage access settings" onPress={() => void openSettings()} /> : null}
+            {supported && !granted ? <Button title={Platform.OS === 'ios' ? 'Allow Screen Time access' : 'Open usage access settings'} onPress={() => void openSettings()} /> : null}
             <Button title="Delete usage history" variant="danger" onPress={() =>
               Alert.alert('Delete usage history', 'This removes stored screen-time records from this device.', [
                 { text: 'Cancel', style: 'cancel' },
@@ -153,7 +153,7 @@ export function SettingsScreen() {
           </Text>
           <View className="mt-4">
             <Button title="Clear application data" variant="danger" onPress={() =>
-              Alert.alert('Clear application data', 'This removes tasks, goals, reviews, usage history, money accounts and transactions, assistant chats and custom categories, and deletes your cloud copy. This cannot be undone.', [
+              Alert.alert('Clear application data', 'This removes goals, check-ins, reviews, usage history, money accounts and transactions, assistant chats and custom categories, and deletes your cloud copy. This cannot be undone.', [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Clear', style: 'destructive', onPress: () => void run(wipeData) },
               ])} />
@@ -161,7 +161,7 @@ export function SettingsScreen() {
         </Card>
       </Section>
 
-      <Text className="mt-8 text-center text-xs leading-5 text-ink-faint">Dayflow 1.0.0 · planner, goals, money and an assistant that knows them.</Text>
+      <Text className="mt-8 text-center text-xs leading-5 text-ink-faint">Dayflow AI 1.0.0 · planner, goals, money and an assistant that knows them.</Text>
 
       {picker ? (
         <DateTimePicker value={combineDateAndTime('2026-01-01', picker === 'start' ? settings.startOfDay : settings.endOfDay)} mode="time" onChange={onPick} />

@@ -289,3 +289,23 @@ class AiPlanOut(BaseModel):
     tasks: list[AiTaskOut]
     model_id: str
     warnings: list[str] = Field(default_factory=list)
+
+
+class AiPlansIn(AiPlanIn):
+    """One prompt that may describe several goals; horizon_days is the outer window, plan_days the length the user picked (if any)."""
+    horizon_days: int = Field(default=90, ge=1, le=90)
+    plan_days: Optional[int] = Field(default=None, ge=1, le=90)
+
+
+class AiGoalPlanOut(BaseModel):
+    summary: str
+    goal: AiGoalOut
+    tasks: list[AiTaskOut]
+    warnings: list[str] = Field(default_factory=list)
+
+
+class AiPlansOut(BaseModel):
+    summary: str
+    goals: list[AiGoalPlanOut]
+    model_id: str
+    warnings: list[str] = Field(default_factory=list)

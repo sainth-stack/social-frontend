@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ChevronLeft } from '@/components/icons';
@@ -78,10 +78,25 @@ export function Chip({ label, selected, onPress, small = false, dot }: { label: 
   </Pressable>;
 }
 
-export function TextField({ label, error, ...props }: TextInputProps & { label: string; error?: string }) {
+export function SegmentedControl<T extends string>({ options, value, onChange }: {
+  options: { value: T; label: string; icon?: (selected: boolean) => ReactNode }[]; value: T; onChange: (value: T) => void;
+}) {
+  return <View accessibilityRole="tablist" className="flex-row rounded-full border border-line bg-card p-1 dark:border-line-dark dark:bg-card-dark">
+    {options.map((option) => {
+      const selected = option.value === value;
+      return <Pressable key={option.value} accessibilityRole="tab" accessibilityLabel={option.label} accessibilityState={{ selected }} onPress={() => onChange(option.value)}
+        className={`min-h-11 flex-1 flex-row items-center justify-center gap-2 rounded-full ${selected ? 'bg-accent' : 'active:opacity-70'}`}>
+        {option.icon?.(selected)}
+        <Text className={`text-sm font-semibold ${selected ? 'text-white' : 'text-ink dark:text-white'}`}>{option.label}</Text>
+      </Pressable>;
+    })}
+  </View>;
+}
+
+export function TextField({ label, error, ref, ...props }: TextInputProps & { label: string; error?: string; ref?: Ref<TextInputInstance> }) {
   const theme = useTheme();
   return <View><Text className="mb-2 text-sm font-medium text-ink dark:text-white">{label}</Text>
-    <TextInput accessibilityLabel={label} placeholderTextColor={theme.muted}
+    <TextInput ref={ref} accessibilityLabel={label} placeholderTextColor={theme.muted}
       className={`min-h-12 rounded-2xl border bg-card px-4 py-3 text-base text-ink dark:bg-card-dark dark:text-white ${error ? 'border-danger' : 'border-line dark:border-line-dark'}`} {...props} />
     {error ? <Text accessibilityLiveRegion="polite" className="mt-2 text-sm text-danger">{error}</Text> : null}
   </View>;

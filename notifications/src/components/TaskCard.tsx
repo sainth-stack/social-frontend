@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { Check, Circle, MoreHorizontal, Target } from '@/components/icons';
+import { Alert, Pressable, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Check, Circle, MoreHorizontal, Repeat, Target } from '@/components/icons';
 import * as Haptics from 'expo-haptics';
 
 import { STATUS_LABELS } from '@/constants/planner';
 import type { TaskWithCategory } from '@/types';
-import { formatTimeLabel } from '@/utils/date';
+import { formatTimeLabel, toDateKey } from '@/utils/date';
+import { scheduleLabel } from '@/utils/planPrompt';
 import { Button, Sheet } from '@/components/ui/Controls';
 import { palette, useTheme } from '@/theme/tokens';
 
@@ -32,6 +34,26 @@ const STATUS_TEXT: Record<TaskWithCategory['status'], string> = {
   missed: 'text-danger',
 };
 
+/** A check-in belongs to its goal, so opening one shows the goal. */
+export function openTask(task: TaskWithCategory): void {
+  router.push(task.goalId ? `/goals/${task.goalId}` : `/task/${task.id}`);
+}
+
+export function confirmRemoveTask(task: TaskWithCategory, remove: (scope: 'occurrence' | 'series') => void): void {
+  if (task.seriesId) {
+    Alert.alert(`Remove “${task.title}”?`, 'Remove only this day, or this day and every one after it?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Only this day', onPress: () => remove('occurrence') },
+      { text: 'This and later', style: 'destructive', onPress: () => remove('series') },
+    ]);
+    return;
+  }
+  Alert.alert(`Remove “${task.title}”?`, 'It will be taken off your schedule.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Remove', style: 'destructive', onPress: () => remove('occurrence') },
+  ]);
+}
+
 export function TaskCard({
   task,
   onToggleComplete,
@@ -41,6 +63,7 @@ export function TaskCard({
   onReschedule,
 }: TaskCardProps) {
   const completed = task.status === 'completed';
+  const canCheckOff = completed || task.scheduledDate <= toDateKey(new Date());
   const theme = useTheme();
   const [actionsOpen, setActionsOpen] = useState(false);
   const action = (callback: () => void) => { setActionsOpen(false); callback(); };
@@ -50,17 +73,18 @@ export function TaskCard({
       <View className="flex-row items-start">
         <Pressable
           accessibilityRole="checkbox"
-          accessibilityLabel={`${completed ? 'Reopen' : 'Complete'} ${task.title}`}
-          accessibilityState={{ checked: completed }}
+          accessibilityLabel={`${completed ? 'Undo' : 'Check off'} ${task.title}`}
+          accessibilityState={{ checked: completed, disabled: !canCheckOff }}
+          disabled={!canCheckOff}
           onPress={() => {
             void Haptics.selectionAsync().catch(() => undefined);
             onToggleComplete();
           }}
           className="mr-2 min-h-11 min-w-11 items-center justify-center">
-          {completed ? <Check size={24} color={palette.success} /> : <Circle size={24} color={theme.muted} />}
+          {completed ? <Check size={24} color={palette.success} /> : <Circle size={24} color={canCheckOff ? theme.muted : theme.line} />}
         </Pressable>
         <View className="flex-1">
-          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${task.title}`} onPress={onEdit} className="min-h-11 justify-center">
+          <Pressable accessibilityRole="button" accessibilityLabel={`Open ${task.title}`} onPress={onEdit} className="min-h-11 justify-center">
           <Text
             className={`text-base font-semibold ${
               completed ? 'text-ink-muted line-through' : 'text-ink dark:text-white'
@@ -80,15 +104,18 @@ export function TaskCard({
                 </Text>
               </View>
             ) : null}
-            {task.goalTitle ? (
+            {task.goalTitle && task.goalTitle !== task.title ? (
               <View className="max-w-[180px] flex-row items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 dark:bg-canvas-dark">
                 <Target size={12} color={theme.accent} />
                 <Text numberOfLines={1} className="text-xs font-medium text-accent dark:text-accent-dark">{task.goalTitle}</Text>
               </View>
             ) : null}
-            <View className="rounded-full bg-canvas px-2.5 py-1 dark:bg-canvas-dark">
-              <Text className="text-xs capitalize text-ink-muted">{task.priority}</Text>
-            </View>
+            {task.repeatType !== 'none' ? (
+              <View className="flex-row items-center gap-1 rounded-full bg-canvas px-2.5 py-1 dark:bg-canvas-dark">
+                <Repeat size={11} color={theme.muted} />
+                <Text className="text-xs text-ink-muted">{scheduleLabel({ date: task.scheduledDate, repeatType: task.repeatType, repeatDays: task.repeatDays })}</Text>
+              </View>
+            ) : null}
             <View className={`rounded-full px-2.5 py-1 ${STATUS_STYLES[task.status]}`}>
               <Text className={`text-xs font-medium ${STATUS_TEXT[task.status]}`}>{STATUS_LABELS[task.status]}</Text>
             </View>
@@ -99,11 +126,11 @@ export function TaskCard({
         </Pressable>
       </View>
       <Sheet visible={actionsOpen} title={task.title} onClose={() => setActionsOpen(false)}>
-        <Button title="Edit task" variant="secondary" onPress={() => action(onEdit)} />
-        <Button title={completed ? 'Mark as pending' : 'Mark complete'} onPress={() => action(onToggleComplete)} />
-        <Button title="Reschedule" variant="secondary" onPress={() => action(onReschedule)} />
-        {task.status === 'pending' || task.status === 'missed' ? <Button title="Skip this task" variant="secondary" onPress={() => action(onSkip)} /> : null}
-        <Button title="Delete task" variant="danger" onPress={() => action(onDelete)} />
+        {canCheckOff ? <Button title={completed ? 'Undo check-in' : 'Check off'} onPress={() => action(onToggleComplete)} /> : null}
+        <Button title={task.goalId ? 'Open goal' : 'Edit'} variant="secondary" onPress={() => action(onEdit)} />
+        <Button title="Move to another time" variant="secondary" onPress={() => action(onReschedule)} />
+        {task.status === 'pending' || task.status === 'missed' ? <Button title="Skip this day" variant="secondary" onPress={() => action(onSkip)} /> : null}
+        <Button title="Remove" variant="danger" onPress={() => action(onDelete)} />
       </Sheet>
     </View>
   );

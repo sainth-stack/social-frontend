@@ -1,6 +1,6 @@
 import { buildRangeInsights, computeStreaks, rangeTotals, type InsightTask } from './insights';
 import { buildAppUsageReport, buildScreenTimeReport } from './screenTime';
-import { detectPlanDays, planLengthLabel, scheduleLabel } from './planPrompt';
+import { describeSchedule, detectPlanDays, goalsFromPlan, planLengthLabel, scheduleLabel, type PlannedSchedule } from './planPrompt';
 import type { DailyUsageRecord } from '../types';
 import { buildRange, customRange, enumerateDates, previousRange, rangeLength, shiftRange } from './ranges';
 
@@ -135,5 +135,18 @@ assert(detectPlanDays('learn guitar') === null, 'no timeframe means default');
 assert(planLengthLabel(28) === '4 weeks' && planLengthLabel(7) === '1 week' && planLengthLabel(30) === '30 days', 'plan length labels');
 assert(scheduleLabel({ date: '2026-12-21', repeatType: 'custom', repeatDays: [5, 1, 3] }) === 'Every Mon, Wed, Fri', 'repeat days are sorted');
 assert(scheduleLabel({ date: '2026-12-21', repeatType: 'weekdays', repeatDays: [] }) === 'Weekdays', 'weekday label');
+
+const planned = (title: string, extra: Partial<PlannedSchedule> = {}): PlannedSchedule => ({
+  title, description: null, date: '2026-12-21', startTime: '21:00', endTime: '21:30', repeatType: 'daily', repeatDays: [], untilDate: '2027-01-20', category: null, ...extra,
+});
+const single = goalsFromPlan({ title: 'Read more', description: 'Finish 2 books', category: 'Personal' }, [planned('Read 20 pages')]);
+assert(single.length === 1 && single[0]?.title === 'Read more' && single[0].category === 'Personal', 'one schedule keeps the goal');
+assert(single[0]?.schedule.untilDate === '2027-01-20' && single[0].schedule.endTime === '21:30', 'schedule carries over');
+const split = goalsFromPlan({ title: 'Get fit', description: null, category: 'Health' }, [planned('Run'), planned('Stretch', { endTime: '20:00', category: 'Exercise' })]);
+assert(split.map((goal) => goal.title).join() === 'Run,Stretch', 'several schedules become separate goals');
+assert(split[0]?.category === 'Health' && split[1]?.category === 'Exercise' && split[1]?.schedule.endTime === null, 'split goals inherit category; bad end times drop');
+assert(goalsFromPlan(null, [planned('Pay rent', { repeatType: 'none', untilDate: '2027-01-01' })])[0]?.schedule.untilDate === null, 'one-time goals have no end date');
+const summary = describeSchedule({ startDate: '2026-12-21', startTime: '21:00', endTime: '21:30', repeatType: 'daily', repeatDays: [], untilDate: null });
+assert(summary.startsWith('Every day · ') && summary.endsWith(' · 30m'), 'schedule summary');
 
 console.log('Insight tests passed');

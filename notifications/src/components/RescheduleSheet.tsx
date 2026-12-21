@@ -3,7 +3,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 
 import type { TaskWithCategory } from '@/types';
-import { combineDateAndTime, toDateKey, toTimeKey } from '@/utils/date';
+import { combineDateAndTime, formatShortDate, formatTimeLabel, toDateKey, toTimeKey } from '@/utils/date';
 
 interface RescheduleSheetProps {
   task: TaskWithCategory | null;
@@ -28,20 +28,22 @@ export function RescheduleSheet({ task, onClose, onSave }: RescheduleSheetProps)
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View className="flex-1 justify-end bg-black/40">
         <View className="rounded-t-3xl bg-card p-5 dark:bg-card-dark">
-          <Text className="text-lg font-semibold text-ink dark:text-white">Reschedule task</Text>
-          <Text className="mt-1 text-sm text-ink-muted">{task.title}</Text>
+          <Text className="text-lg font-semibold text-ink dark:text-white">Move to another time</Text>
+          <Text className="mt-1 text-sm text-ink-muted">{task.title} · only this day changes</Text>
           <View className="mt-4 flex-row gap-3">
             <Pressable
+              accessibilityRole="button"
               onPress={() => setPicker('date')}
               className="flex-1 rounded-2xl border border-line px-4 py-3 dark:border-line-dark">
               <Text className="text-xs text-ink-muted">Date</Text>
-              <Text className="mt-1 text-ink dark:text-white">{date}</Text>
+              <Text className="mt-1 text-ink dark:text-white">{formatShortDate(date)}</Text>
             </Pressable>
             <Pressable
+              accessibilityRole="button"
               onPress={() => setPicker('time')}
               className="flex-1 rounded-2xl border border-line px-4 py-3 dark:border-line-dark">
               <Text className="text-xs text-ink-muted">Time</Text>
-              <Text className="mt-1 text-ink dark:text-white">{time}</Text>
+              <Text className="mt-1 text-ink dark:text-white">{formatTimeLabel(time)}</Text>
             </Pressable>
           </View>
           <Pressable

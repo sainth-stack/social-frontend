@@ -23,7 +23,7 @@ if (Platform.OS !== 'web') {
 }
 
 export async function registerUsageBackgroundTask(): Promise<void> {
-  if (Platform.OS !== 'android') return;
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
 
   try {
     const available = await TaskManager.isAvailableAsync();

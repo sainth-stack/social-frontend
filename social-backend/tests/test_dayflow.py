@@ -126,7 +126,7 @@ def test_goal_progress(client, alice):
 def test_sync_push_pull_last_write_wins_and_deletions(client, alice):
     push = {
         "categories": [{"id": "c1", "name": "Work", "color": "#000000", "updated_at": "2026-12-20T09:00:00Z"}],
-        "tasks": [_task("t1"), _task("t2")],
+        "tasks": [_task("t1"), _task("t2", start_time="00:00", end_time=None, anytime=True)],
         "settings": {"week_starts_on": 0, "theme": "dark", "updated_at": "2026-12-20T09:00:00Z"},
     }
     res = client.post(f"{API}/dayflow/sync", json=push, headers=alice["headers"])
@@ -134,6 +134,7 @@ def test_sync_push_pull_last_write_wins_and_deletions(client, alice):
     assert res.json()["applied"] == 4
     first_pull = client.get(f"{API}/dayflow/sync", headers=alice["headers"]).json()
     assert {row["id"] for row in first_pull["tasks"]} == {"t1", "t2"}
+    assert {row["id"]: row["anytime"] for row in first_pull["tasks"]} == {"t1": False, "t2": True}
     assert first_pull["settings"]["theme"] == "dark"
     since = first_pull["server_time"]
 
@@ -379,12 +380,14 @@ def test_ai_plan_rate_limited_per_user(client, alice, bob, monkeypatch):
     import app.dayflow.ai as ai
 
     monkeypatch.setattr(settings, "dayflow_ai_plans_per_hour", 2)
-    reply = json.dumps({"goal": {"title": "g"}, "tasks": [{"title": "t", "date": "2026-12-21", "start_time": "08:00"}]})
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    reply = json.dumps({"goal": {"title": "g"}, "tasks": [{"title": "t", "date": tomorrow, "start_time": "08:00"}]})
     monkeypatch.setattr(ai, "_llm_client", lambda: _FakeLLM([reply]))
+    payload = _plan_payload(start_date=tomorrow)
     for _ in range(2):
-        assert client.post(f"{API}/dayflow/ai/plan", json=_plan_payload(), headers=alice["headers"]).status_code == 200
-    assert client.post(f"{API}/dayflow/ai/plan", json=_plan_payload(), headers=alice["headers"]).status_code == 429
-    assert client.post(f"{API}/dayflow/ai/plan", json=_plan_payload(), headers=bob["headers"]).status_code == 200
+        assert client.post(f"{API}/dayflow/ai/plan", json=payload, headers=alice["headers"]).status_code == 200
+    assert client.post(f"{API}/dayflow/ai/plan", json=payload, headers=alice["headers"]).status_code == 429
+    assert client.post(f"{API}/dayflow/ai/plan", json=payload, headers=bob["headers"]).status_code == 200
 
 
 def test_ai_plan_input_limits(client, alice):

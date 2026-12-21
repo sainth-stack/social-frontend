@@ -431,11 +431,100 @@ def _is_header_like(row: list[Any], mapping: dict[str, int]) -> bool:
     return _match_role(date_cell) in ("date", "value_date")
 
 
-def rows_to_transactions(rows: list[list[Any]], *, account_type: str = "savings") -> ParseResult:
-    header = find_header(rows)
-    if not header:
-        return ParseResult(kind="table")
-    start, mapping = header
+def _direction_from_words(description: str, account_type: str) -> str:
+    """Last-resort direction when neither the columns, a sign nor the running balance tell."""
+    lowered = description.lower()
+    if account_type == "credit_card":
+        return "credit" if "payment" in lowered or "refund" in lowered else "debit"
+    credit_words = ("salary", "credit", "refund", "interest", "deposit", "by transfer", "neft cr", "imps cr", "upi/cr", "dep tfr")
+    return "credit" if any(word in lowered for word in credit_words) else "debit"
+
+
+_BLANK_CELLS = {"", "-", "--", "—", "na", "n/a", "nil"}
+
+
+def infer_columns(rows: list[list[Any]]) -> Optional[dict[str, int]]:
+    """Column roles worked out from the values, for tables whose header row didn't come through (e.g. SBI PDFs)."""
+    sample = [row for row in rows[:600] if row and any(len(_cell(value)) <= 24 and parse_date(_cell(value)) for value in row)]
+    if len(sample) < 2:
+        return None
+    dates: list[int] = []
+    money: list[int] = []
+    text: list[tuple[float, int]] = []
+    for column in range(max(len(row) for row in sample)):
+        values = [_cell(row[column]) for row in sample if column < len(row)]
+        values = [value for value in values if value.lower() not in _BLANK_CELLS]
+        if not values:
+            continue
+        if sum(1 for value in values if len(value) <= 24 and parse_date(value)) >= 0.8 * len(values):
+            dates.append(column)
+        elif sum(1 for value in values if parse_amount(value)[0] is not None) >= 0.9 * len(values):
+            money.append(column)
+        else:
+            text.append((sum(len(value) for value in values) / len(values), column))
+    if not dates or len(money) < 2 or not text:
+        return None
+    mapping = {"date": dates[0], "description": max(text)[1]}
+    if len(dates) > 1:
+        mapping["value_date"] = dates[1]
+    references = [column for _, column in text if column != mapping["description"]]
+    if references:
+        mapping["reference"] = references[0]
+    if len(money) >= 3:
+        mapping.update(debit=money[-3], credit=money[-2], balance=money[-1])
+    else:
+        mapping.update(amount=money[-2], balance=money[-1])
+    return mapping
+
+
+def balance_consistency(result: ParseResult) -> Optional[float]:
+    """Share of consecutive rows where previous balance ± amount equals the new balance; None when too few balances."""
+    checked = matched = 0
+    previous: Optional[float] = None
+    for txn in result.transactions:
+        if txn.balance is None:
+            previous = None
+            continue
+        if previous is not None:
+            checked += 1
+            expected = previous + (txn.amount if txn.direction == "credit" else -txn.amount)
+            matched += abs(expected - txn.balance) < 0.011
+        previous = txn.balance
+    return matched / checked if checked >= 3 else None
+
+
+def best_result(candidates: list[ParseResult]) -> ParseResult:
+    """The first candidate with transactions, unless a later one keeps the running balance clearly more consistent."""
+    scored = [(candidate, balance_consistency(candidate)) for candidate in candidates if candidate.transactions]
+    if not scored:
+        return candidates[0]
+    best, best_score = scored[0]
+    for candidate, score in scored[1:]:
+        if score is not None and (best_score is None or score > best_score + 0.05):
+            best, best_score = candidate, score
+    return best
+
+
+def table_to_transactions(rows: list[list[Any]], *, account_type: str = "savings") -> ParseResult:
+    """Reads a table by its header row, falling back to (or improving on it with) columns inferred from the values."""
+    candidates = [rows_to_transactions(rows, account_type=account_type)]
+    inferred = infer_columns(rows)
+    if inferred:
+        candidates.append(rows_to_transactions(rows, account_type=account_type, mapping=inferred))
+        if "debit" in inferred:
+            swapped = {**inferred, "debit": inferred["credit"], "credit": inferred["debit"]}
+            candidates.append(rows_to_transactions(rows, account_type=account_type, mapping=swapped))
+    return best_result(candidates)
+
+
+def rows_to_transactions(rows: list[list[Any]], *, account_type: str = "savings", mapping: Optional[dict[str, int]] = None) -> ParseResult:
+    if mapping is None:
+        header = find_header(rows)
+        if not header:
+            return ParseResult(kind="table")
+        start, mapping = header
+    else:
+        start = -1
     result = ParseResult(kind="table")
     get = lambda row, role: row[mapping[role]] if role in mapping and mapping[role] < len(row) else None
     previous_balance: Optional[float] = None
@@ -481,14 +570,15 @@ def rows_to_transactions(rows: list[list[Any]], *, account_type: str = "savings"
             elif amount is not None and balance is not None and previous_balance is not None:
                 direction = "credit" if balance > previous_balance else "debit"
             elif amount is not None:
-                direction = "debit" if account_type == "credit_card" else "credit"
+                direction = _direction_from_words(description, account_type)
         if not amount or direction is None:
             if description.lower().startswith("opening balance") and balance is not None:
                 result.opening_balance = balance
             else:
                 result.skipped_rows += 1
             continue
-        reference = _cell(get(row, "reference")) or None
+        reference = _cell(get(row, "reference"))
+        reference = None if reference.lower() in _BLANK_CELLS else reference
         last = ParsedTransaction(
             date=txn_date,
             description=description or "Transaction",
@@ -545,10 +635,7 @@ def lines_to_transactions(line_pages: list[list[list[Any]]], *, account_type: st
             if direction is None and balance is not None and previous_balance is not None:
                 direction = "credit" if balance > previous_balance + 0.004 else "debit"
             if direction is None:
-                lowered = description.lower()
-                direction = "credit" if any(word in lowered for word in ("salary", "credit", "refund", "interest", "deposit", "by transfer", "neft cr", "imps cr")) else "debit"
-                if account_type == "credit_card":
-                    direction = "credit" if "payment" in lowered or "refund" in lowered else "debit"
+                direction = _direction_from_words(description, account_type)
             if not amount:
                 continue
             last = ParsedTransaction(date=txn_date, description=description or "Transaction", amount=round(amount, 2), direction=direction, balance=balance)
@@ -567,9 +654,10 @@ def parse_statement(data: bytes, filename: str, *, password: Optional[str] = Non
     kind = detect_kind(data, filename)
     if kind == "pdf":
         table_rows, line_pages, text = _pdf_content(data, password)
-        result = rows_to_transactions(table_rows, account_type=account_type)
-        if len(result.transactions) < 1:
-            result = lines_to_transactions(line_pages, account_type=account_type)
+        result = best_result([
+            table_to_transactions(table_rows, account_type=account_type),
+            lines_to_transactions(line_pages, account_type=account_type),
+        ])
         result.kind = "pdf"
         if not result.transactions:
             if len(text.strip()) < 40:
@@ -580,7 +668,7 @@ def parse_statement(data: bytes, filename: str, *, password: Optional[str] = Non
         data = _decrypt_office(data, password)
         kind = detect_kind(data, filename)
     rows = {"xlsx": _xlsx_rows, "xls": _xls_rows, "html": _html_rows, "csv": _csv_rows}[kind](data)
-    result = rows_to_transactions(rows, account_type=account_type)
+    result = table_to_transactions(rows, account_type=account_type)
     result.kind = kind
     if not result.transactions:
         result.text_for_ai = "\n".join(" | ".join(_cell(value) for value in row) for row in rows if any(_cell(v) for v in row))[:120_000]

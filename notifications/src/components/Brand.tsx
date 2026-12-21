@@ -2,6 +2,8 @@ import { useId } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { useTheme } from '@/theme/tokens';
+
 /** Four-point AI spark; a larger `fullness` gives plumper sides, which small icons need to stay legible. */
 function starPath(cx: number, cy: number, s: number, fullness = 0.22): string {
   const a = s * fullness;
@@ -51,67 +53,34 @@ export function BrandLockup({ size = 40 }: { size?: number }) {
   );
 }
 
-const AI_MAIN = starPath(10, 13.6, 9.4, 0.34);
-const AI_SMALL = starPath(19.2, 4.8, 3.9, 0.34);
+const AI_SPARK = starPath(12, 12, 9.3, 0.24);
+const AI_BADGE_SPARK = starPath(20, 20, 10.4, 0.24);
 
-/** The AI icon used wherever AI acts: one large spark with a small companion spark. Without `color` it uses the
- * brand gradient, for labels that name an AI feature. */
+/** The AI icon: one four-point spark with softened tips. Defaults to the accent colour; pass `color` to match text. */
 export function AiSpark({ size = 20, color }: { size?: number; color?: string }) {
-  const id = useId().replace(/:/g, '');
-  const fill = color ?? `url(#a${id})`;
+  const theme = useTheme();
+  const fill = color ?? theme.accent;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      {color ? null : (
-        <Defs>
-          <LinearGradient id={`a${id}`} x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor="#8B5CF6" />
-            <Stop offset="0.5" stopColor="#3D5AFE" />
-            <Stop offset="1" stopColor="#06B6D4" />
-          </LinearGradient>
-        </Defs>
-      )}
-      <Path d={AI_MAIN} fill={fill} />
-      <Path d={AI_SMALL} fill={fill} />
+      <Path d={AI_SPARK} fill={fill} stroke={fill} strokeWidth={1.4} strokeLinejoin="round" />
     </Svg>
   );
 }
 
-/** AI feature badge: the spark in white on the brand gradient, for AI card headers and the assistant avatar. */
+/** AI badge: the spark in white on the app icon's indigo tile, for AI card headers, the assistant and the Ask AI tab. */
 export function AiBadge({ size = 36 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
   return (
     <Svg width={size} height={size} viewBox="0 0 40 40">
       <Defs>
         <LinearGradient id={`b${id}`} x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor="#8B5CF6" />
-          <Stop offset="0.5" stopColor="#3D5AFE" />
-          <Stop offset="1" stopColor="#06B6D4" />
+          <Stop offset="0" stopColor="#6E83FF" />
+          <Stop offset="0.55" stopColor="#3D5AFE" />
+          <Stop offset="1" stopColor="#2A2FCF" />
         </LinearGradient>
-        <RadialGradient id={`h${id}`} cx="0.25" cy="0.15" r="0.85">
-          <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.35" />
-          <Stop offset="0.7" stopColor="#FFFFFF" stopOpacity="0" />
-        </RadialGradient>
       </Defs>
-      <Rect width="40" height="40" rx="12" fill={`url(#b${id})`} />
-      <Rect width="40" height="40" rx="12" fill={`url(#h${id})`} />
-      <Path d={starPath(17.2, 22, 10.2, 0.34)} fill="#FFFFFF" />
-      <Path d={starPath(27.6, 11.6, 4.3, 0.34)} fill="#FFFFFF" fillOpacity={0.9} />
-    </Svg>
-  );
-}
-
-/** Assistant icon: a speech bubble with the brand spark inside. */
-export function AssistantGlyph({ size = 24, color, sparkle }: { size?: number; color: string; sparkle: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path
-        d="M12 3.25c4.97 0 8.75 3.45 8.75 7.9s-3.78 7.9-8.75 7.9c-1.06 0-2.08-.16-3.02-.46L4.6 20.4c-.5.2-.98-.3-.8-.8l1.22-3.38C3.97 14.8 3.25 13.06 3.25 11.15c0-4.45 3.78-7.9 8.75-7.9Z"
-        fill="none"
-        stroke={color}
-        strokeWidth={1.9}
-        strokeLinejoin="round"
-      />
-      <Path d={starPath(12, 11.15, 4.8, 0.34)} fill={sparkle} />
+      <Rect width="40" height="40" rx="9.2" fill={`url(#b${id})`} />
+      <Path d={AI_BADGE_SPARK} fill="#FFFFFF" stroke="#FFFFFF" strokeWidth={1.6} strokeLinejoin="round" />
     </Svg>
   );
 }

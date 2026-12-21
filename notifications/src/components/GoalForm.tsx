@@ -4,10 +4,12 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 
 import { Button, Chip, TextField } from '@/components/ui/Controls';
 import { REMINDER_OPTIONS, WEEKDAYS } from '@/constants/planner';
+import { usePlanner } from '@/contexts/PlannerContext';
 import { palette, useTheme } from '@/theme/tokens';
 import type { Category, GoalPlanInput, RepeatType } from '@/types';
-import { addDays, combineDateAndTime, formatShortDate, minutesFromTime, nextStartSlot, toDateKey, toTimeKey, weekdayOf } from '@/utils/date';
+import { addDays, combineDateAndTime, formatShortDate, formatTimeLabel, minutesFromTime, nextStartSlot, toDateKey, toTimeKey, weekdayOf } from '@/utils/date';
 import { describeSchedule, timeLabel } from '@/utils/planPrompt';
+import { ANYTIME_REMINDER_HOURS } from '@/utils/reminders';
 
 type Frequency = 'none' | 'daily' | 'weekdays' | 'weekends' | 'custom';
 type Picker = 'date' | 'start' | 'end' | 'until' | null;
@@ -44,6 +46,7 @@ export function GoalForm({
   categories, initial, initialDate, defaultReminderMinutes, remindByDefault, scheduleLocked = false, submitLabel, onSubmit, deleteLabel = 'Delete goal', onDelete,
 }: GoalFormProps) {
   const theme = useTheme();
+  const { settings } = usePlanner();
   const [slot] = useState(() => nextStartSlot(initialDate));
   const today = toDateKey(new Date());
   const [title, setTitle] = useState(initial?.title ?? '');
@@ -52,8 +55,9 @@ export function GoalForm({
   const [frequency, setFrequency] = useState<Frequency>(initial ? (initial.schedule.repeatType === 'weekly' ? 'custom' : initial.schedule.repeatType) : 'daily');
   const [days, setDays] = useState<number[]>(initial?.schedule.repeatDays ?? [weekdayOf(slot.date)]);
   const [startDate, setStartDate] = useState(initial?.schedule.startDate ?? slot.date);
-  const [startTime, setStartTime] = useState(initial?.schedule.startTime ?? slot.time);
-  const [endTime, setEndTime] = useState<string | null>(initial ? initial.schedule.endTime : null);
+  const [anytime, setAnytime] = useState(initial?.schedule.anytime ?? false);
+  const [startTime, setStartTime] = useState(initial && !initial.schedule.anytime ? initial.schedule.startTime : slot.time);
+  const [endTime, setEndTime] = useState<string | null>(initial && !initial.schedule.anytime ? initial.schedule.endTime : null);
   const [untilDate, setUntilDate] = useState<string | null>(initial ? initial.schedule.untilDate : addDays(slot.date, 29));
   const [reminderMinutes, setReminderMinutes] = useState<number | null>(initial ? initial.reminderMinutes : remindByDefault ? defaultReminderMinutes : null);
   const [lastReminder, setLastReminder] = useState(initial?.reminderMinutes ?? defaultReminderMinutes);
@@ -72,8 +76,9 @@ export function GoalForm({
     reminderMinutes,
     schedule: {
       startDate: firstDate,
-      startTime,
-      endTime,
+      anytime,
+      startTime: anytime ? '00:00' : startTime,
+      endTime: anytime ? null : endTime,
       repeatType,
       repeatDays: frequency === 'custom' ? [...days].sort((a, b) => a - b) : [],
       untilDate: repeating ? untilDate : null,
@@ -142,20 +147,29 @@ export function GoalForm({
             ) : null}
           </Field>
 
+          <Field label="When in the day">
+            <View className="flex-row flex-wrap gap-2">
+              <Chip small label="At a set time" selected={!anytime} onPress={() => setAnytime(false)} />
+              <Chip small label="Any time of day" selected={anytime} onPress={() => setAnytime(true)} />
+            </View>
+          </Field>
+
           <View className="flex-row gap-2">
             <PickerField label={repeating ? 'Starts' : 'Date'} value={firstDate === today ? 'Today' : formatShortDate(firstDate)} onPress={() => setPicker('date')} />
-            <PickerField label="Time" value={timeLabel(startTime, endTime)} onPress={() => setPicker('start')} />
+            {anytime ? null : <PickerField label="Time" value={timeLabel(startTime, endTime)} onPress={() => setPicker('start')} />}
           </View>
-          <View className="-mt-2 flex-row flex-wrap items-center gap-x-4 gap-y-1">
-            <Pressable accessibilityRole="button" onPress={() => setPicker('end')} hitSlop={8}>
-              <Text className="text-sm font-medium text-accent dark:text-accent-dark">{endTime ? 'Change end time' : 'Add end time'}</Text>
-            </Pressable>
-            {endTime ? (
-              <Pressable accessibilityRole="button" onPress={() => setEndTime(null)} hitSlop={8}>
-                <Text className="text-sm font-medium text-ink-muted">Remove end time</Text>
+          {anytime ? null : (
+            <View className="-mt-2 flex-row flex-wrap items-center gap-x-4 gap-y-1">
+              <Pressable accessibilityRole="button" onPress={() => setPicker('end')} hitSlop={8}>
+                <Text className="text-sm font-medium text-accent dark:text-accent-dark">{endTime ? 'Change end time' : 'Add end time'}</Text>
               </Pressable>
-            ) : null}
-          </View>
+              {endTime ? (
+                <Pressable accessibilityRole="button" onPress={() => setEndTime(null)} hitSlop={8}>
+                  <Text className="text-sm font-medium text-ink-muted">Remove end time</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          )}
 
           {repeating ? (
             <Field label="Keep going until">
@@ -194,12 +208,16 @@ export function GoalForm({
           <View className="flex-row items-center justify-between rounded-2xl border border-line bg-card px-4 py-3 dark:border-line-dark dark:bg-card-dark">
             <View className="mr-3 flex-1">
               <Text className="text-base font-medium text-ink dark:text-white">Reminder</Text>
-              <Text className="text-sm text-ink-muted">A nudge each time it&apos;s due</Text>
+              <Text className="text-sm text-ink-muted">
+                {anytime
+                  ? `Every ${ANYTIME_REMINDER_HOURS} hours, ${formatTimeLabel(settings.startOfDay)} to ${formatTimeLabel(settings.endOfDay)}, until it’s done`
+                  : 'A nudge each time it’s due'}
+              </Text>
             </View>
             <Switch accessibilityLabel="Reminder" value={reminderMinutes !== null} thumbColor={palette.white} trackColor={{ true: theme.accent, false: theme.line }}
               onValueChange={(on) => setReminderMinutes(on ? lastReminder : null)} />
           </View>
-          {reminderMinutes !== null ? (
+          {reminderMinutes !== null && !anytime ? (
             <View className="mt-3 flex-row flex-wrap gap-2">
               {REMINDER_OPTIONS.map((item) => (
                 <Chip small key={String(item.value)} label={item.label} selected={reminderMinutes === item.value}

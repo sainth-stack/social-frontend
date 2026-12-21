@@ -56,6 +56,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/images/notification-icon.png",
           "color": "#3D5AFE",
           "defaultChannel": "task-reminders"
         }

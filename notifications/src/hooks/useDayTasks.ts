@@ -22,12 +22,15 @@ export function useDayTasks(dateKey: string) {
       { morning: [], afternoon: [], evening: [], night: [] },
     );
 
+    const anytime: TaskWithCategory[] = [];
     for (const task of dayTasks) {
-      grouped[timeOfDayFor(task.startTime, settings.startOfDay)].push(task);
+      if (task.anytime) anytime.push(task);
+      else grouped[timeOfDayFor(task.startTime, settings.startOfDay)].push(task);
     }
 
     return {
       tasks: dayTasks,
+      anytime,
       grouped,
       stats: summarizeDay(dateKey, dayTasks),
     };

@@ -15,7 +15,7 @@ import { requestAiPlans } from '@/services/AiPlanner';
 import { palette, useTheme } from '@/theme/tokens';
 import type { Goal, GoalPlanInput } from '@/types';
 import { addDays, formatShortDate, toDateKey, weekdayOf } from '@/utils/date';
-import { describeSchedule, goalsFromPlan, planLengthLabel } from '@/utils/planPrompt';
+import { describeSchedule, goalsFromPlan, planLengthLabel, reminderLabel } from '@/utils/planPrompt';
 
 type Mode = 'ai' | 'manual';
 
@@ -93,7 +93,7 @@ export function CreateScreen() {
         dayEnd: settings.endOfDay,
         categories: categories.map((item) => item.name),
         busySlots: tasks
-          .filter((item) => item.status === 'pending' && item.scheduledDate >= startDate && item.scheduledDate <= windowEnd)
+          .filter((item) => item.status === 'pending' && !item.anytime && item.scheduledDate >= startDate && item.scheduledDate <= windowEnd)
           .map((item) => ({ date: item.scheduledDate, startTime: item.startTime, endTime: item.endTime })),
       });
       const categoryId = (name: string | null) => (name ? categoryByName.get(name.toLowerCase()) ?? null : null);
@@ -358,7 +358,7 @@ function DraftCard({ goal, categoryName, categoryColor, onEdit, onDelete }: {
             {goal.reminderMinutes !== null ? (
               <View className="flex-row items-center gap-1">
                 <Bell size={11} color={theme.muted} />
-                <Text className="text-xs text-ink-muted">{goal.reminderMinutes === 0 ? 'On time' : `${goal.reminderMinutes} min before`}</Text>
+                <Text className="text-xs text-ink-muted">{reminderLabel(goal.reminderMinutes, schedule.anytime)}</Text>
               </View>
             ) : null}
           </View>

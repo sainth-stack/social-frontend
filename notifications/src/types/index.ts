@@ -28,6 +28,8 @@ export interface TaskSeries {
   repeatDays: number[];
   reminderMinutes: number | null;
   reminderEnabled: boolean;
+  /** Done whenever suits the user that day; reminders repeat until it's checked off. */
+  anytime: boolean;
   startDate: string;
   untilDate: string | null;
   goalId: string | null;
@@ -61,6 +63,8 @@ export interface GoalProgress {
 /** When a goal happens. Each scheduled day becomes a check-in the user ticks off. */
 export interface GoalSchedule {
   startDate: string;
+  /** No set time: reminders come every few hours through the day until it's checked off. */
+  anytime: boolean;
   startTime: string;
   endTime: string | null;
   repeatType: RepeatType;
@@ -100,6 +104,7 @@ export interface Task {
   repeatDays: number[];
   reminderMinutes: number | null;
   reminderEnabled: boolean;
+  anytime: boolean;
   seriesId: string | null;
   goalId: string | null;
   createdAt: string;
@@ -125,6 +130,7 @@ export interface TaskInput {
   repeatDays: number[];
   reminderMinutes: number | null;
   reminderEnabled: boolean;
+  anytime?: boolean;
   goalId?: string | null;
   untilDate?: string | null;
 }

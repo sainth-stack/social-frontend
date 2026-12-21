@@ -48,6 +48,26 @@ def test_ai_repeating_task_starts_at_next_occurrence_when_first_has_passed():
     assert len(result["warnings"]) == 1
 
 
+def test_ai_anytime_goals_need_no_time_and_block_no_slots():
+    today = datetime.now(timezone.utc).date()
+    payload = AiPlanIn(prompt="Habits", start_date=today.isoformat(), horizon_days=7, timezone="UTC",
+        day_start="09:00", day_end="17:00", busy_slots=[{"date": today.isoformat(), "start_time": "09:00", "end_time": "17:00"}])
+    result = validate_plan({"tasks": [
+        {"title": "Drink water", "date": today.isoformat(), "anytime": True, "start_time": None, "end_time": "10:00", "repeat_type": "daily"},
+        {"title": "Read", "date": today.isoformat(), "anytime": "true"},
+    ]}, payload)
+    assert [(item["title"], item["anytime"], item["start_time"], item["end_time"]) for item in result["tasks"]] == [
+        ("Drink water", True, "00:00", None), ("Read", True, "00:00", None),
+    ]
+    # Anytime goals start today even though the whole day is booked, and leave the slots free for timed goals.
+    assert result["tasks"][0]["date"] == today.isoformat() and not result["warnings"]
+
+
+def test_anytime_flag_is_part_of_the_task_contract():
+    assert TaskIn(title="Read", scheduled_date="2026-12-21", start_time="00:00", anytime=True).anytime is True
+    assert TaskIn(title="Read", scheduled_date="2026-12-21", start_time="09:00").anytime is False
+
+
 @pytest.mark.parametrize("tasks", [42, {}, "bad", None])
 def test_ai_malformed_array_is_controlled(tasks):
     payload = AiPlanIn(prompt="Work plan", start_date=(date.today() + timedelta(days=1)).isoformat())

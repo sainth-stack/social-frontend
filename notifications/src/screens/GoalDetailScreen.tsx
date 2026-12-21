@@ -15,7 +15,7 @@ import { usePlanner } from '@/contexts/PlannerContext';
 import { palette, useTheme } from '@/theme/tokens';
 import type { GoalPlanInput, GoalWithProgress, TaskWithCategory } from '@/types';
 import { formatLongDate, formatShortDate, nextStartSlot, toDateKey } from '@/utils/date';
-import { describeSchedule, timeLabel } from '@/utils/planPrompt';
+import { describeSchedule, reminderLabel, timeLabel } from '@/utils/planPrompt';
 
 const PAGE = 20;
 
@@ -33,7 +33,7 @@ function formInput(goal: GoalWithProgress): GoalPlanInput {
     description: goal.description,
     categoryId: goal.categoryId,
     reminderMinutes: goal.reminderMinutes,
-    schedule: goal.schedule ?? { startDate: slot.date, startTime: slot.time, endTime: null, repeatType: 'daily', repeatDays: [], untilDate: goal.targetDate },
+    schedule: goal.schedule ?? { startDate: slot.date, anytime: false, startTime: slot.time, endTime: null, repeatType: 'daily', repeatDays: [], untilDate: goal.targetDate },
   };
 }
 
@@ -88,7 +88,7 @@ export function GoalDetailScreen() {
         </Pressable>
         <View className="flex-1 py-2">
           <Text className="text-[15px] font-medium text-ink dark:text-white">
-            {task.scheduledDate === today ? 'Today' : formatShortDate(task.scheduledDate)} · {timeLabel(task.startTime, task.endTime)}
+            {task.scheduledDate === today ? 'Today' : formatShortDate(task.scheduledDate)} · {timeLabel(task.startTime, task.endTime, task.anytime)}
           </Text>
           {task.title !== goal.title ? <Text className="mt-0.5 text-xs text-ink-muted" numberOfLines={1}>{task.title}</Text> : null}
         </View>
@@ -149,7 +149,7 @@ export function GoalDetailScreen() {
             )}
             <View className="mt-1 flex-row items-center gap-1">
               <Bell size={11} color={theme.muted} />
-              <Text className="text-xs text-ink-muted">{goal.reminderMinutes === null ? 'No reminder' : goal.reminderMinutes === 0 ? 'Reminder on time' : `Reminder ${goal.reminderMinutes} min before`}</Text>
+              <Text className="text-xs text-ink-muted">{goal.reminderMinutes === null ? 'No reminder' : `Reminder: ${reminderLabel(goal.reminderMinutes, schedule?.anytime ?? false).toLowerCase()}`}</Text>
             </View>
           </View>
           <Text className="text-sm font-semibold text-accent dark:text-accent-dark">Edit</Text>

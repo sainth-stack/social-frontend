@@ -213,8 +213,8 @@ export function isMissedCandidate(status: TaskStatus): boolean {
   return status === 'pending';
 }
 
-export function taskDeadline(dateKey: string, startTime: string, endTime: string | null): Date {
-  const time = endTime && endTime.length > 0 ? endTime : startTime;
+export function taskDeadline(dateKey: string, startTime: string, endTime: string | null, anytime = false): Date {
+  const time = anytime ? '23:59' : endTime && endTime.length > 0 ? endTime : startTime;
   const [year, month, day] = dateKey.split('-').map(Number);
   const [hours, minutes] = time.split(':').map(Number);
   return new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, hours ?? 0, minutes ?? 0, 0, 0);
@@ -226,7 +226,9 @@ export function shouldMarkMissed(
   startTime: string,
   endTime: string | null,
   now: Date,
+  anytime = false,
 ): boolean {
   if (!isMissedCandidate(status)) return false;
-  return now.getTime() > taskDeadline(dateKey, startTime, endTime).getTime();
+  // An anytime check-in can still be done until the day is over.
+  return now.getTime() > taskDeadline(dateKey, startTime, endTime, anytime).getTime() + (anytime ? 60_000 : 0);
 }

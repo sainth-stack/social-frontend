@@ -293,7 +293,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setSettings(next);
       applyTheme(next.theme);
       await syncCloud();
-      if (['notificationsEnabled', 'notifyBefore', 'notifyAtTime', 'defaultReminderMinutes'].some((key) => key in patch)) await updateReminders(rescheduleAllNotifications);
+      if (['notificationsEnabled', 'notifyBefore', 'notifyAtTime', 'defaultReminderMinutes', 'startOfDay', 'endOfDay'].some((key) => key in patch)) await updateReminders(rescheduleAllNotifications);
     },
     [syncCloud, updateReminders],
   );

@@ -71,8 +71,8 @@ async function insertTaskRow(
     `INSERT INTO tasks (
       title, description, scheduled_date, start_time, end_time, category_id, priority, status,
       repeat_type, repeat_days, reminder_minutes, reminder_enabled, series_id, created_at, updated_at, completed_at,
-      goal_id, remote_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      goal_id, remote_id, anytime
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
     input.title.trim(),
     input.description?.trim() || null,
     input.scheduledDate,
@@ -90,6 +90,7 @@ async function insertTaskRow(
     extras.updatedAt ?? timestamp,
     input.goalId ?? null,
     remoteId,
+    input.anytime ? 1 : 0,
   );
   return result.lastInsertRowId;
 }
@@ -115,8 +116,8 @@ export async function createTask(input: TaskInput): Promise<Task> {
     await db.runAsync(
       `INSERT INTO task_series (
         id, title, description, start_time, end_time, category_id, priority, repeat_type, repeat_days,
-        reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id, anytime
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       seriesId,
       input.title.trim(),
       input.description?.trim() || null,
@@ -134,6 +135,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
       timestamp,
       input.goalId ?? null,
       seriesId,
+      input.anytime ? 1 : 0,
     );
   });
 
@@ -328,6 +330,7 @@ export async function materializeSeries(seriesId?: string): Promise<void> {
           repeatDays: series.repeatDays,
           reminderMinutes: series.reminderMinutes,
           reminderEnabled: series.reminderEnabled,
+          anytime: series.anytime,
           goalId: series.goalId,
         },
         // Generated occurrences carry the series' creation time, so a real edit made on another device always wins.
@@ -343,7 +346,7 @@ export async function reconcileMissedTasks(now = new Date()): Promise<number> {
   let updated = 0;
 
   for (const row of pending) {
-    if (shouldMarkMissed('pending', row.scheduled_date, row.start_time, row.end_time, now)) {
+    if (shouldMarkMissed('pending', row.scheduled_date, row.start_time, row.end_time, now, row.anytime === 1)) {
       // Missed is derived on every device, so it is not treated as an edit that needs syncing.
       await db.runAsync(`UPDATE tasks SET status = 'missed' WHERE id = ? AND status = 'pending'`, row.id);
       updated += 1;

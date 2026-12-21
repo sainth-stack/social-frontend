@@ -186,7 +186,19 @@ export async function migrateDb(db: SQLiteDatabase): Promise<void> {
       await db.execAsync('PRAGMA user_version = 5');
     });
   }
+  if (version < 6) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(ANYTIME_MIGRATION);
+      await db.runAsync('INSERT OR REPLACE INTO schema_migrations (version, applied_at) VALUES (?, ?)', 6, nowIso());
+      await db.execAsync('PRAGMA user_version = 6');
+    });
+  }
 }
+
+const ANYTIME_MIGRATION = `
+ALTER TABLE task_series ADD COLUMN anytime INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN anytime INTEGER NOT NULL DEFAULT 0;
+`;
 
 const MIGRATION_2 = `
 CREATE TABLE IF NOT EXISTS usage_daily (

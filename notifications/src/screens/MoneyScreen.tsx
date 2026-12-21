@@ -6,7 +6,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { EmptyState } from '@/components/EmptyState';
 import { ChevronRight, Landmark, Plus, Repeat, Upload } from '@/components/icons';
 import { AiBadge, AiSpark } from '@/components/Brand';
-import { ChangeBadge, FIXED_SPEND_COLOR, ShareBar, SpendChart, TransactionRow } from '@/components/MoneyWidgets';
+import { ChangeBadge, fixedSpendColor, ShareBar, SpendChart, TransactionRow } from '@/components/MoneyWidgets';
 import { RangeSelector } from '@/components/RangeSelector';
 import { Button, Card, Chip, Divider, Feedback, Header, IconButton, Section } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
@@ -128,7 +128,7 @@ export function MoneyScreen() {
 
   return (
     <Screen refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }}>
-      <Header title="Money" subtitle="Spending, savings and patterns from your bank statements."
+      <Header title="Money"
         right={accounts && accounts.length > 0 ? <IconButton label="Upload statement" tone="accent" onPress={upload}><Upload size={20} color={palette.white} /></IconButton> : undefined} />
 
       {error ? <Feedback message={error} error /> : null}
@@ -145,11 +145,12 @@ export function MoneyScreen() {
         />
       ) : accounts ? (
         <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 pb-1" className="-mx-5 mb-3" contentContainerStyle={{ paddingHorizontal: 20 }}>
-            <Chip small label="All accounts" selected={accountId === null} onPress={() => setAccountId(null)} />
-            {accounts.map((account) => <Chip key={account.id} small label={accountLabel(account)} selected={accountId === account.id} onPress={() => setAccountId(account.id)} />)}
-            <Chip small label="Manage" selected={false} onPress={() => router.push('/money/accounts')} />
-          </ScrollView>
+          {accounts.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 pb-1" className="-mx-5 mb-3" contentContainerStyle={{ paddingHorizontal: 20 }}>
+              <Chip small label="All accounts" selected={accountId === null} onPress={() => setAccountId(null)} />
+              {accounts.map((account) => <Chip key={account.id} small label={accountLabel(account)} selected={accountId === account.id} onPress={() => setAccountId(account.id)} />)}
+            </ScrollView>
+          ) : null}
           <RangeSelector range={range} presets={['week', 'month', 'year', 'custom']} weekStartsOn={settings.weekStartsOn} onChange={setRange} allowFuture={false} />
 
           {!summary ? (
@@ -311,7 +312,7 @@ function SpendSplit({ fixed, flexible }: { fixed: number; flexible: number }) {
     <View className="mt-5">
       <View className="h-2 flex-row gap-0.5 overflow-hidden rounded-full">
         <View style={{ flex: flexible, backgroundColor: theme.accent }} />
-        <View style={{ flex: fixed, backgroundColor: FIXED_SPEND_COLOR }} />
+        <View style={{ flex: fixed, backgroundColor: fixedSpendColor(theme.dark) }} />
       </View>
       <View className="mt-2.5 flex-row">
         <View className="flex-1">

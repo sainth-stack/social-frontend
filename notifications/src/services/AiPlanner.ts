@@ -18,6 +18,7 @@ export interface AiPlanTask {
   date: string;
   startTime: string;
   endTime: string | null;
+  anytime: boolean;
   priority: TaskPriority;
   repeatType: RepeatType;
   repeatDays: number[];
@@ -48,6 +49,7 @@ interface AiPlanResponse {
     date: string;
     start_time: string;
     end_time: string | null;
+    anytime?: boolean;
     priority: TaskPriority;
     repeat_type: RepeatType;
     repeat_days: number[];
@@ -75,6 +77,7 @@ function mapPlan(response: AiPlanResponse): AiPlan {
       date: task.date,
       startTime: task.start_time,
       endTime: task.end_time,
+      anytime: task.anytime === true,
       priority: task.priority,
       repeatType: task.repeat_type,
       repeatDays: task.repeat_days,

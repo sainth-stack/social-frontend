@@ -63,6 +63,9 @@ assert(shouldMarkMissed('pending', '2026-12-19', '09:00', null, now), 'pending p
 assert(!shouldMarkMissed('completed', '2026-12-19', '09:00', null, now), 'completed is never missed');
 assert(!shouldMarkMissed('skipped', '2026-12-19', '09:00', null, now), 'skipped is never missed');
 assert(!shouldMarkMissed('pending', '2026-12-19', '09:00', '11:00', now), 'end time extends the deadline');
+assert(!shouldMarkMissed('pending', '2026-12-19', '00:00', null, now, true), 'anytime check-ins stay open all day');
+assert(!shouldMarkMissed('pending', '2026-12-19', '00:00', null, new Date(2026, 11, 19, 23, 59, 30), true), 'anytime is open until midnight');
+assert(shouldMarkMissed('pending', '2026-12-18', '00:00', null, now, true), 'anytime is missed once the day is over');
 
 assert(occursOnDate('2026-12-21', 'weekdays', [], '2026-12-19'), 'Monday is a weekday');
 assert(!occursOnDate('2026-12-20', 'weekdays', [], '2026-12-19'), 'Sunday is not a weekday');

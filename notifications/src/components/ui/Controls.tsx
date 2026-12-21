@@ -49,7 +49,7 @@ export function Header({ title, subtitle, eyebrow, right }: { title: string; sub
       <View className="flex-1">
         {eyebrow ? <Text className="mb-2 text-xs font-semibold uppercase tracking-widest text-accent dark:text-accent-dark">{eyebrow}</Text> : null}
         <Text accessibilityRole="header" className="text-3xl font-bold tracking-tight text-ink dark:text-white">{title}</Text>
-        {subtitle ? <Text className="mt-2 text-sm leading-6 text-ink-muted dark:text-slate-400">{subtitle}</Text> : null}
+        {subtitle ? <Text className="mt-2 text-sm leading-6 text-ink-muted">{subtitle}</Text> : null}
       </View>
       {right}
     </View>

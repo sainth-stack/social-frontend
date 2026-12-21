@@ -1,6 +1,7 @@
 import { WEEKDAYS } from '../constants/planner';
 import type { GoalSchedule, RepeatType } from '../types';
 import { formatShortDate, formatTimeLabel, minutesFromTime } from './date';
+import { ANYTIME_REMINDER_HOURS } from './reminders';
 
 export interface PlannedSchedule {
   title: string;
@@ -8,6 +9,7 @@ export interface PlannedSchedule {
   date: string;
   startTime: string;
   endTime: string | null;
+  anytime: boolean;
   repeatType: RepeatType;
   repeatDays: number[];
   untilDate: string | null;
@@ -24,8 +26,9 @@ export interface PlannedGoal {
 function toSchedule(task: PlannedSchedule): GoalSchedule {
   return {
     startDate: task.date,
+    anytime: task.anytime,
     startTime: task.startTime,
-    endTime: task.endTime && task.endTime > task.startTime ? task.endTime : null,
+    endTime: !task.anytime && task.endTime && task.endTime > task.startTime ? task.endTime : null,
     repeatType: task.repeatType,
     repeatDays: task.repeatDays,
     untilDate: task.repeatType !== 'none' && task.untilDate && task.untilDate >= task.date ? task.untilDate : null,
@@ -98,13 +101,23 @@ export function scheduleLabel(task: { date: string; repeatType: RepeatType; repe
   }
 }
 
-/** e.g. "Every day · 9:00 PM · 30m" or "Once on Dec 21 · 9:00 AM". */
+export const ANYTIME_LABEL = 'Any time of day';
+
+/** e.g. "Every day · 9:00 PM · 30m", "Once on Dec 21 · 9:00 AM" or "Weekdays · Any time of day". */
 export function describeSchedule(schedule: GoalSchedule): string {
   const when = scheduleLabel({ date: schedule.startDate, repeatType: schedule.repeatType, repeatDays: schedule.repeatDays });
-  return `${when} · ${timeLabel(schedule.startTime, schedule.endTime)}`;
+  return `${when} · ${timeLabel(schedule.startTime, schedule.endTime, schedule.anytime)}`;
 }
 
-export function timeLabel(startTime: string, endTime: string | null): string {
+/** e.g. "15 min before", "On time" or, for anytime goals, "Every 4 hours until done". */
+export function reminderLabel(reminderMinutes: number | null, anytime: boolean): string {
+  if (reminderMinutes === null) return 'No reminder';
+  if (anytime) return `Every ${ANYTIME_REMINDER_HOURS} hours until done`;
+  return reminderMinutes === 0 ? 'On time' : `${reminderMinutes} min before`;
+}
+
+export function timeLabel(startTime: string, endTime: string | null, anytime = false): string {
+  if (anytime) return ANYTIME_LABEL;
   const start = formatTimeLabel(startTime);
   if (!endTime) return start;
   const minutes = minutesFromTime(endTime) - minutesFromTime(startTime);

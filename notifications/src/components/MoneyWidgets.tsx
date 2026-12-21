@@ -56,7 +56,8 @@ export function ShareBar({ percent, color }: { percent: number; color: string })
   );
 }
 
-export const FIXED_SPEND_COLOR = '#A5B4FC';
+/** Rent, EMIs and other fixed spending; a softer shade of the accent that stays distinct from it in both themes. */
+export const fixedSpendColor = (dark: boolean) => (dark ? '#4C5384' : '#A5B4FC');
 
 /** Spending bars. When rent, EMIs and similar commitments exist they can be hidden so everyday patterns stay readable. */
 export function SpendChart({ points, granularity }: { points: { label: string; expense: number; fixed: number }[]; granularity: 'day' | 'month' }) {
@@ -113,7 +114,7 @@ export function SpendChart({ points, granularity }: { points: { label: string; e
             yAxis={[{ font, tickCount: 4, labelColor: axisColor, lineColor, formatYLabel: (value) => formatMoneyCompact(Number(value)) }]}>
             {({ points: chartPoints, chartBounds }) => (
               <>
-                <Bar points={chartPoints.total} chartBounds={chartBounds} color={showAll && hasFixed ? FIXED_SPEND_COLOR : theme.accent} roundedCorners={{ topLeft: 4, topRight: 4 }} innerPadding={0.35} />
+                <Bar points={chartPoints.total} chartBounds={chartBounds} color={showAll && hasFixed ? fixedSpendColor(dark) : theme.accent} roundedCorners={{ topLeft: 4, topRight: 4 }} innerPadding={0.35} />
                 {showAll && hasFixed ? <Bar points={chartPoints.flexible} chartBounds={chartBounds} color={theme.accent} innerPadding={0.35} /> : null}
               </>
             )}
@@ -123,7 +124,7 @@ export function SpendChart({ points, granularity }: { points: { label: string; e
       {showAll && hasFixed ? (
         <View className="mt-3 flex-row gap-4">
           <Legend color={theme.accent} label="Day-to-day" />
-          <Legend color={FIXED_SPEND_COLOR} label="Rent, EMIs & other fixed" />
+          <Legend color={fixedSpendColor(dark)} label="Rent, EMIs & other fixed" />
         </View>
       ) : null}
       {busiest && busiest.total > 0 ? (

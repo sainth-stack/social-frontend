@@ -1,3 +1,17 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    --ink-muted: 107 111 118;
+    --ink-faint: 154 158 166;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink-muted: 168 173 184;
+      --ink-faint: 128 133 144;
+    }
+  }
+}

@@ -13,12 +13,17 @@ import {
 import { getSettings } from '@/database/settings';
 import type { Task } from '@/types';
 import { addDays, toDateKey } from '@/utils/date';
-import { reminderMoments } from '@/utils/reminders';
+import { reminderMessage, reminderMoments } from '@/utils/reminders';
 import { createAsyncQueue } from '@/utils/asyncQueue';
 
 const enqueueNotifications = createAsyncQueue();
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
+
+export const CHECK_IN_CATEGORY = 'check-in';
+export const MARK_DONE_ACTION = 'mark-done';
+// iOS keeps at most 64 pending local notifications; Android allows far more.
+const MAX_SCHEDULED = Platform.OS === 'ios' ? 60 : 200;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -28,6 +33,12 @@ Notifications.setNotificationHandler({
     shouldSetBadge: false,
   }),
 });
+
+async function ensureCategories(): Promise<void> {
+  await Notifications.setNotificationCategoryAsync(CHECK_IN_CATEGORY, [
+    { identifier: MARK_DONE_ACTION, buttonTitle: 'Mark done', options: { opensAppToForeground: true } },
+  ]);
+}
 
 async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
@@ -57,8 +68,26 @@ export async function requestNotificationPermission(): Promise<PermissionState> 
   return requested.status === 'denied' ? 'denied' : 'undetermined';
 }
 
+/** Android 12+ can delay reminders by up to an hour unless the user allows "Alarms & reminders". */
+export async function canDeliverOnTime(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  const result = await Notifications.getExactAlarmPermissionsAsync().catch(() => null);
+  return result?.granted ?? true;
+}
+
+export async function requestOnTimeDelivery(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  const result = await Notifications.requestExactAlarmPermissionsAsync();
+  if (!result.granted) return false;
+  // Reminders scheduled before the grant stay inexact until they are scheduled again.
+  await cancelAllTaskNotifications();
+  await rescheduleAllNotifications();
+  return true;
+}
+
 export async function initializeNotifications(): Promise<PermissionState> {
   await ensureAndroidChannel();
+  await ensureCategories().catch(() => undefined);
   return getNotificationPermission();
 }
 
@@ -102,10 +131,11 @@ async function reconcileNotifications(): Promise<void> {
   const horizon = addDays(today, NOTIFICATION_HORIZON_DAYS);
   const tasks = settings.notificationsEnabled && permission === 'granted' ? await listUpcomingReminderTasks(today, horizon) : [];
   const existing = await Notifications.getAllScheduledNotificationsAsync();
-  const desired = tasks.flatMap((task) => reminderMoments(task, settings.notifyBefore, settings.notifyAtTime)
+  const desired = tasks.flatMap((task) => reminderMoments(task, settings)
     .filter((moment) => moment.date.getTime() > Date.now() + 5000)
     .map((moment) => ({ task, ...moment, key: `dayflow:${task.id}:${moment.kind}:${moment.date.getTime()}:${task.updatedAt}` })))
-    .sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, 60);
+    .sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, MAX_SCHEDULED);
+  await dismissFinished(new Set(tasks.map((task) => task.id)));
   const desiredKeys = new Set(desired.map((item) => item.key));
   const kept = new Set<string>();
   for (const request of existing) {
@@ -118,7 +148,12 @@ async function reconcileNotifications(): Promise<void> {
     const identifier = kept.has(item.key)
       ? existing.find((request) => request.content.data?.scheduleKey === item.key)!.identifier
       : await Notifications.scheduleNotificationAsync({
-        content: { title: item.kind === 'before' ? 'Coming up next' : 'Time for your goal', body: `${item.task.title} · ${item.task.startTime}`, sound: 'default', data: { taskId: item.task.id, date: item.task.scheduledDate, scheduleKey: item.key } },
+        content: {
+          ...reminderMessage(item.task, item.kind),
+          sound: 'default',
+          categoryIdentifier: CHECK_IN_CATEGORY,
+          data: { taskId: item.task.id, date: item.task.scheduledDate, scheduleKey: item.key },
+        },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: item.date, channelId: NOTIFICATION_CHANNEL_ID },
       });
     const taskRecords = records.get(item.task.id) ?? [];
@@ -126,6 +161,16 @@ async function reconcileNotifications(): Promise<void> {
   }
   await clearTaskNotifications();
   for (const [taskId, taskRecords] of records) await saveTaskNotifications(taskId, taskRecords);
+}
+
+/** Clears reminders still showing for check-ins that are done, skipped or gone. */
+async function dismissFinished(pendingIds: Set<number>): Promise<void> {
+  const presented = await Notifications.getPresentedNotificationsAsync().catch(() => []);
+  for (const item of presented) {
+    const taskId = Number(item.request.content.data?.taskId);
+    if (!Number.isFinite(taskId) || pendingIds.has(taskId)) continue;
+    await Notifications.dismissNotificationAsync(item.request.identifier).catch(() => undefined);
+  }
 }
 
 export async function sendTestNotification(): Promise<void> {

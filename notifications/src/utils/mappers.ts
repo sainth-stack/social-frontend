@@ -36,6 +36,7 @@ export interface SeriesRow {
   repeat_days: string | null;
   reminder_minutes: number | null;
   reminder_enabled: number;
+  anytime?: number;
   start_date: string;
   until_date: string | null;
   goal_id?: string | null;
@@ -57,6 +58,7 @@ export interface TaskRow {
   repeat_days: string | null;
   reminder_minutes: number | null;
   reminder_enabled: number;
+  anytime?: number;
   series_id: string | null;
   goal_id?: string | null;
   created_at: string;
@@ -128,6 +130,7 @@ export function mapSeries(row: SeriesRow): TaskSeries {
     repeatDays: parseRepeatDays(row.repeat_days),
     reminderMinutes: row.reminder_minutes,
     reminderEnabled: row.reminder_enabled === 1,
+    anytime: row.anytime === 1,
     startDate: row.start_date,
     untilDate: row.until_date,
     goalId: row.goal_id ?? null,
@@ -151,6 +154,7 @@ export function mapTask(row: TaskRow): Task {
     repeatDays: parseRepeatDays(row.repeat_days),
     reminderMinutes: row.reminder_minutes,
     reminderEnabled: row.reminder_enabled === 1,
+    anytime: row.anytime === 1,
     seriesId: row.series_id,
     goalId: row.goal_id ?? null,
     createdAt: row.created_at,

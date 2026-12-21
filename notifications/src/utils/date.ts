@@ -142,10 +142,9 @@ export function formatTimeLabel(timeKey: string): string {
 
 export function greetingForHour(hour: number, name?: string): string {
   const suffix = name?.trim() ? `, ${name.trim()}` : '';
-  if (hour < 12) return `Good Morning${suffix}!`;
-  if (hour < 17) return `Good Afternoon${suffix}!`;
-  if (hour < 21) return `Good Evening${suffix}!`;
-  return `Good Night${suffix}!`;
+  if (hour >= 5 && hour < 12) return `Good morning${suffix}`;
+  if (hour >= 12 && hour < 17) return `Good afternoon${suffix}`;
+  return `Good evening${suffix}`;
 }
 
 export function timeOfDayFor(timeKey: string, startOfDay = '05:00'): TimeOfDay {

@@ -7,6 +7,7 @@ export interface AssistantTask {
   date: string;
   startTime: string;
   endTime: string | null;
+  anytime: boolean;
   priority: TaskPriority;
   repeatType: RepeatType;
   repeatDays: number[];
@@ -47,6 +48,7 @@ function mapTask(raw: Raw): AssistantTask {
     date: str(raw.date),
     startTime: str(raw.start_time),
     endTime: strOrNull(raw.end_time),
+    anytime: raw.anytime === true,
     priority: (str(raw.priority) || 'medium') as TaskPriority,
     repeatType: (str(raw.repeat_type) || 'none') as RepeatType,
     repeatDays: Array.isArray(raw.repeat_days) ? (raw.repeat_days as number[]) : [],

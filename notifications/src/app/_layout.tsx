@@ -6,7 +6,7 @@ import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { LogBox, Platform, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ErrorState, LoadingState } from '@/components/ui/Screen';
@@ -14,26 +14,39 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { PlannerProvider, usePlanner } from '@/contexts/PlannerContext';
 import { ScreenTimeProvider } from '@/contexts/ScreenTimeContext';
 import { LoginScreen } from '@/screens/LoginScreen';
+import { MARK_DONE_ACTION } from '@/services/NotificationManager';
 import { notificationTaskId } from '@/utils/reminders';
 
+// NativeWind wraps every core component, which touches React Native's deprecated ImageBackground export.
+LogBox.ignoreLogs(['ImageBackground is deprecated']);
 SplashScreen.preventAutoHideAsync();
 SplashScreen.setOptions({ duration: 300, fade: true });
 
 function RootNavigator() {
-  const { ready, error } = usePlanner();
+  const { ready, error, tasks, setStatus } = usePlanner();
   const handled = useRef(new Set<string>());
+  const latest = useRef({ tasks, setStatus });
+  useEffect(() => { latest.current = { tasks, setStatus }; }, [tasks, setStatus]);
 
   useEffect(() => {
     if (!ready || error || Platform.OS === 'web') return;
     let active = true;
     const redirect = (response: Notifications.NotificationResponse | null) => {
-      if (!active || !response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      if (!active || !response) return;
+      const { actionIdentifier } = response;
+      if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER && actionIdentifier !== MARK_DONE_ACTION) return;
       const identifier = response.notification.request.identifier;
       const id = notificationTaskId(response.notification.request.content.data?.taskId);
-      if (id === null || handled.current.has(identifier)) return;
-      handled.current.add(identifier);
-      router.push(`/task/${id}`);
+      if (id === null || handled.current.has(`${identifier}:${actionIdentifier}`)) return;
+      handled.current.add(`${identifier}:${actionIdentifier}`);
       void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+      void Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
+      const task = latest.current.tasks.find((item) => item.id === id);
+      if (actionIdentifier === MARK_DONE_ACTION) {
+        if (task?.status === 'pending' || task?.status === 'missed') void latest.current.setStatus(id, 'completed').catch(() => undefined);
+        return;
+      }
+      router.push(task?.goalId ? `/goals/${task.goalId}` : `/task/${id}`);
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(redirect);
     void Notifications.getLastNotificationResponseAsync().then(redirect).catch(() => undefined);

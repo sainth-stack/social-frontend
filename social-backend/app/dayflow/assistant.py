@@ -78,7 +78,7 @@ sizes, payments per week, recurring payments and up to 6 months of history. Use 
  "actions": [ optional, only when the user asks you to add/plan/schedule something, or clearly agrees to your offer;
    one action per goal:
    {"type": "create_goal", "goal": {"title": "...", "description": "... or null", "target_date": "YYYY-MM-DD or null", "category": "one of the user's categories or null"},
-    "tasks": [exactly ONE schedule: {"title": "the goal title", "date": "YYYY-MM-DD", "start_time": "HH:MM", "end_time": "HH:MM or null", "priority": "low|medium|high", "repeat_type": "none|daily|weekdays|weekends|weekly|custom", "repeat_days": [0-6, 0 = Sunday], "until_date": "YYYY-MM-DD or null", "category": "... or null"}]}
+    "tasks": [exactly ONE schedule: {"title": "the goal title", "date": "YYYY-MM-DD", "anytime": true|false, "start_time": "HH:MM or null when anytime", "end_time": "HH:MM or null", "priority": "low|medium|high", "repeat_type": "none|daily|weekdays|weekends|weekly|custom", "repeat_days": [0-6, 0 = Sunday], "until_date": "YYYY-MM-DD or null", "category": "... or null"}]}
  ],
  "suggestions": ["up to 3 short follow-up questions the user might tap next"]}
 
@@ -101,6 +101,7 @@ Rules:
   not cheaper prices. You may mention the averages as a fact, never as a saving. A payment marked annual/yearly costs amount / 12 a
   month; never suggest moving an annual plan to monthly billing.
 - Schedule goals inside the user's day hours, after the snapshot's local_time when they are today, avoiding their existing check-ins. Use a repeat for anything done regularly; a one-off thing is a goal with repeat "none".
+- Goals that can be done whenever suits the user that day (drink water, read, call parents) get "anytime": true and no start_time; the app reminds them every 4 hours until it's done.
 - Format (rendered as markdown on a phone): open with a one-sentence direct answer that bolds the key number. Then, only if
   useful, a short **Label** line on its own followed by "- " bullets (one fact or step each, under 20 words) or "1." numbered
   steps. Bold only amounts, counts and names that matter, never whole sentences. A blank line between sections. No # headings,
@@ -139,7 +140,7 @@ def _category_names(db: Database, user_id: str) -> dict[str, str]:
 def _task_row(task: dict, categories: dict[str, str], goals: dict[str, str]) -> dict[str, Any]:
     return {
         "date": task.get("scheduled_date"),
-        "time": task.get("start_time") + (f"-{task['end_time']}" if task.get("end_time") else ""),
+        "time": "any time" if task.get("anytime") else task.get("start_time") + (f"-{task['end_time']}" if task.get("end_time") else ""),
         "title": task.get("title"),
         "status": task.get("status"),
         "priority": task.get("priority"),
@@ -317,7 +318,8 @@ def _plan_request(db: Database, user_id: str, today: date, payload: ChatIn, cont
         day_start=context["day_hours"]["start"],
         day_end=context["day_hours"]["end"],
         categories=context["categories"][:40],
-        busy_slots=[BusySlotIn(date=row["scheduled_date"], start_time=row["start_time"], end_time=row.get("end_time")) for row in upcoming[:400]],
+        busy_slots=[BusySlotIn(date=row["scheduled_date"], start_time=row["start_time"], end_time=row.get("end_time"))
+                    for row in upcoming if not row.get("anytime")][:400],
     )
 
 

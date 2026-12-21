@@ -2,9 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 
-import { AddTaskButton } from '@/components/AddTaskButton';
-import { Settings as SettingsIcon, Smartphone } from '@/components/icons';
-import { AiSpark } from '@/components/Brand';
+import { Plus, Settings as SettingsIcon, Smartphone } from '@/components/icons';
+import { AiBadge, AiSpark } from '@/components/Brand';
 import { DailySummary } from '@/components/DailySummary';
 import { EmptyState } from '@/components/EmptyState';
 import { NotificationManager } from '@/components/NotificationManager';
@@ -16,7 +15,7 @@ import { TIME_OF_DAY_LABELS, TIME_OF_DAY_ORDER } from '@/constants/planner';
 import { usePlanner } from '@/contexts/PlannerContext';
 import { useDayTasks } from '@/hooks/useDayTasks';
 import { Button, Card, Feedback, Header, IconButton } from '@/components/ui/Controls';
-import { useTheme } from '@/theme/tokens';
+import { palette, useTheme } from '@/theme/tokens';
 import type { DailyReview, TaskWithCategory } from '@/types';
 import { formatLongDate, greetingForHour, minutesFromTime, toDateKey, toTimeKey } from '@/utils/date';
 import { timeLabel } from '@/utils/planPrompt';
@@ -25,14 +24,15 @@ export function TodayScreen() {
   const today = toDateKey(new Date());
   const theme = useTheme();
   const { settings, tasks: allTasks, goals, setStatus, removeTask, moveTask, loadReview, refresh, reminderError } = usePlanner();
-  const { grouped, stats, tasks } = useDayTasks(today);
+  const { anytime, grouped, stats, tasks } = useDayTasks(today);
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [review, setReview] = useState<DailyReview | null>(null);
   const [rescheduleTask, setRescheduleTask] = useState<TaskWithCategory | null>(null);
   const now = new Date();
   const afterEndOfDay = minutesFromTime(toTimeKey(now)) >= minutesFromTime(settings.endOfDay);
-  const nextTask = tasks.find((task) => task.status === 'pending');
+  const nextTask = tasks.find((task) => task.status === 'pending' && !task.anytime) ?? tasks.find((task) => task.status === 'pending');
+  const firstRun = goals.length === 0 && allTasks.length === 0;
   const run = async (action: () => Promise<void>) => {
     setActionError(null);
     try { await action(); } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not update your planner. Please try again.'); }
@@ -52,8 +52,13 @@ export function TodayScreen() {
         setRefreshing(true);
         void run(refresh).finally(() => setRefreshing(false));
       }}>
-        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)} subtitle="Show up for your goals, one check-in at a time."
-          right={<IconButton label="Settings" onPress={() => router.push('/settings')}><SettingsIcon size={20} color={theme.text} /></IconButton>} />
+        <Header eyebrow={formatLongDate(today)} title={greetingForHour(now.getHours(), settings.displayName)}
+          right={
+            <View className="flex-row gap-2">
+              <IconButton label="Settings" onPress={() => router.push('/settings')}><SettingsIcon size={20} color={theme.text} /></IconButton>
+              <IconButton label="New goal" tone="accent" onPress={() => router.push({ pathname: '/task/new', params: { date: today } })}><Plus size={22} color={palette.white} /></IconButton>
+            </View>
+          } />
         <NotificationManager />
         {actionError ? <Feedback message={actionError} error /> : null}
         {reminderError ? <Feedback message={reminderError} error /> : null}
@@ -61,14 +66,14 @@ export function TodayScreen() {
           <Card className="mb-4">
             <Text className="text-xs font-bold uppercase tracking-widest text-accent dark:text-accent-dark">Up next</Text>
             <Text className="mt-3 text-2xl font-semibold text-ink dark:text-white">{nextTask.title}</Text>
-            <Text className="mb-4 mt-2 text-sm text-ink-muted">{timeLabel(nextTask.startTime, nextTask.endTime)}{nextTask.categoryName ? ` · ${nextTask.categoryName}` : ''}</Text>
+            <Text className="mb-4 mt-2 text-sm text-ink-muted">{timeLabel(nextTask.startTime, nextTask.endTime, nextTask.anytime)}{nextTask.categoryName ? ` · ${nextTask.categoryName}` : ''}</Text>
             <View className="flex-row flex-wrap gap-3">
               <Button title="Check off" onPress={() => void run(() => setStatus(nextTask.id, 'completed'))} />
               <Button title={nextTask.goalId ? 'Open goal' : 'Open'} variant="secondary" onPress={() => openTask(nextTask)} />
             </View>
           </Card>
         ) : null}
-        <DashboardSummary tasks={allTasks} goals={goals} weekStartsOn={settings.weekStartsOn} startOfDay={settings.startOfDay} />
+        {firstRun ? <Welcome /> : <DashboardSummary tasks={allTasks} goals={goals} weekStartsOn={settings.weekStartsOn} startOfDay={settings.startOfDay} />}
 
         {afterEndOfDay || stats.total > 0 ? (
           <View className="mt-4">
@@ -77,18 +82,19 @@ export function TodayScreen() {
         ) : null}
 
         <View className="mt-6">
-          {tasks.length === 0 ? (
+          {firstRun ? null : tasks.length === 0 ? (
             <View className="mb-5">
-              <EmptyState title="Nothing due today" message="Create a goal and Dayflow AI will schedule it and remind you when it's time." actionLabel="Create a goal" onAction={() => router.push('/task/new')} />
+              <EmptyState title="Nothing due today" message="Enjoy the free day, or add something you want to get done." actionLabel="New goal" onAction={() => router.push({ pathname: '/task/new', params: { date: today } })} />
             </View>
           ) : (
-            TIME_OF_DAY_ORDER.map((slot) =>
-              grouped[slot].length === 0 ? null : (
+            (['anytime', ...TIME_OF_DAY_ORDER] as const).map((slot) => {
+              const slotTasks = slot === 'anytime' ? anytime : grouped[slot];
+              return slotTasks.length === 0 ? null : (
                 <View key={slot} className="mb-5">
                   <Text className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">
-                    {TIME_OF_DAY_LABELS[slot]}
+                    {slot === 'anytime' ? 'Any time today' : TIME_OF_DAY_LABELS[slot]}
                   </Text>
-                  {grouped[slot].map((task) => (
+                  {slotTasks.map((task) => (
                     <TaskCard
                       key={task.id}
                       task={task}
@@ -102,16 +108,15 @@ export function TodayScreen() {
                     />
                   ))}
                 </View>
-              ),
-            )
+              );
+            })
           )}
         </View>
         <View className="mb-4 flex-row gap-3">
-          <QuickLink title="Goals with AI" subtitle="Describe them, get a schedule" icon={<AiSpark size={20} />} onPress={() => router.push('/task/new')} />
+          {firstRun ? null : <QuickLink title="Goals with AI" subtitle="Describe them, get a schedule" icon={<AiSpark size={20} />} onPress={() => router.push('/task/new')} />}
           <QuickLink title="Screen time" subtitle="See where your day goes" icon={<Smartphone size={18} color={theme.accent} />} onPress={() => router.push('/screentime')} />
         </View>
       </Screen>
-      <AddTaskButton date={today} />
       <RescheduleSheet
         key={rescheduleTask?.id ?? 'none'}
         task={rescheduleTask}
@@ -127,6 +132,22 @@ export function TodayScreen() {
         }}
       />
     </View>
+  );
+}
+
+function Welcome() {
+  return (
+    <Card>
+      <AiBadge size={44} />
+      <Text className="mt-4 text-xl font-semibold text-ink dark:text-white">Plan your first goal</Text>
+      <Text className="mt-1.5 text-sm leading-5 text-ink-muted">
+        {'Say what you want to do, like “run three times a week”. Dayflow AI fits it around your day and reminds you when it’s time.'}
+      </Text>
+      <View className="mt-5 gap-2.5">
+        <Button title="Create with AI" onPress={() => router.push('/task/new')} />
+        <Button title="Add one myself" variant="secondary" onPress={() => router.push({ pathname: '/task/new', params: { mode: 'manual' } })} />
+      </View>
+    </Card>
   );
 }
 

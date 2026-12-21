@@ -7,7 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { STATUS_LABELS } from '@/constants/planner';
 import type { TaskWithCategory } from '@/types';
 import { formatTimeLabel, toDateKey } from '@/utils/date';
-import { scheduleLabel } from '@/utils/planPrompt';
+import { ANYTIME_LABEL, scheduleLabel } from '@/utils/planPrompt';
 import { Button, Sheet } from '@/components/ui/Controls';
 import { palette, useTheme } from '@/theme/tokens';
 
@@ -93,8 +93,7 @@ export function TaskCard({
           </Text>
           </Pressable>
           <Text className="mt-1 text-sm text-ink-muted">
-            {formatTimeLabel(task.startTime)}
-            {task.endTime ? ` – ${formatTimeLabel(task.endTime)}` : ''}
+            {task.anytime ? ANYTIME_LABEL : `${formatTimeLabel(task.startTime)}${task.endTime ? ` – ${formatTimeLabel(task.endTime)}` : ''}`}
           </Text>
           <View className="mt-3 flex-row flex-wrap items-center gap-2">
             {task.categoryName ? (
@@ -128,7 +127,7 @@ export function TaskCard({
       <Sheet visible={actionsOpen} title={task.title} onClose={() => setActionsOpen(false)}>
         {canCheckOff ? <Button title={completed ? 'Undo check-in' : 'Check off'} onPress={() => action(onToggleComplete)} /> : null}
         <Button title={task.goalId ? 'Open goal' : 'Edit'} variant="secondary" onPress={() => action(onEdit)} />
-        <Button title="Move to another time" variant="secondary" onPress={() => action(onReschedule)} />
+        <Button title={task.anytime ? 'Move to another day' : 'Move to another time'} variant="secondary" onPress={() => action(onReschedule)} />
         {task.status === 'pending' || task.status === 'missed' ? <Button title="Skip this day" variant="secondary" onPress={() => action(onSkip)} /> : null}
         <Button title="Remove" variant="danger" onPress={() => action(onDelete)} />
       </Sheet>

@@ -60,6 +60,7 @@ interface ScheduleRow {
   until_date: string | null;
   reminder_minutes: number | null;
   reminder_enabled: number;
+  anytime: number;
   created_at: string;
 }
 
@@ -68,12 +69,12 @@ async function schedulesByGoal(): Promise<Map<string, ScheduleInfo>> {
   const db = await getDatabase();
   const today = toDateKey(new Date());
   const series = await db.getAllAsync<ScheduleRow>(
-    `SELECT goal_id, start_date, start_time, end_time, repeat_type, repeat_days, until_date, reminder_minutes, reminder_enabled, created_at
+    `SELECT goal_id, start_date, start_time, end_time, repeat_type, repeat_days, until_date, reminder_minutes, reminder_enabled, anytime, created_at
      FROM task_series WHERE goal_id IS NOT NULL ORDER BY created_at ASC`,
   );
   const once = await db.getAllAsync<ScheduleRow & { status: string }>(
     `SELECT goal_id, scheduled_date AS start_date, start_time, end_time, 'none' AS repeat_type, NULL AS repeat_days, NULL AS until_date,
-       reminder_minutes, reminder_enabled, created_at, status
+       reminder_minutes, reminder_enabled, anytime, created_at, status
      FROM tasks WHERE goal_id IS NOT NULL AND series_id IS NULL ORDER BY scheduled_date ASC, start_time ASC`,
   );
   const grouped = new Map<string, { active: ScheduleRow[]; ended: ScheduleRow[] }>();
@@ -98,6 +99,7 @@ async function schedulesByGoal(): Promise<Map<string, ScheduleInfo>> {
       schedule: row
         ? {
             startDate: row.start_date,
+            anytime: row.anytime === 1,
             startTime: row.start_time,
             endTime: row.end_time,
             repeatType: row.repeat_type as RepeatType,
@@ -178,6 +180,8 @@ export async function deleteGoal(id: string, removeOpenTasks: boolean): Promise<
 }
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Anytime check-ins keep a start time so they sort first in the day. */
+export const ANYTIME_START = '00:00';
 
 function isDateKey(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && toDateKey(new Date(`${value}T12:00:00`)) === value;
@@ -187,8 +191,8 @@ function validatePlan(input: GoalPlanInput): void {
   const { schedule } = input;
   if (!input.title.trim()) throw new Error('Give your goal a short title.');
   if (!isDateKey(schedule.startDate)) throw new Error('Choose a valid start date.');
-  if (!TIME_PATTERN.test(schedule.startTime)) throw new Error('Choose a valid time.');
-  if (schedule.endTime && (!TIME_PATTERN.test(schedule.endTime) || schedule.endTime <= schedule.startTime)) throw new Error('The end time must be later than the start time.');
+  if (!schedule.anytime && !TIME_PATTERN.test(schedule.startTime)) throw new Error('Choose a valid time.');
+  if (!schedule.anytime && schedule.endTime && (!TIME_PATTERN.test(schedule.endTime) || schedule.endTime <= schedule.startTime)) throw new Error('The end time must be later than the start time.');
   if (schedule.repeatDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) throw new Error('Choose valid repeat days.');
   if (schedule.repeatType === 'custom' && schedule.repeatDays.length === 0) throw new Error('Choose at least one day to repeat on.');
   if (schedule.untilDate && (!isDateKey(schedule.untilDate) || schedule.untilDate < schedule.startDate)) throw new Error('The end date must be on or after the start date.');
@@ -199,7 +203,8 @@ function targetDateOf(schedule: GoalSchedule): string | null {
 }
 
 function sameSchedule(a: GoalSchedule, b: GoalSchedule): boolean {
-  return a.startDate === b.startDate && a.startTime === b.startTime && (a.endTime ?? null) === (b.endTime ?? null) && a.repeatType === b.repeatType
+  if (a.anytime !== b.anytime) return false;
+  return a.startDate === b.startDate && (a.anytime || a.startTime === b.startTime) && (a.endTime ?? null) === (b.endTime ?? null) && a.repeatType === b.repeatType
     && serializeRepeatDays(a.repeatDays) === serializeRepeatDays(b.repeatDays) && (a.untilDate ?? null) === (b.untilDate ?? null);
 }
 
@@ -208,14 +213,17 @@ async function insertSchedule(db: SQLiteDatabase, goalId: string, input: GoalPla
   const { schedule } = input;
   const title = input.title.trim();
   const description = input.description?.trim() || null;
+  const anytime = schedule.anytime ? 1 : 0;
+  const startTime = schedule.anytime ? ANYTIME_START : schedule.startTime;
+  const endTime = schedule.anytime ? null : schedule.endTime;
   const repeatDays = serializeRepeatDays(schedule.repeatType === 'weekly' || schedule.repeatType === 'custom' ? schedule.repeatDays : []);
   const reminderEnabled = input.reminderMinutes !== null ? 1 : 0;
   const seriesId = schedule.repeatType === 'none' ? null : Crypto.randomUUID();
   if (seriesId) {
     await db.runAsync(`INSERT INTO task_series (id, title, description, start_time, end_time, category_id, priority, repeat_type, repeat_days,
-      reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id)
-      VALUES (?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, seriesId, title, description, schedule.startTime, schedule.endTime, input.categoryId,
-      schedule.repeatType, repeatDays, input.reminderMinutes, reminderEnabled, schedule.startDate, schedule.untilDate, timestamp, timestamp, goalId, seriesId);
+      reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, goal_id, remote_id, anytime)
+      VALUES (?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, seriesId, title, description, startTime, endTime, input.categoryId,
+      schedule.repeatType, repeatDays, input.reminderMinutes, reminderEnabled, schedule.startDate, schedule.untilDate, timestamp, timestamp, goalId, seriesId, anytime);
     for (const date of skipDates) {
       await db.runAsync('INSERT OR IGNORE INTO series_exceptions (series_id, scheduled_date, created_at) VALUES (?, ?, ?)', seriesId, date, timestamp);
     }
@@ -227,9 +235,9 @@ async function insertSchedule(db: SQLiteDatabase, goalId: string, input: GoalPla
   for (const date of dates) {
     if (skipDates.has(date)) continue;
     await db.runAsync(`INSERT INTO tasks (title, description, scheduled_date, start_time, end_time, category_id, priority, status, repeat_type, repeat_days,
-      reminder_minutes, reminder_enabled, series_id, created_at, updated_at, goal_id, remote_id)
-      VALUES (?, ?, ?, ?, ?, ?, 'medium', 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, title, description, date, schedule.startTime, schedule.endTime, input.categoryId,
-      schedule.repeatType, repeatDays, input.reminderMinutes, reminderEnabled, seriesId, timestamp, timestamp, goalId, seriesId ? `${seriesId}_${date}` : Crypto.randomUUID());
+      reminder_minutes, reminder_enabled, series_id, created_at, updated_at, goal_id, remote_id, anytime)
+      VALUES (?, ?, ?, ?, ?, ?, 'medium', 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, title, description, date, startTime, endTime, input.categoryId,
+      schedule.repeatType, repeatDays, input.reminderMinutes, reminderEnabled, seriesId, timestamp, timestamp, goalId, seriesId ? `${seriesId}_${date}` : Crypto.randomUUID(), anytime);
   }
 }
 

@@ -137,7 +137,7 @@ assert(scheduleLabel({ date: '2026-12-21', repeatType: 'custom', repeatDays: [5,
 assert(scheduleLabel({ date: '2026-12-21', repeatType: 'weekdays', repeatDays: [] }) === 'Weekdays', 'weekday label');
 
 const planned = (title: string, extra: Partial<PlannedSchedule> = {}): PlannedSchedule => ({
-  title, description: null, date: '2026-12-21', startTime: '21:00', endTime: '21:30', repeatType: 'daily', repeatDays: [], untilDate: '2027-01-20', category: null, ...extra,
+  title, description: null, date: '2026-12-21', startTime: '21:00', endTime: '21:30', anytime: false, repeatType: 'daily', repeatDays: [], untilDate: '2027-01-20', category: null, ...extra,
 });
 const single = goalsFromPlan({ title: 'Read more', description: 'Finish 2 books', category: 'Personal' }, [planned('Read 20 pages')]);
 assert(single.length === 1 && single[0]?.title === 'Read more' && single[0].category === 'Personal', 'one schedule keeps the goal');
@@ -146,7 +146,9 @@ const split = goalsFromPlan({ title: 'Get fit', description: null, category: 'He
 assert(split.map((goal) => goal.title).join() === 'Run,Stretch', 'several schedules become separate goals');
 assert(split[0]?.category === 'Health' && split[1]?.category === 'Exercise' && split[1]?.schedule.endTime === null, 'split goals inherit category; bad end times drop');
 assert(goalsFromPlan(null, [planned('Pay rent', { repeatType: 'none', untilDate: '2027-01-01' })])[0]?.schedule.untilDate === null, 'one-time goals have no end date');
-const summary = describeSchedule({ startDate: '2026-12-21', startTime: '21:00', endTime: '21:30', repeatType: 'daily', repeatDays: [], untilDate: null });
+const summary = describeSchedule({ startDate: '2026-12-21', anytime: false, startTime: '21:00', endTime: '21:30', repeatType: 'daily', repeatDays: [], untilDate: null });
 assert(summary.startsWith('Every day · ') && summary.endsWith(' · 30m'), 'schedule summary');
+assert(describeSchedule({ startDate: '2026-12-21', anytime: true, startTime: '00:00', endTime: null, repeatType: 'weekdays', repeatDays: [], untilDate: null }) === 'Weekdays · Any time of day', 'anytime summary');
+assert(goalsFromPlan(null, [planned('Drink water', { anytime: true })])[0]?.schedule.endTime === null, 'anytime goals have no end time');
 
 console.log('Insight tests passed');

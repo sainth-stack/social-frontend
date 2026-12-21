@@ -3,17 +3,16 @@ import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router } from 'expo-router';
 
-import { AddTaskButton } from '@/components/AddTaskButton';
 import { CalendarView, groupTasksByDate, WeekStrip } from '@/components/CalendarView';
 import { EmptyState } from '@/components/EmptyState';
 import { ProgressBar } from '@/components/GoalCard';
 import { Clock, Plus } from '@/components/icons';
 import { RescheduleSheet } from '@/components/RescheduleSheet';
 import { confirmRemoveTask, openTask, TaskCard } from '@/components/TaskCard';
-import { Button, Chip, Feedback, Header } from '@/components/ui/Controls';
+import { Button, Chip, Feedback, Header, IconButton } from '@/components/ui/Controls';
 import { Screen } from '@/components/ui/Screen';
 import { usePlanner } from '@/contexts/PlannerContext';
-import { useTheme } from '@/theme/tokens';
+import { palette, useTheme } from '@/theme/tokens';
 import type { TaskWithCategory } from '@/types';
 import { completionPercent } from '@/utils/analytics';
 import { addDays, addMonths, combineDateAndTime, formatLongDate, formatTimeLabel, parseDateKey, toDateKey, toTimeKey } from '@/utils/date';
@@ -96,7 +95,7 @@ export function CalendarScreen() {
         description: null,
         categoryId: categoryFilter,
         reminderMinutes: settings.notificationsEnabled ? settings.defaultReminderMinutes : null,
-        schedule: { startDate: selectedDate, startTime: quickTime, endTime: null, repeatType: 'none', repeatDays: [], untilDate: null },
+        schedule: { startDate: selectedDate, anytime: false, startTime: quickTime, endTime: null, repeatType: 'none', repeatDays: [], untilDate: null },
       });
       setQuickTitle('');
     });
@@ -112,14 +111,17 @@ export function CalendarScreen() {
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
       <Screen>
         <Header
-          eyebrow="Make time for your priorities"
           title="Calendar"
-          subtitle="See every day at a glance, filter by category or goal, and plan ahead."
-          right={<Button title="Today" variant="secondary" onPress={goToday} />}
+          right={
+            <View className="flex-row gap-2">
+              <Button size="sm" title="Today" variant="secondary" onPress={goToday} />
+              <IconButton label="New goal" tone="accent" onPress={() => router.push({ pathname: '/task/new', params: { date: selectedDate } })}><Plus size={22} color={palette.white} /></IconButton>
+            </View>
+          }
         />
         {actionError ? <Feedback message={actionError} error /> : null}
 
-        <View className="mt-5 flex-row rounded-full bg-card p-1 dark:bg-card-dark">
+        <View className="flex-row rounded-full border border-line bg-card p-1 dark:border-line-dark dark:bg-card-dark">
           {(['month', 'week'] as const).map((value) => (
             <Pressable
               key={value}
@@ -132,19 +134,21 @@ export function CalendarScreen() {
           ))}
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-3" contentContainerStyle={{ gap: 8 }}>
-          <Chip label="All categories" selected={categoryFilter === null} onPress={() => setCategoryFilter(null)} />
-          {categories.map((category) => (
-            <Chip key={category.id} label={category.name} selected={categoryFilter === category.id} onPress={() => setCategoryFilter(categoryFilter === category.id ? null : category.id)} />
-          ))}
-        </ScrollView>
-        {goals.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-2" contentContainerStyle={{ gap: 8 }}>
-            <Chip label="All goals" selected={goalFilter === null} onPress={() => setGoalFilter(null)} />
-            {activeGoals.map((goal) => (
-              <Chip key={goal.id} label={goal.title} selected={goalFilter === goal.id} onPress={() => setGoalFilter(goalFilter === goal.id ? null : goal.id)} />
+        {tasks.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 mt-3" contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
+            <Chip small label="All categories" selected={categoryFilter === null} onPress={() => setCategoryFilter(null)} />
+            {categories.map((category) => (
+              <Chip small key={category.id} label={category.name} selected={categoryFilter === category.id} onPress={() => setCategoryFilter(categoryFilter === category.id ? null : category.id)} />
             ))}
-            {hasLooseTasks ? <Chip label="No goal" selected={goalFilter === NO_GOAL} onPress={() => setGoalFilter(goalFilter === NO_GOAL ? null : NO_GOAL)} /> : null}
+          </ScrollView>
+        ) : null}
+        {goals.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 mt-2" contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
+            <Chip small label="All goals" selected={goalFilter === null} onPress={() => setGoalFilter(null)} />
+            {activeGoals.map((goal) => (
+              <Chip small key={goal.id} label={goal.title} selected={goalFilter === goal.id} onPress={() => setGoalFilter(goalFilter === goal.id ? null : goal.id)} />
+            ))}
+            {hasLooseTasks ? <Chip small label="No goal" selected={goalFilter === NO_GOAL} onPress={() => setGoalFilter(goalFilter === NO_GOAL ? null : NO_GOAL)} /> : null}
           </ScrollView>
         ) : null}
 
@@ -180,9 +184,6 @@ export function CalendarScreen() {
                   : `${dayTasks.length} goal${dayTasks.length === 1 ? '' : 's'} · ${dayCompleted} done · ${dayPercent}%`}
               </Text>
             </View>
-            <Pressable accessibilityRole="button" className="min-h-11 justify-center px-2" onPress={() => router.push({ pathname: '/task/new', params: { date: selectedDate, mode: 'manual' } })}>
-              <Text className="text-sm font-medium text-accent dark:text-accent-dark">New goal</Text>
-            </Pressable>
           </View>
           {dayTasks.length > 0 ? <View className="mt-3"><ProgressBar percent={dayPercent} /></View> : null}
           <View className="mt-3 flex-row items-center gap-2">
@@ -224,19 +225,17 @@ export function CalendarScreen() {
 
         <View className="mt-4">
           {dayTasks.length === 0 ? (
-            <EmptyState
-              title={filtersActive ? 'Nothing matches' : 'Your day is open'}
-              message={filtersActive ? 'Clear the filters to see everything on this day.' : 'Create a goal to give this day a purpose.'}
-              actionLabel={filtersActive ? 'Clear filters' : 'Create a goal'}
-              onAction={() => {
-                if (filtersActive) {
+            filtersActive ? (
+              <EmptyState
+                title="Nothing matches"
+                message="Clear the filters to see everything on this day."
+                actionLabel="Clear filters"
+                onAction={() => {
                   setCategoryFilter(null);
                   setGoalFilter(null);
-                } else {
-                  router.push({ pathname: '/task/new', params: { date: selectedDate } });
-                }
-              }}
-            />
+                }}
+              />
+            ) : null
           ) : (
             dayTasks.map((task) => (
               <TaskCard
@@ -252,7 +251,6 @@ export function CalendarScreen() {
           )}
         </View>
       </Screen>
-      <AddTaskButton date={selectedDate} />
       <RescheduleSheet
         key={rescheduleTask?.id ?? 'none'}
         task={rescheduleTask}

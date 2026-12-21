@@ -71,6 +71,7 @@ class SeriesIn(_Record):
     repeat_days: list[int] = Field(default_factory=list, max_length=7)
     reminder_minutes: Optional[int] = Field(default=None, ge=0, le=10080)
     reminder_enabled: bool = True
+    anytime: bool = False
     start_date: str
     until_date: Optional[str] = None
     exceptions: list[str] = Field(default_factory=list, max_length=3660)
@@ -108,6 +109,7 @@ class TaskIn(_Record):
     repeat_days: list[int] = Field(default_factory=list, max_length=7)
     reminder_minutes: Optional[int] = Field(default=None, ge=0, le=10080)
     reminder_enabled: bool = True
+    anytime: bool = False
     completed_at: Optional[str] = None
 
     @field_validator("scheduled_date")
@@ -276,6 +278,7 @@ class AiTaskOut(BaseModel):
     date: str
     start_time: str
     end_time: Optional[str] = None
+    anytime: bool = False
     priority: Priority = "medium"
     repeat_type: RepeatType = "none"
     repeat_days: list[int] = Field(default_factory=list)

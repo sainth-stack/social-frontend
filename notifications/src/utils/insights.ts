@@ -13,6 +13,7 @@ export interface InsightTask {
   categoryName: string | null;
   categoryColor: string | null;
   goalId?: string | null;
+  anytime?: boolean;
 }
 
 export interface InsightGoal {
@@ -127,7 +128,7 @@ function chartFor(range: DateRange, scoped: InsightTask[], startOfDay: string): 
     return {
       chartGranularity: 'timeOfDay',
       chart: TIME_OF_DAY_ORDER.map((slot) => {
-        const slotTasks = scoped.filter((task) => timeOfDayFor(task.startTime, startOfDay) === slot);
+        const slotTasks = scoped.filter((task) => !task.anytime && timeOfDayFor(task.startTime, startOfDay) === slot);
         const item = breakdown(slot, TIME_OF_DAY_LABELS[slot], slotTasks);
         return { label: item.label.slice(0, 3), completionPercent: item.percent, completed: item.completed, missed: slotTasks.filter((task) => task.status === 'missed').length };
       }),
@@ -225,7 +226,7 @@ export function buildRangeInsights(
     breakdown(priority, PRIORITY_LABELS[priority], scoped.filter((task) => task.priority === priority)),
   );
   const byTimeOfDay = TIME_OF_DAY_ORDER.map((slot: TimeOfDay) =>
-    breakdown(slot, TIME_OF_DAY_LABELS[slot], scoped.filter((task) => timeOfDayFor(task.startTime, startOfDay) === slot)),
+    breakdown(slot, TIME_OF_DAY_LABELS[slot], scoped.filter((task) => !task.anytime && timeOfDayFor(task.startTime, startOfDay) === slot)),
   );
   const byWeekday =
     rangeLength(range) >= 7

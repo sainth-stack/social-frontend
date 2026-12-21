@@ -18,6 +18,7 @@ from app.dayflow.statements import (
     parse_date,
     parse_statement,
     rule_category,
+    table_to_transactions,
 )
 
 API = settings.api_v1_prefix
@@ -234,6 +235,32 @@ def test_parse_pdf_and_password_protection():
         parse_statement(locked, "s.pdf", password="nope")
     assert wrong.value.code == "password_incorrect"
     assert len(parse_statement(locked, "s.pdf", password="ASHA1990").transactions) == 4
+
+
+def test_headerless_pdf_table_is_read_from_its_values():
+    # SBI PDFs draw the column titles outside the table, so only "Balance" survives as a header cell.
+    rows = [
+        ["", "", "", "", "", "", "Balance"],
+        ["19/09/2026", "19/09/2026", "CASH DEPOSIT SELF AT 18840\nBRANCH", "-", "-", "1,500.00", "1,500.00"],
+        ["09/10/2026", "09/10/2026", "WDL TFR\nUPI/DR/323081256753/SWIGGY\nPaym", "-", "350.00", "-", "1,150.00"],
+        ["12/10/2026", "12/10/2026", "DEP TFR\nUPI/CR/308453056258/RAHUL", "-", "-", "2,500.00", "3,650.00"],
+        ["", "", "", "", "", "", ""],
+        ["13/10/2026", "13/10/2026", "WDL TFR\nUPI/DR/151861045796/NETFLIX", "-", "649.00", "-", "3,001.00"],
+    ]
+    result = table_to_transactions(rows)
+    assert [(t.date, t.direction, t.amount, t.balance, t.reference) for t in result.transactions] == [
+        ("2026-09-19", "credit", 1500.0, 1500.0, None),
+        ("2026-10-09", "debit", 350.0, 1150.0, None),
+        ("2026-10-12", "credit", 2500.0, 3650.0, None),
+        ("2026-10-13", "debit", 649.0, 3001.0, None),
+    ]
+    assert result.transactions[1].description == "WDL TFR UPI/DR/323081256753/SWIGGY Paym"
+
+    # Credit-before-debit layouts are told apart by the running balance.
+    credit_first = [[row[0], row[1], row[2], row[3], row[5], row[4], row[6]] for row in rows]
+    assert [(t.direction, t.amount) for t in table_to_transactions(credit_first).transactions] == [
+        ("credit", 1500.0), ("debit", 350.0), ("credit", 2500.0), ("debit", 649.0),
+    ]
 
 
 def test_rejects_unsupported_files():

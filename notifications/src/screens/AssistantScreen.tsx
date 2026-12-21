@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { FadeIn, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -135,13 +135,15 @@ export function AssistantScreen() {
         ) : null}
 
         {suggestions.length > 0 ? (
-          <Animated.View entering={FadeIn.duration(200)} className="flex-row flex-wrap gap-2 px-5 pb-2">
-            {suggestions.map((text) => (
-              <Pressable key={text} accessibilityRole="button" onPress={() => void send(text, conversationId)}
-                className="rounded-full border border-accent/30 bg-accent-soft px-3.5 py-2 active:opacity-70 dark:border-line-dark dark:bg-card-dark">
-                <Text className="text-[13px] font-medium text-accent dark:text-accent-dark">{text}</Text>
-              </Pressable>
-            ))}
+          <Animated.View entering={FadeIn.duration(200)} className="border-t border-line pt-2.5 dark:border-line-dark">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+              {suggestions.map((text) => (
+                <Pressable key={text} accessibilityRole="button" onPress={() => void send(text, conversationId)}
+                  className="max-w-[260px] justify-center rounded-2xl border border-accent/30 bg-accent-soft px-3.5 py-2 active:opacity-70 dark:border-line-dark dark:bg-card-dark">
+                  <Text numberOfLines={2} className="text-[13px] font-medium leading-[18px] text-accent dark:text-accent-dark">{text}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
           </Animated.View>
         ) : null}
 

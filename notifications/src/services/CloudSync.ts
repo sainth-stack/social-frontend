@@ -52,6 +52,7 @@ interface RemoteSeries extends RemoteBase {
   repeat_days: number[];
   reminder_minutes: number | null;
   reminder_enabled: boolean;
+  anytime?: boolean;
   start_date: string;
   until_date: string | null;
   exceptions: string[];
@@ -72,6 +73,7 @@ interface RemoteTask extends RemoteBase {
   repeat_days: number[];
   reminder_minutes: number | null;
   reminder_enabled: boolean;
+  anytime?: boolean;
   completed_at: string | null;
 }
 
@@ -155,6 +157,7 @@ interface SeriesLocal extends Synced {
   repeat_days: string | null;
   reminder_minutes: number | null;
   reminder_enabled: number;
+  anytime: number;
   start_date: string;
   until_date: string | null;
   created_at: string;
@@ -176,6 +179,7 @@ interface TaskLocal extends Synced {
   repeat_days: string | null;
   reminder_minutes: number | null;
   reminder_enabled: number;
+  anytime: number;
   created_at: string;
   completed_at: string | null;
   remote_id: string | null;
@@ -360,6 +364,7 @@ async function collectChanges(db: SQLiteDatabase): Promise<Change[]> {
         repeat_days: cleanDays(parseRepeatDays(row.repeat_days)),
         reminder_minutes: row.reminder_minutes,
         reminder_enabled: row.reminder_enabled === 1,
+        anytime: row.anytime === 1,
         start_date: dateKey(row.start_date),
         until_date: dateKey(row.until_date),
         exceptions: exceptions.map((item) => item.scheduled_date).filter((value) => DATE_PATTERN.test(value)),
@@ -391,6 +396,7 @@ async function collectChanges(db: SQLiteDatabase): Promise<Change[]> {
         repeat_days: cleanDays(parseRepeatDays(row.repeat_days)),
         reminder_minutes: row.reminder_minutes,
         reminder_enabled: row.reminder_enabled === 1,
+        anytime: row.anytime === 1,
         completed_at: row.completed_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
@@ -586,14 +592,14 @@ async function applySeries(db: SQLiteDatabase, remote: RemoteSeries, toLocal: Ma
   await db.runAsync(
     `INSERT INTO task_series (
        id, title, description, start_time, end_time, category_id, goal_id, priority, repeat_type, repeat_days,
-       reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, synced_at, remote_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       reminder_minutes, reminder_enabled, start_date, until_date, created_at, updated_at, synced_at, remote_id, anytime
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        title = excluded.title, description = excluded.description, start_time = excluded.start_time,
        end_time = excluded.end_time, category_id = excluded.category_id, goal_id = excluded.goal_id,
        priority = excluded.priority, repeat_type = excluded.repeat_type, repeat_days = excluded.repeat_days,
        reminder_minutes = excluded.reminder_minutes, reminder_enabled = excluded.reminder_enabled,
-       start_date = excluded.start_date, until_date = excluded.until_date`,
+       start_date = excluded.start_date, until_date = excluded.until_date, anytime = excluded.anytime`,
     remote.id,
     remote.title,
     remote.description,
@@ -612,6 +618,7 @@ async function applySeries(db: SQLiteDatabase, remote: RemoteSeries, toLocal: Ma
     remote.updated_at,
     remote.updated_at,
     remote.id,
+    remote.anytime ? 1 : 0,
   );
   await db.runAsync('DELETE FROM series_exceptions WHERE series_id = ?', remote.id);
   for (const date of remote.exceptions ?? []) {
@@ -678,6 +685,7 @@ async function applyTask(db: SQLiteDatabase, remote: RemoteTask, toLocal: Map<st
     serializeRepeatDays(remote.repeat_days ?? []),
     remote.reminder_minutes,
     remote.reminder_enabled ? 1 : 0,
+    remote.anytime ? 1 : 0,
     remote.completed_at,
     remote.updated_at,
     remote.updated_at,
@@ -688,7 +696,7 @@ async function applyTask(db: SQLiteDatabase, remote: RemoteTask, toLocal: Map<st
       `UPDATE tasks SET
          title = ?, description = ?, scheduled_date = ?, start_time = ?, end_time = ?, category_id = ?, goal_id = ?,
          series_id = ?, priority = ?, status = ?, repeat_type = ?, repeat_days = ?, reminder_minutes = ?,
-         reminder_enabled = ?, completed_at = ?, updated_at = ?, synced_at = ?, remote_id = ?
+         reminder_enabled = ?, anytime = ?, completed_at = ?, updated_at = ?, synced_at = ?, remote_id = ?
        WHERE id = ?`,
       ...values,
       local.id,
@@ -697,8 +705,8 @@ async function applyTask(db: SQLiteDatabase, remote: RemoteTask, toLocal: Map<st
     await db.runAsync(
       `INSERT INTO tasks (
          title, description, scheduled_date, start_time, end_time, category_id, goal_id, series_id, priority, status,
-         repeat_type, repeat_days, reminder_minutes, reminder_enabled, completed_at, updated_at, synced_at, remote_id, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         repeat_type, repeat_days, reminder_minutes, reminder_enabled, anytime, completed_at, updated_at, synced_at, remote_id, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ...values,
       remote.created_at ?? remote.updated_at,
     );
